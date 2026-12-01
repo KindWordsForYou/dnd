@@ -1,0 +1,6 @@
+.venv/
+.cache/
+build/
+site/data.enc
+__pycache__/
+.pytest_cache/
