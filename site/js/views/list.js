@@ -1,5 +1,5 @@
 import { store, visible, getFavorites, toggleFavorite } from '../store.js';
-import { applyFilters } from '../filters.js';
+import { applyFilters, itemMeta, ITEM_KINDS, RARITIES, ARMOR_CATS, WEAPON_RANGES, WEAPON_CATS } from '../filters.js';
 import { esc } from '../util.js';
 
 const TITLES = { spell: 'Spells', item: 'Magic Items', feat: 'Feats', background: 'Backgrounds', species: 'Species', class: 'Classes', rule: 'Rules' };
@@ -10,7 +10,7 @@ const sorted = (a) => a.sort((x, y) => String(x).localeCompare(String(y), undefi
 const TRI = ['any', 'yes', 'no'];
 
 // Filter panel fields per type: [key, label, options | 'check' | 'tri']
-function fields(type, entries) {
+function fields(type, entries, f = {}) {
   if (type === 'spell') {
     return [
       ['cls', 'Class', sorted(uniq(entries, (e) => e.classes))],
@@ -20,10 +20,13 @@ function fields(type, entries) {
     ];
   }
   if (type === 'item') {
+    const present = (all, get) => all.filter((v) => entries.some((e) => [].concat(get(itemMeta(e))).includes(v)));
     return [
-      ['itemType', 'Type', sorted(uniq(entries, (e) => e.item_type))],
-      ['rarity', 'Rarity', sorted(uniq(entries, (e) => e.rarity))],
-      ['attunement', 'Attunement', 'tri'], ['cursed', 'Cursed', 'tri'],
+      ['itemType', 'Item Type', present(ITEM_KINDS, (m) => m.kind)],
+      ...(f.itemType === 'Armor' ? [['armorCat', 'Armor Category', ARMOR_CATS]] : []),
+      ...(f.itemType === 'Weapon' ? [['weaponRange', 'Weapon Range', WEAPON_RANGES], ['weaponCat', 'Weapon Category', WEAPON_CATS]] : []),
+      ['rarity', 'Item Rarity', present(RARITIES, (m) => m.rarities)],
+      ['attunement', 'Requires Attunement', 'tri'], ['cursed', 'Cursed Item', 'tri'],
     ];
   }
   if (type === 'feat') return [['category', 'Category', sorted(uniq(entries, (e) => e.category))]];
@@ -50,18 +53,18 @@ function row(e, favs) {
 
 function build(main, key, type, all, opts = {}) {
   const f = (state[key] ||= { sort: 'az' });
-  const spec = fields(type, all);
+  const hasFilters = fields(type, all, f).length > 0;
   const sorts = [['az', 'A-Z'], ['za', 'Z-A']].concat(type === 'spell' ? [['level', 'Level']] : []);
   const optHtml = (cur, vals) => `<option value="">Any</option>` + vals.map((v) => `<option${String(cur) === String(v) ? ' selected' : ''}>${esc(v)}</option>`).join('');
-  const panel = spec.map(([k, label, o]) => {
+  const panelHtml = () => fields(type, all, f).map(([k, label, o]) => {
     if (o === 'check') return `<label class="chk"><input type="checkbox" data-k="${k}"${f[k] ? ' checked' : ''}> ${label}</label>`;
     if (o === 'tri') return `<label>${label}<select data-k="${k}">${TRI.map((v) => `<option${(f[k] || 'any') === v ? ' selected' : ''}>${v}</option>`).join('')}</select></label>`;
     return `<label>${label}<select data-k="${k}">${optHtml(f[k] ?? '', o)}</select></label>`;
   }).join('');
   main.innerHTML = `<div class="tools"><input type="search" id="q" placeholder="Search" value="${esc(f.q || '')}">
     <select id="sort" aria-label="Sort">${sorts.map(([v, l]) => `<option value="${v}"${f.sort === v ? ' selected' : ''}>${l}</option>`).join('')}</select>
-    ${spec.length ? '<button type="button" id="ftoggle">Filter</button>' : ''}</div>
-    <div class="panel" id="panel" hidden>${panel}</div><div class="count" id="count"></div><div id="rows"></div>`;
+    ${hasFilters ? '<button type="button" id="ftoggle">Filter</button>' : ''}</div>
+    <div class="panel" id="panel" hidden>${panelHtml()}</div><div class="count" id="count"></div><div id="rows"></div>`;
   const rows = main.querySelector('#rows');
   const draw = () => {
     const list = applyFilters(all, f);
@@ -75,6 +78,10 @@ function build(main, key, type, all, opts = {}) {
   main.querySelector('#panel').addEventListener('change', (ev) => {
     const k = ev.target.dataset.k;
     f[k] = ev.target.type === 'checkbox' ? ev.target.checked : ev.target.value;
+    if (k === 'itemType') { // sub-filters depend on the type: drop stale ones and redraw the panel
+      delete f.armorCat; delete f.weaponRange; delete f.weaponCat;
+      ev.currentTarget.innerHTML = panelHtml();
+    }
     draw();
   });
   rows.addEventListener('click', (ev) => {

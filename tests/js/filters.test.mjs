@@ -38,6 +38,26 @@ test('items attunement no', () => {
   assert.deepEqual(names(applyFilters(items, { rarity: 'Rare', itemType: 'Ring', attunement: 'yes', cursed: 'no' })), ['Ring']);
   assert.equal(applyFilters(items, { attunement: 'any' }).length, 2);
 });
+test('item rarity and type are normalized', () => {
+  const it = (name, item_type, rarity) => ({ name, item_type, rarity, attunement: false, cursed: false });
+  const items = [
+    it('A', 'Wondrous Item', 'common'), it('B', 'Wondrous item', 'Common.'), it('C', 'Wondrous Item', 'Uncommon (Silver) or Rare (Golden)'),
+    it('D', 'Armor (Any Light, Medium, or Heavy), Rare(+1)', 'Very Rare (+2)'), it('E', 'Armor (Shield)', 'Rare'),
+    it('F', 'Weapon (Longbow or Shortbow)', 'Rare'), it('G', 'Weapon (Dagger)', 'Rare'), it('H', 'Weapon (Any Ammunition)', 'Rare'),
+    it('I', 'Weapon (Any Simple or Martial with the Ammunition Property)', 'Varies'), it('J', 'Armor (Half Plate or Plate Armor)', 'Rarity Varies'),
+  ];
+  const run = (f) => names(applyFilters(items, f));
+  assert.deepEqual(run({ rarity: 'Common' }), ['A', 'B']);
+  assert.deepEqual(run({ rarity: 'Rare' }), ['C', 'D', 'E', 'F', 'G', 'H']);
+  assert.deepEqual(run({ rarity: 'Very Rare' }), ['D']);
+  assert.deepEqual(run({ rarity: 'Varies' }), ['I', 'J']);
+  assert.deepEqual(run({ itemType: 'Armor', armorCat: 'Shield' }), ['E']);
+  assert.deepEqual(run({ itemType: 'Armor', armorCat: 'Medium' }), ['D', 'J']);
+  assert.deepEqual(run({ itemType: 'Armor', armorCat: 'Light' }), ['D']);
+  assert.deepEqual(run({ itemType: 'Weapon', weaponRange: 'Ranged', weaponCat: 'Simple' }), ['F', 'I']);
+  assert.deepEqual(run({ itemType: 'Weapon', weaponRange: 'Melee', weaponCat: 'Simple' }), ['G', 'I']);
+  assert.deepEqual(run({ itemType: 'Ammunition' }), ['H']);
+});
 test('category', () => {
   assert.equal(applyFilters([{ name: 'a', category: 'Origin' }, { name: 'b', category: 'General' }], { category: 'Origin' }).length, 1);
 });
