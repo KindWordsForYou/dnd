@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from scraper.build import collect, rewrite_links
+from scraper.build import collect, link_conditions, rewrite_links
 from scraper.sources import is_official
 
 FX = Path(__file__).parent / "fixtures"
@@ -84,7 +84,11 @@ def test_collect_with_fake_fetcher():
     assert "bastions" not in by
     assert '#/e/spell/fireball' in by["spell/fireball"]["html"]
     assert "spell:nope" not in by["spell/fireball"]["html"]
-    assert all(e["url"].startswith("https://dnd2024.wikidot.com/") for e in doc["entries"])
+    assert all(e["url"].startswith("https://dnd2024.wikidot.com/") for e in doc["entries"] if e.get("group") != "Conditions")
+    assert by["condition/prone"]["type"] == "rule" and by["condition/prone"]["group"] == "Conditions"
+    assert '<a href="#/e/condition/incapacitated">Incapacitated</a>' in by["condition/stunned"]["html"]
+    assert '#/e/condition/stunned' not in by["condition/stunned"]["html"]
+    assert any(s["name"] == "Free Rules (SRD 5.2.1)" and s["official"] for s in doc["sources"])
     assert {"spell", "item", "feat", "background", "species", "class", "subclass", "rule"} <= {e["type"] for e in doc["entries"]}
 
 
@@ -101,3 +105,14 @@ def test_is_official_variants():
     assert is_official("DND Beyond Drops - July 2026")
     assert is_official("Forgotten Realms - Adventures in Faerun")
     assert not is_official("Arcana Unleashed - Deadfall")
+
+
+def test_link_conditions():
+    out = link_conditions("<p>it has the Blinded or Deafened condition</p>")
+    assert out == ('<p>it has the <a href="#/e/condition/blinded">Blinded</a> or '
+                   '<a href="#/e/condition/deafened">Deafened</a> condition</p>')
+
+
+def test_link_conditions_skips_links_headings_and_lowercase():
+    html = '<h3>Prone</h3><p><a href="#/e/spell/x">Invisible</a> ends; you feel poisoned. Invisibility</p>'
+    assert link_conditions(html) == html

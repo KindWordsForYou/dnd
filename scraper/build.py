@@ -5,12 +5,14 @@ import gzip
 import json
 import logging
 import os
+import re
 import sys
 from pathlib import Path
 
-from bs4 import BeautifulSoup
+from bs4 import BeautifulSoup, NavigableString
 
 from . import parse as P
+from .conditions import CONDITIONS, condition_entries
 from .crypto import encrypt
 from .fetch import BASE, Fetcher
 from .sources import is_official
@@ -45,6 +47,30 @@ def rewrite_links(html: str, known_ids: set) -> str:
                 a.unwrap()
         elif href.startswith(("http://", "https://")):
             a["target"], a["rel"] = "_blank", "noopener"
+    return str(soup)
+
+
+# 2024 text capitalizes condition names, so a case-sensitive whole-word match finds the references
+COND_RE = re.compile(r"\b(" + "|".join(CONDITIONS) + r")\b")
+NO_LINK = {"a", "h1", "h2", "h3", "h4", "h5", "h6"}
+
+
+def link_conditions(html: str, self_id: str = "") -> str:
+    soup = BeautifulSoup(html, "html.parser")
+    for s in soup.find_all(string=COND_RE):
+        if any(p.name in NO_LINK for p in s.parents):
+            continue
+        parts = COND_RE.split(str(s))  # odd indices are the matched names
+        new = []
+        for i, t in enumerate(parts):
+            cid = "condition/" + t.lower()
+            if i % 2 and cid != self_id:
+                a = soup.new_tag("a", href="#/e/" + cid)
+                a.string = t
+                new.append(a)
+            elif t:
+                new.append(NavigableString(t))
+        s.replace_with(*new)
     return str(soup)
 
 
@@ -131,7 +157,10 @@ def collect(fetcher, limit):
     for e in entries:
         for k in HTML_KEYS:
             if e.get(k):
-                e[k] = rewrite_links(e[k], ids)
+                e[k] = link_conditions(rewrite_links(e[k], ids))
+    for e in condition_entries():
+        e["html"] = link_conditions(e["html"], e["id"])
+        entries.append(e)
     names = sorted({e["source"] for e in entries}, key=str.lower)
     return {"generated": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
             "sources": [{"name": n, "official": is_official(n) or n == "Unknown"} for n in names], "entries": entries}
