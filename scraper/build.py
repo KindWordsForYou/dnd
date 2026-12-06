@@ -16,6 +16,7 @@ from .conditions import CONDITIONS, condition_entries
 from .crypto import encrypt
 from .fetch import BASE, Fetcher
 from .sources import is_official
+from .srd import srd_entries
 
 log = logging.getLogger("build")
 EXTRA_SLUGS = {"spell-list", "metamagic", "eldritch-invocation"}
@@ -28,13 +29,16 @@ def eid(page):
 
 # wiki index pages map to the app's own list screens
 INDEX_ROUTES = {"spell:all": "#/list/spell", "magic-item:all": "#/list/item", "feat:all": "#/list/feat",
-                "background:all": "#/list/background", "species:all": "#/list/species"}
+                "background:all": "#/list/background", "species:all": "#/list/species",
+                "equipment:all": "#/list/item", "ua:all": "#/list/rule/Unearthed Arcana"}
 
 
 def rewrite_links(html: str, known_ids: set) -> str:
     soup = BeautifulSoup(html, "html.parser")
     for a in soup.find_all("a", href=True):
         href = a["href"]
+        if href.startswith("#/"):  # already an app link
+            continue
         if href.startswith("#"):  # wiki anchors lose their targets after sanitizing
             a.unwrap()
         elif href.startswith("/"):
@@ -50,21 +54,53 @@ def rewrite_links(html: str, known_ids: set) -> str:
     return str(soup)
 
 
-# 2024 text capitalizes condition names, so a case-sensitive whole-word match finds the references
-COND_RE = re.compile(r"\b(" + "|".join(CONDITIONS) + r")\b")
-NO_LINK = {"a", "h1", "h2", "h3", "h4", "h5", "h6"}
+NO_LINK = {"a", "th", "h1", "h2", "h3", "h4", "h5", "h6"}
+COND_TERMS = {n: "condition/" + n.lower() for n in CONDITIONS}
+# 2024 text capitalizes game terms, so a case-sensitive whole-word match finds the references. Only terms that are
+# never ordinary words: Light, Line, Sphere, Attack and the like stay unlinked. phrase -> glossary entry name
+GLOSSARY_LINKS = {
+    "Advantage": "Advantage", "Disadvantage": "Disadvantage", "Bloodied": "Bloodied", "Blindsight": "Blindsight",
+    "Darkvision": "Darkvision", "Truesight": "Truesight", "Tremorsense": "Tremorsense", "Bonus Action": "Bonus Action",
+    "Reaction": "Reaction", "Concentration": "Concentration", "Opportunity Attack": "Opportunity Attacks",
+    "Difficult Terrain": "Difficult Terrain", "Temporary Hit Point": "Temporary Hit Points",
+    "Heavily Obscured": "Heavily Obscured", "Lightly Obscured": "Lightly Obscured", "Half Cover": "Cover",
+    "Three-Quarters Cover": "Cover", "Total Cover": "Cover", "Resistance": "Resistance", "Vulnerability": "Vulnerability",
+    "Immunity": "Immunity", "Critical Hit": "Critical Hit", "Long Rest": "Long Rest", "Short Rest": "Short Rest",
+    "Hit Point Dice": "Hit Point Dice", "Teleportation": "Teleportation", "Emanation": "Emanation", "Cone": "Cone",
+    "Cube": "Cube", "Cylinder": "Cylinder", "Heroic Inspiration": "Heroic Inspiration",
+    "Passive Perception": "Passive Perception", "Unarmed Strike": "Unarmed Strike",
+    "Death Saving Throw": "Death Saving Throw", "Proficiency Bonus": "Proficiency",
+}
 
 
-def link_conditions(html: str, self_id: str = "") -> str:
+def glossary_terms(entries):
+    """phrase -> entry id for every linkable glossary term present, plus "<Name> action" for each action."""
+    by_name = {e["name"]: e["id"] for e in entries if e.get("group") == "Glossary" and e["id"].startswith("glossary/")}
+    terms = {k: by_name[v] for k, v in GLOSSARY_LINKS.items() if v in by_name}
+    terms.update({f"{e['name']} action": e["id"] for e in entries
+                  if e.get("group") == "Glossary" and e.get("category") == "Action"})
+    return terms
+
+
+def _term_re(terms):
+    # longest first so "Total Cover" wins over shorter overlaps; a trailing plural "s" stays outside the link
+    return re.compile(r"\b(" + "|".join(map(re.escape, sorted(terms, key=len, reverse=True))) + r")(?=s?\b)")
+
+
+COND_RE = _term_re(COND_TERMS)
+
+
+def link_terms(html: str, self_id: str = "", terms=None, term_re=None) -> str:
+    terms, term_re = (terms, term_re or _term_re(terms)) if terms else (COND_TERMS, COND_RE)
     soup = BeautifulSoup(html, "html.parser")
-    for s in soup.find_all(string=COND_RE):
+    for s in soup.find_all(string=term_re):
         if any(p.name in NO_LINK for p in s.parents):
             continue
-        parts = COND_RE.split(str(s))  # odd indices are the matched names
+        parts = term_re.split(str(s))  # odd indices are the matched names
         new = []
         for i, t in enumerate(parts):
-            cid = "condition/" + t.lower()
-            if i % 2 and cid != self_id:
+            cid = terms.get(t) if i % 2 else None
+            if cid and cid != self_id:
                 a = soup.new_tag("a", href="#/e/" + cid)
                 a.string = t
                 new.append(a)
@@ -83,7 +119,30 @@ def _dedupe(rows):
     return out
 
 
-def collect(fetcher, limit):
+def equipment_entries(fetcher, cap):
+    """Weapon property/mastery definitions and one item entry per row of the equipment tables."""
+    out, props = [], {}
+    wh = fetcher.get("equipment:weapon")
+    if wh:
+        src = P.parse_generic(wh)["source"]
+        for p in P.parse_weapon_props(wh):
+            pid = ("weapon-mastery/" if p["kind"] == "Weapon Mastery" else "weapon-property/") + p["slug"]
+            props[p["name"]] = pid
+            out.append({"id": pid, "type": "rule", "group": "Glossary", "category": p["kind"], "name": p["name"],
+                        "url": f"{BASE}/equipment:weapon", "source": src, "html": p["html"]})
+    for page in P.EQUIP_PAGES:
+        html = fetcher.get(page)
+        if not html:
+            continue
+        src = P.parse_generic(html)["source"]
+        for it in cap(P.parse_equipment(html, page, props)):
+            out.append({"id": f"{eid(page)}/{it['slug']}", "type": "item", "name": it["name"], "url": f"{BASE}/{page}",
+                        "source": src, "item_type": it["item_type"], "rarity": "Mundane", "attunement": False,
+                        "cursed": False, "mundane": True, "html": it["html"]})
+    return out
+
+
+def collect(fetcher, limit, srd=None):
     cap = (lambda rows: rows[:limit]) if limit else (lambda rows: rows)
     entries = []
 
@@ -153,13 +212,24 @@ def collect(fetcher, limit):
         if p:
             add(r["page"], "rule", r["name"], p, group=r["group"])
 
+    for r in cap(index("ua:all", P.parse_ua_index)):
+        p = fetch_parse(r["page"], P.parse_generic)
+        if p:
+            p["source"] = "Unearthed Arcana"  # one source toggle for all playtest material, off by default
+            add(r["page"], "rule", r["name"], p, group="Unearthed Arcana", category=r["category"])
+
+    entries += equipment_entries(fetcher, cap)
+    if srd:
+        entries += srd()
     ids = {e["id"] for e in entries}
+    terms = {**COND_TERMS, **glossary_terms(entries)}
+    term_re = _term_re(terms)
     for e in entries:
         for k in HTML_KEYS:
             if e.get(k):
-                e[k] = link_conditions(rewrite_links(e[k], ids))
+                e[k] = link_terms(rewrite_links(e[k], ids), e["id"], terms, term_re)
     for e in condition_entries():
-        e["html"] = link_conditions(e["html"], e["id"])
+        e["html"] = link_terms(e["html"], e["id"], terms, term_re)
         entries.append(e)
     names = sorted({e["source"] for e in entries}, key=str.lower)
     return {"generated": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
@@ -177,7 +247,7 @@ def main(argv=None):
         sys.exit("DATA_PASSWORD env var is required (the group password used to encrypt data.enc).")
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
     f = Fetcher()
-    doc = collect(f, a.limit)
+    doc = collect(f, a.limit, srd_entries)
     raw = json.dumps(doc, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
     json_path = a.json or ("build/data.json" if a.limit else None)
     if json_path:

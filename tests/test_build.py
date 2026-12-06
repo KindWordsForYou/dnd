@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from scraper.build import collect, link_conditions, rewrite_links
+from scraper.build import collect, link_terms, rewrite_links
 from scraper.sources import is_official
 
 FX = Path(__file__).parent / "fixtures"
@@ -107,12 +107,12 @@ def test_is_official_variants():
     assert not is_official("Arcana Unleashed - Deadfall")
 
 
-def test_link_conditions():
-    out = link_conditions("<p>it has the Blinded or Deafened condition</p>")
+def test_link_terms():
+    out = link_terms("<p>it has the Blinded or Deafened condition</p>")
     assert out == ('<p>it has the <a href="#/e/condition/blinded">Blinded</a> or '
                    '<a href="#/e/condition/deafened">Deafened</a> condition</p>')
 
 
-def test_link_conditions_skips_links_headings_and_lowercase():
+def test_link_terms_skips_links_headings_and_lowercase():
     html = '<h3>Prone</h3><p><a href="#/e/spell/x">Invisible</a> ends; you feel poisoned. Invisibility</p>'
-    assert link_conditions(html) == html
+    assert link_terms(html) == html

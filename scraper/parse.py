@@ -285,3 +285,119 @@ def parse_rule_pages(html):
             add(a, "Equipment")
     # owner's call: no general Rules section (Misc pages, multiclassing)
     return out
+
+
+def _slug(s):
+    return re.sub(r"[^a-z0-9]+", "-", s.lower()).strip("-")
+
+
+def parse_weapon_props(html):
+    """Weapon property and mastery definitions from equipment:weapon: [{slug, name, kind, html}]."""
+    out = []
+    for t in page_content(html).find_all("table"):
+        rows = list(_rows(t))
+        head = [_txt(x) for x in t.find("tr").find_all(["th", "td"])]
+        if head[:2] != ["Property", "Description"]:
+            continue
+        h = t.find_previous(["h1", "h2", "h3"])
+        kind = "Weapon Mastery" if h is not None and "Mastery" in _txt(h) else "Weapon Property"
+        for tds in rows:
+            if len(tds) >= 2 and _txt(tds[0]) != "Property":
+                out.append({"slug": _slug(_txt(tds[0])), "name": _txt(tds[0]), "kind": kind, "html": sanitize(tds[1])})
+    return out
+
+
+ARMOR_TABLES = ["Light", "Medium", "Heavy", "Shield"]  # the armor page's four tables, in page order, have no labels
+TOOL_TYPES = {"Other Tool": "Tool", "Musical Instrument": "Instrument"}
+
+
+def _equip_type(page, head0, caption, sub, heading, ti):
+    if page == "equipment:weapon":
+        if head0 == "Type":
+            return "Ammunition"
+        return f"Weapon ({(caption or 'Simple Melee Weapons').removesuffix(' Weapons')})"
+    if page == "equipment:armor":
+        return f"Armor ({ARMOR_TABLES[ti] if ti < len(ARMOR_TABLES) else 'Light'})"
+    if page == "equipment:modern-firearms-and-explosives":
+        return f"Weapon ({(sub or 'Martial Ranged Weapons').removesuffix(' Weapons')}, Firearm)" if head0.endswith(" Item") else "Explosive"
+    if page == "equipment:tool":
+        return TOOL_TYPES.get(head0, head0)
+    if page == "equipment:mounts-and-vehicles":
+        if head0 in ("Ship", "Vehicle"):
+            return "Vehicle"
+        return "Mount" if "Mounts" in heading else "Mount (Tack)"
+    if page == "equipment:poison":
+        return "Poison"
+    return "Adventuring Gear"
+
+
+EQUIP_PAGES = ("equipment:weapon", "equipment:armor", "equipment:adventuring-gear", "equipment:tool",
+               "equipment:mounts-and-vehicles", "equipment:poison", "equipment:modern-firearms-and-explosives")
+
+
+def _link_props(td, props):
+    """Weapon property/mastery cell as html with each known property name linked to its definition."""
+    parts = []
+    for p in _txt(td).split(", "):
+        name = p.split(" (")[0]
+        pid = props.get(name)
+        parts.append(f'<a href="#/e/{pid}">{name}</a>{p[len(name):]}' if pid else p)
+    return ", ".join(parts)
+
+
+def parse_equipment(html, page, props=None):
+    """Mundane items from an equipment page's tables: [{slug, name, item_type, html}].
+    props maps property/mastery names to entry ids, for linking weapon cells."""
+    props = props or {}
+    out, seen = [], set()
+    for ti, t in enumerate(page_content(html).find_all("table")):
+        trs = t.find_all("tr")
+        cells = [tr.find_all(["td", "th"]) for tr in trs]
+        hi = next((i for i, c in enumerate(cells) if len(c) >= 2), None)
+        if hi is None:
+            continue
+        head = [_txt(x) for x in cells[hi]]
+        if head[:2] in (["Property", "Description"], ["1d100", "Trinket"]) or head[0] == "Coin":
+            continue
+        caption = _txt(cells[0][0]) if hi == 1 else None
+        h = t.find_previous(["h1", "h2", "h3"])
+        heading, sub = _txt(h) if h is not None else "", None
+        for c in cells[hi + 1:]:
+            vals = [_txt(x) for x in c]
+            if not vals or not vals[0]:
+                continue
+            if not any(vals[1:]):
+                sub = vals[0]
+                continue
+            name = vals[0] + (" Saddle" if head[0] == "Saddle" else "")
+            if _slug(name) in seen:
+                continue
+            seen.add(_slug(name))
+            rows, longs = [], []
+            for k, td, v in zip(head[1:], c[1:], vals[1:]):
+                if k in ("Properties", "Mastery"):
+                    rows.append((k, _link_props(td, props)))
+                elif len(v) > 60:
+                    longs.append(f"<p><strong>{k}.</strong> {sanitize(td)}</p>")
+                else:
+                    rows.append((k, v.replace("<", "&lt;")))
+            table = "<table>" + "".join(f"<tr><th>{k}</th><td>{v}</td></tr>" for k, v in rows) + "</table>" if rows else ""
+            out.append({"slug": _slug(name), "name": name,
+                        "item_type": _equip_type(page, head[0], caption, sub, heading, ti), "html": table + "".join(longs)})
+    return out
+
+
+def parse_ua_index(html):
+    """ua:all links grouped by the heading above them; the chronological listing repeats them and is skipped."""
+    out, seen = [], set()
+    for a in page_content(html).find_all("a", href=True):
+        href = a["href"]
+        if not href.startswith("/ua:") or href == "/ua:all" or href in seen:
+            continue
+        h = a.find_previous(["h1", "h2", "h3"])
+        cat = _txt(h).rstrip(":") if h is not None else "Other"
+        if cat.startswith("Chronological"):
+            continue
+        seen.add(href)
+        out.append({"page": _page(href), "name": _txt(a), "category": cat})
+    return out

@@ -44,3 +44,43 @@ export function setSourceEnabled(name, on) {
   writeSet('dnd.sources', s);
 }
 export const visible = (e) => getEnabledSources().has(e.source);
+
+// Plain JSON values in localStorage (falls back to memory like the sets above).
+export function readJSON(key, fallback) {
+  const raw = lsGet(key) ?? memory[key];
+  try { return raw ? JSON.parse(raw) : fallback; } catch { return fallback; }
+}
+export function writeJSON(key, v) {
+  const raw = JSON.stringify(v);
+  memory[key] = raw;
+  lsSet(key, raw);
+}
+
+const RECENT_MAX = 20;
+export const getRecent = () => readJSON('dnd.recent', []);
+export function pushRecent(id) {
+  writeJSON('dnd.recent', [id, ...getRecent().filter((x) => x !== id)].slice(0, RECENT_MAX));
+}
+
+// Named lists: { name: [ids] }
+export const getLists = () => readJSON('dnd.lists', {});
+export function setList(name, ids) {
+  const l = getLists();
+  if (ids) l[name] = [...new Set(ids)]; else delete l[name];
+  writeJSON('dnd.lists', l);
+}
+export function toggleInList(name, id) {
+  const ids = getLists()[name] || [];
+  const on = !ids.includes(id);
+  setList(name, on ? ids.concat(id) : ids.filter((x) => x !== id));
+  return on;
+}
+
+export const COMPARE_MAX = 3;
+export const getCompare = () => readJSON('dnd.compare', []);
+export function toggleCompare(id) {
+  const c = getCompare();
+  const on = !c.includes(id);
+  writeJSON('dnd.compare', on ? c.concat(id).slice(-COMPARE_MAX) : c.filter((x) => x !== id));
+  return on;
+}

@@ -28,6 +28,40 @@ function linkTableFeatures(root, slug, keys) {
   });
 }
 
+const levelOf = {}; // chosen table level per class, kept while the app stays open
+const cellText = (c) => (c?.textContent || '').trim();
+
+// Level picker above the class tables: highlights that level's row in every table and lists its values.
+function levelPicker(content, slug) {
+  const pick = document.createElement('div');
+  const cur = levelOf[slug] || 1;
+  pick.innerHTML = `<label class="lvl">Level <select>${Array.from({ length: 20 }, (_, i) =>
+    `<option${cur === i + 1 ? ' selected' : ''}>${i + 1}</option>`).join('')}</select></label><div class="atlvl"></div>`;
+  content.before(pick);
+  const show = (lvl) => {
+    levelOf[slug] = lvl;
+    const out = [];
+    content.querySelectorAll('tr.hl').forEach((tr) => tr.classList.remove('hl'));
+    content.querySelectorAll('table').forEach((t) => {
+      const trs = [...t.rows];
+      const hi = trs.findIndex((tr) => [...tr.cells].some((c) => cellText(c) === 'Level'));
+      if (hi < 0) return;
+      const head = [...trs[hi].cells].map(cellText);
+      const li = head.indexOf('Level');
+      const tr = trs.slice(hi + 1).find((r) => parseInt(cellText(r.cells[li]), 10) === lvl);
+      if (!tr) return;
+      tr.classList.add('hl');
+      head.forEach((h, i) => {
+        const v = cellText(tr.cells[i]);
+        if (i !== li && v && v !== '-' && v !== '—') out.push(`<div><b>${esc(h)}:</b> ${tr.cells[i].innerHTML}</div>`);
+      });
+    });
+    pick.querySelector('.atlvl').innerHTML = out.join('') || '<i>No row for this level.</i>';
+  };
+  pick.querySelector('select').addEventListener('change', (ev) => show(Number(ev.target.value)));
+  show(cur);
+}
+
 export function renderClass(main, slug, tab, anchor) {
   const c = store.byId.get(`${slug}/main`);
   if (!c) {
@@ -51,6 +85,7 @@ export function renderClass(main, slug, tab, anchor) {
     const base = document.createElement('div');
     base.innerHTML = c.base_html || '';
     linkTableFeatures(content, slug, new Set(featureHeadings(base).map((h) => featureKey(h.textContent))));
+    levelPicker(content, slug);
   } else {
     anchorHeadings(content);
   }

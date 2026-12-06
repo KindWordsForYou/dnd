@@ -1,8 +1,11 @@
 import { deriveKey, decryptBlob, exportKey, importKey } from './crypto.js';
-import { loadData, store, lsGet, lsSet, lsDel } from './store.js';
+import { loadData, store, lsGet, lsSet, lsDel, pushRecent } from './store.js';
 import { renderHome, SECTIONS } from './views/home.js';
 import { esc } from './util.js';
-import { renderList, renderFavorites } from './views/list.js';
+import { renderList, renderFavorites, renderSearch, renderRecent, renderLists, renderNamedList, renderShared } from './views/list.js';
+import { renderCompare } from './views/compare.js';
+import { renderCombat } from './views/combat.js';
+import { parseShare } from './share.js';
 import { renderDetail } from './views/detail.js';
 import { renderClass } from './views/klass.js';
 import { renderSettings } from './views/settings.js';
@@ -18,7 +21,8 @@ menu.innerHTML = [['Home', '#/']].concat(SECTIONS).map(([n, h]) => `<a href="${h
 const setMenu = (open) => { menu.hidden = !open; menuBtn.setAttribute('aria-expanded', String(open)); };
 menuBtn.addEventListener('click', () => setMenu(menu.hidden));
 
-const LIST_OF = { spell: 'spell', item: 'item', feat: 'feat', background: 'background', species: 'species' };
+const LIST_OF = { spell: 'spell', item: 'item', feat: 'feat', background: 'background', species: 'species', monster: 'monster' };
+const GROUP_LIST = { Equipment: '#/list/item' }; // rule groups whose pages live under another section
 const section = (href) => SECTIONS.find(([, h]) => h === href);
 
 // Trail of [label, href] above the current page; the current page itself is the title.
@@ -29,12 +33,13 @@ function trail(a, b, rest) {
     return c ? [['Classes', '#/list/class'], [c.name, `#/class/${slug}/info`]] : [['Classes', '#/list/class']];
   };
   if (a === 'class') return home.concat(classCrumb(b).slice(0, rest[0] && rest[0] !== 'info' ? 2 : 1));
+  if (a === 'lists' && b) return home.concat([section('#/lists')]);
   if (a !== 'e') return home;
   const e = store.byId.get([b, ...rest].join('/'));
   if (!e) return home;
   if (LIST_OF[e.type]) return home.concat([section(`#/list/${e.type}`)]);
   if (e.type === 'rule') {
-    const s = section(`#/list/rule/${e.group}`);
+    const s = section(GROUP_LIST[e.group] || `#/list/rule/${e.group}`);
     if (s) return home.concat([s]);
     const c = store.byType.get('class')?.find((x) => x.name === e.group);
     return c ? home.concat(classCrumb(c.id.split('/')[0])) : home;
@@ -72,6 +77,12 @@ function unlockScreen(blob) {
 }
 
 function route() {
+  main.onclick = main.onchange = main.onsubmit = null; // views that bind on #app itself (combat, compare)
+  window.scrollTo(0, 0);
+  if (location.hash.startsWith('#/share/')) { // its payload may contain "/", so it skips the split below
+    show(renderShared(main, parseShare(location.hash)), [['Home', '#/'], section('#/lists')]);
+    return;
+  }
   const parts = decodeURIComponent(location.hash.replace(/^#\/?/, '')).split('/').filter(Boolean);
   let title = 'D&D 2024';
   const [a, b, ...rest] = parts;
@@ -81,18 +92,30 @@ function route() {
   else if (a === 'list') title = renderList(main, b, rest[0]);
   else if (a === 'favorites') title = renderFavorites(main);
   else if (a === 'settings') title = renderSettings(main);
-  else if (a === 'class') title = renderClass(main, b, rest[0] || 'info', rest[1]);
-  else if (a === 'e') {
+  else if (a === 'search') title = renderSearch(main);
+  else if (a === 'recent') title = renderRecent(main);
+  else if (a === 'lists') title = b ? renderNamedList(main, [b, ...rest].join('/')) : renderLists(main);
+  else if (a === 'compare') title = renderCompare(main);
+  else if (a === 'combat') title = renderCombat(main);
+  else if (a === 'class') {
+    title = renderClass(main, b, rest[0] || 'info', rest[1]);
+    if (store.byId.has(`${b}/main`)) pushRecent(`${b}/main`);
+  } else if (a === 'e') {
     const id = [b, ...rest].join('/');
     const e = store.byId.get(id);
+    if (e && e.type !== 'subclass') pushRecent(id);
     if (e && e.type === 'class') title = renderClass(main, b, 'info');
     else if (e && e.type === 'subclass') { location.replace(`#/class/${b}/${rest[0]}`); return; }
     else title = renderDetail(main, e);
   } else main.innerHTML = '<p class="empty">Page not found.</p>';
+  show(title, a ? trail(a, b, rest) : null);
+}
+
+function show(title, crumbs) {
   titleEl.textContent = title || 'D&D 2024';
-  bar.hidden = !a;
+  bar.hidden = !crumbs;
   setMenu(false);
-  crumbsEl.innerHTML = a ? trail(a, b, rest).map(([n, h]) => `<a href="${h}">${esc(n)}</a>`).join('<span>›</span>') : '';
+  crumbsEl.innerHTML = crumbs ? crumbs.map(([n, h]) => `<a href="${h}">${esc(n)}</a>`).join('<span>›</span>') : '';
 }
 
 async function boot() {
@@ -114,4 +137,6 @@ async function boot() {
   route();
 }
 
+// Offline: the service worker keeps the last app files and data.enc (still encrypted) for when there is no signal.
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 boot();

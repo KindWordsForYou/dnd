@@ -23,6 +23,9 @@ DATA_PASSWORD=secret python -m scraper.build            # full run (~1,700 pages
 Pages are cached in `.cache/`, at most 1 request per second, with 3 retries (2/4/8 s backoff).
 Failed pages are listed at the end.
 
+Monsters and the rules glossary are not on the wiki. They come from a markdown copy of SRD 5.2.1
+(github.com/downfallx/dnd-5e-srd-markdown, pinned to one commit in `scraper/srd.py`), licensed CC-BY-4.0.
+
 ## Serve locally
 
 ```

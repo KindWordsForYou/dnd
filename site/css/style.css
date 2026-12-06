@@ -86,3 +86,42 @@ button, input, select { font: inherit; color: inherit; }
 /* tables grow to fit whole words and scroll inside .scroll instead of breaking letters */
 .content table { overflow-wrap: normal; }
 .content th, .content td { min-width: 2.5em; }
+
+/* search on home, mixed-type lists, action buttons */
+.hsearch { margin-bottom: 12px; }
+.hsearch input { width: 100%; padding: .6rem; border: 2px solid var(--line); border-radius: 4px; background: #fbf4dc; }
+.home { grid-template-columns: 1fr 1fr; }
+.home a { font-size: 1.25rem; }
+.row .kind { font-family: var(--body); font-variant: normal; font-size: .75rem; color: var(--muted); border: 1px solid var(--line); border-radius: 3px; padding: 0 4px; vertical-align: middle; }
+.rm { background: none; border: 0; font-size: 1.1rem; color: var(--muted); padding: 0 .3rem 0 .6rem; cursor: pointer; }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 8px; }
+.actions .btn { margin-top: 0; padding: .3rem .8rem; font-size: 1rem; }
+.btn.on { background: var(--accent); color: var(--parch); }
+.links { font-size: .95rem; }
+.tools input:not([type=search]) { min-width: 0; flex: 1; padding: .4rem .6rem; border: 2px solid var(--line); border-radius: 4px; background: #fbf4dc; }
+.panel form.tools { grid-column: 1 / -1; margin: 0; }
+
+/* compare: side by side, swipe on phones */
+.compare { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(85%, 1fr); gap: 14px; overflow-x: auto; }
+@media (min-width: 700px) { .compare { grid-auto-columns: minmax(300px, 1fr); } #app:has(.compare) { max-width: 1200px; } }
+.compare section { border: 1px solid var(--line); border-radius: 6px; padding: 10px; background: rgba(255,250,225,.5); min-width: 0; }
+.compare .detail-head h2 { font-size: 1.4rem; }
+.compare h2 a { text-decoration: none; }
+
+/* combat */
+.combat label { display: flex; align-items: center; gap: 6px; }
+.combat .tools input[type=number] { width: 5em; flex: none; }
+.combat .row { align-items: center; gap: 6px; }
+.combat .n { min-width: 1.6em; text-align: center; }
+.combat .row .btn { padding: .1rem .6rem; }
+.row.init { padding: .3rem 0; }
+.row.init .name { flex: 1; min-width: 0; }
+.row.init input { width: 4em; padding: .2rem; border: 1px solid var(--line); border-radius: 4px; background: #fbf4dc; }
+.row.init.cur { background: var(--beige); border-left: 4px solid var(--accent); padding-left: 4px; }
+
+/* class table: level picker */
+.lvl { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.lvl select { padding: .3rem; border: 2px solid var(--line); border-radius: 4px; background: var(--beige); }
+.atlvl { margin: 0 0 8px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px; background: rgba(255,250,225,.6); }
+.atlvl div { padding: 1px 0; }
+.content tr.hl td { background: #f6e2a8; font-weight: 700; }

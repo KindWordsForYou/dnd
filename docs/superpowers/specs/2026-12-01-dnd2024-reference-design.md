@@ -8,10 +8,21 @@ Content comes from https://dnd2024.wikidot.com. The app is a shortcut so nobody 
 
 ## Goals
 
-- Browse sections from a home menu: Classes, Species, Backgrounds, Feats, Spells, Magic Items, Equipment, Favorites, Settings.
+- Browse sections from a home menu: Classes, Species, Backgrounds, Feats, Spells, Items, Monsters, Conditions, Rules Glossary,
+  Unearthed Arcana, Favorites, Lists, Recent, Compare, Combat, Settings. A search box on the home page searches every section.
+- Items holds magic items and mundane equipment together: one entry per row of the wiki's weapon, armor, gear, tool,
+  mount/vehicle, poison and firearm tables. A "Magic Item" filter (any/yes/no) separates them. The equipment rule pages
+  are linked above the list. Weapon properties and masteries link to their definitions.
+- Monsters and the rules glossary come from SRD 5.2.1 (CC-BY-4.0), because the wiki has neither. Glossary terms that 2024 text
+  capitalizes (Advantage, Bonus Action, Difficult Terrain, "Dash action", ...) are linked inside every entry, like conditions.
+- Named lists ("My Wizard's spellbook") next to Favorites. A list can be shared as a link that carries only entry ids.
+- Compare up to three entries side by side. Recently viewed: the last 20 entries.
+- Class Table tab: a level picker highlights that level's row and lists its values.
+- Combat: encounter builder (SRD 5.2.1 XP budget per character) and an initiative tracker that can roll for the encounter's monsters.
+- Offline: a service worker keeps the last app files and the still-encrypted `data.enc`.
 - No general Rules section (Misc pages such as Bastions, multiclassing). Owner's call.
 - Lists are searchable by name, sortable (A-Z / Z-A, spells also by level), and each row has a favorite star.
-- Spell list filters: class, level, school, concentration, ritual.
+- Spell list filters: class, level, school, casting time, concentration, ritual, verbal/somatic/material, material with a GP cost.
 - Magic item filters: type, rarity, attunement (any/yes/no), cursed (any/yes/no).
 - Feat list filter: category (Origin, General, Fighting Style, Epic Boon, Dragonmark, Planar Pact, Dark Gift).
 - Every detail page shows its source.
@@ -23,9 +34,8 @@ Content comes from https://dnd2024.wikidot.com. The app is a shortcut so nobody 
 
 ## Non-goals
 
-- Offline use. Online is fine.
-- Character builder, dice roller, homebrew editor, accounts, sync between phones.
-- Unearthed Arcana in the first version. It's a later addition as its own source, off by default.
+- Character builder, general dice roller, homebrew editor, accounts, sync between phones.
+- Unearthed Arcana is in, as its own source "Unearthed Arcana", off by default.
 - App-store release.
 
 ## Anti-goals

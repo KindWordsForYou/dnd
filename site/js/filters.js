@@ -4,14 +4,15 @@ const tri = (v, flag) => unset(v) || (v === 'yes') === !!flag;
 // Scraped item type/rarity strings are messy ("Common.", "Weapon (Longbow or Shortbow)"), so
 // filters work on values derived once per item instead of the raw text.
 export const ITEM_KINDS = ['Armor', 'Weapon', 'Wondrous Item', 'Generic Variant', 'Adventuring Gear', 'Ammunition', 'Artisan Tool',
-  'Currency', 'Eldritch Machine', 'Explosive', 'Gaming Set', 'Instrument', 'Mount', 'Potion', 'Ring', 'Rod', 'Scroll', 'Staff', 'Wand', 'Other'];
+  'Currency', 'Eldritch Machine', 'Explosive', 'Gaming Set', 'Instrument', 'Mount', 'Poison', 'Potion', 'Ring', 'Rod', 'Scroll', 'Staff',
+  'Tool', 'Vehicle', 'Wand', 'Other'];
 export const RARITIES = ['Not Magical', 'Common', 'Uncommon', 'Rare', 'Very Rare', 'Legendary', 'Artifact', 'Varies', 'Unknown'];
 export const ARMOR_CATS = ['Light', 'Medium', 'Heavy', 'Shield'];
 export const WEAPON_RANGES = ['Melee', 'Ranged'];
 export const WEAPON_CATS = ['Simple', 'Martial'];
 
 // "(Any Ammunition)" is ammo; "(Any Simple or Martial with the Ammunition Property)" is a weapon.
-const KIND_RE = { Armor: /^armor/, Weapon: /^weapon(?!.*ammunition\))/, Ammunition: /ammunition\)/, 'Wondrous Item': /wondrous/, Other: /$^/ };
+const KIND_RE = { Armor: /^armor/, Weapon: /^weapon(?!.*ammunition\))/, Ammunition: /ammunition\)|^ammunition/, 'Wondrous Item': /wondrous/, Other: /$^/ };
 const ARMOR = [
   ['Light', /light|padded|leather/], ['Medium', /medium|\bhide\b|chain shirt|scale mail|breastplate|halfplate/],
   ['Heavy', /heavy|ring mail|chain mail|splint|\bplate\b/], ['Shield', /shield/],
@@ -50,6 +51,18 @@ export function itemMeta(e) {
   return meta;
 }
 
+export const CAST_TIMES = ['Action', 'Bonus Action', 'Reaction', 'Longer'];
+export function castKind(ct) {
+  const c = (ct || '').toLowerCase();
+  return c.startsWith('bonus action') ? 'Bonus Action' : c.startsWith('reaction') ? 'Reaction' : c.startsWith('action') ? 'Action' : 'Longer';
+}
+// "V, S, M (a diamond worth 300+ GP)": letters before the material note, and whether the material has a price.
+export function components(c = '') {
+  const head = c.split('(')[0];
+  return { V: /\bV\b/.test(head), S: /\bS\b/.test(head), M: /\bM\b/.test(head), costly: /\d[\d,]*\+?\s*GP/i.test(c) };
+}
+export const SIZES = ['Tiny', 'Small', 'Medium', 'Large', 'Huge', 'Gargantuan'];
+
 export function applyFilters(entries, f = {}) {
   const q = (f.q || '').toLowerCase();
   const out = entries.filter((e) =>
@@ -59,6 +72,14 @@ export function applyFilters(entries, f = {}) {
     (unset(f.cls) || (e.classes || []).includes(f.cls)) &&
     (!f.concentration || e.concentration) &&
     (!f.ritual || e.ritual) &&
+    (unset(f.castTime) || castKind(e.casting_time) === f.castTime) &&
+    tri(f.verbal, components(e.components).V) && tri(f.somatic, components(e.components).S) &&
+    tri(f.material, components(e.components).M) && (!f.costly || components(e.components).costly) &&
+    tri(f.magic, !e.mundane) &&
+    (unset(f.cr) || e.cr === String(f.cr)) &&
+    (unset(f.ctype) || e.creature_type === f.ctype) &&
+    (unset(f.size) || (e.size || '').includes(f.size)) &&
+    (unset(f.type) || f.typeOf?.(e) === f.type) &&
     (unset(f.rarity) || itemMeta(e).rarities.includes(f.rarity)) &&
     (unset(f.itemType) || itemMeta(e).kind === f.itemType) &&
     (unset(f.armorCat) || itemMeta(e).armor.includes(f.armorCat)) &&
@@ -71,6 +92,8 @@ export function applyFilters(entries, f = {}) {
   const sorts = {
     za: (a, b) => byName(b, a),
     level: (a, b) => (a.level ?? 0) - (b.level ?? 0) || byName(a, b),
+    cr: (a, b) => (a.cr_num ?? 0) - (b.cr_num ?? 0) || byName(a, b),
+    none: () => 0, // keep the given order (recently viewed)
   };
   return out.sort(sorts[f.sort] || byName);
 }
