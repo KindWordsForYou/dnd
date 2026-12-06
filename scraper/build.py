@@ -12,6 +12,7 @@ from pathlib import Path
 from bs4 import BeautifulSoup, NavigableString
 
 from . import parse as P
+from . import campaign as C
 from .conditions import CONDITIONS, condition_entries
 from .crypto import encrypt
 from .fetch import BASE, Fetcher
@@ -142,7 +143,7 @@ def equipment_entries(fetcher, cap):
     return out
 
 
-def collect(fetcher, limit, srd=None):
+def collect(fetcher, limit, srd=None, campaign=None):
     cap = (lambda rows: rows[:limit]) if limit else (lambda rows: rows)
     entries = []
 
@@ -232,6 +233,13 @@ def collect(fetcher, limit, srd=None):
         e["html"] = link_terms(e["html"], e["id"], terms, term_re)
         entries.append(e)
     names = sorted({e["source"] for e in entries}, key=str.lower)
+    if campaign:  # always shown, so it stays out of the source toggles
+        camp = campaign()
+        cterms = C.link_terms_for(camp)
+        cre = _term_re(cterms)
+        for e in camp:
+            e["html"] = link_terms(rewrite_links(e["html"], set()), e["id"], cterms, cre)
+        entries += camp
     return {"generated": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
             "sources": [{"name": n, "official": is_official(n) or n == "Unknown"} for n in names], "entries": entries}
 
@@ -247,7 +255,7 @@ def main(argv=None):
         sys.exit("DATA_PASSWORD env var is required (the group password used to encrypt data.enc).")
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
     f = Fetcher()
-    doc = collect(f, a.limit, srd_entries)
+    doc = collect(f, a.limit, srd_entries, lambda: C.load(pw))
     raw = json.dumps(doc, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
     json_path = a.json or ("build/data.json" if a.limit else None)
     if json_path:

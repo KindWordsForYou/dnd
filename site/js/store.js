@@ -43,7 +43,7 @@ export function setSourceEnabled(name, on) {
   if (on) s.add(name); else s.delete(name);
   writeSet('dnd.sources', s);
 }
-export const visible = (e) => getEnabledSources().has(e.source);
+export const visible = (e) => e.id.startsWith('campaign/') || getEnabledSources().has(e.source); // campaign has no source toggle
 
 // Plain JSON values in localStorage (falls back to memory like the sets above).
 export function readJSON(key, fallback) {

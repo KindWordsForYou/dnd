@@ -8,7 +8,7 @@ const GROUP_TITLES = { Glossary: 'Rules Glossary' };
 // singular labels for rows in lists that mix types
 export const TYPE_LABEL = { spell: 'Spell', item: 'Item', feat: 'Feat', background: 'Background', species: 'Species', class: 'Class',
   subclass: 'Subclass', rule: 'Rule', monster: 'Monster' };
-const typeOf = (e) => (e.type === 'rule' && e.group === 'Glossary' ? 'Glossary' : e.type === 'rule' && e.group === 'Conditions' ? 'Condition' : TYPE_LABEL[e.type]);
+const typeOf = (e) => (e.id.startsWith('campaign/') ? 'Campaign' : e.type === 'rule' && e.group === 'Glossary' ? 'Glossary' : e.type === 'rule' && e.group === 'Conditions' ? 'Condition' : TYPE_LABEL[e.type]);
 const state = {}; // filter state per list key, kept while the app stays open
 
 const uniq = (list, f) => [...new Set(list.flatMap((e) => [].concat(f(e) ?? [])))].filter((x) => x !== '' && x != null);

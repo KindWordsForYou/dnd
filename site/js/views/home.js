@@ -1,4 +1,9 @@
 import { setSearch } from './list.js';
+import { store } from '../store.js';
+
+// The group's own campaign, one rule group per subdivision (built from scraper/campaign.py).
+export const CAMPAIGN = ['Lore', 'Gods', 'Nations', 'Cities', 'Regions'].map((g) => [g, `#/list/rule/${g}`]);
+const hasCampaign = (g) => (store.byType.get('rule') || []).some((e) => e.group === g && e.id.startsWith('campaign/'));
 
 export const SECTIONS = [
   ['Classes', '#/list/class'], ['Species', '#/list/species'], ['Backgrounds', '#/list/background'],
@@ -10,6 +15,8 @@ export const SECTIONS = [
 
 export function renderHome(main) {
   main.innerHTML = '<form class="hsearch" role="search"><input type="search" placeholder="Search everything" aria-label="Search everything"></form>'
+    + (CAMPAIGN.some(([g]) => hasCampaign(g)) ? '<h2>Campaign</h2><nav class="home">'
+      + CAMPAIGN.filter(([g]) => hasCampaign(g)).map(([n, h]) => `<a href="${h}">${n}</a>`).join('') + '</nav><h2>Rules</h2>' : '')
     + '<nav class="home">' + SECTIONS.filter(([n]) => n !== 'Search').map(([n, h]) => `<a href="${h}">${n}</a>`).join('') + '</nav>';
   const go = (q) => { setSearch(q); location.hash = '#/search'; };
   main.querySelector('input').addEventListener('input', (ev) => go(ev.target.value));

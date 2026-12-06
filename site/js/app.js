@@ -1,6 +1,6 @@
 import { deriveKey, decryptBlob, exportKey, importKey } from './crypto.js';
 import { loadData, store, lsGet, lsSet, lsDel, pushRecent } from './store.js';
-import { renderHome, SECTIONS } from './views/home.js';
+import { renderHome, SECTIONS, CAMPAIGN } from './views/home.js';
 import { esc } from './util.js';
 import { renderList, renderFavorites, renderSearch, renderRecent, renderLists, renderNamedList, renderShared } from './views/list.js';
 import { renderCompare } from './views/compare.js';
@@ -17,13 +17,13 @@ const crumbsEl = document.getElementById('crumbs');
 const menu = document.getElementById('menu');
 const menuBtn = document.getElementById('menubtn');
 
-menu.innerHTML = [['Home', '#/']].concat(SECTIONS).map(([n, h]) => `<a href="${h}">${n}</a>`).join('');
+menu.innerHTML = [['Home', '#/']].concat(CAMPAIGN, SECTIONS).map(([n, h]) => `<a href="${h}">${n}</a>`).join('');
 const setMenu = (open) => { menu.hidden = !open; menuBtn.setAttribute('aria-expanded', String(open)); };
 menuBtn.addEventListener('click', () => setMenu(menu.hidden));
 
 const LIST_OF = { spell: 'spell', item: 'item', feat: 'feat', background: 'background', species: 'species', monster: 'monster' };
 const GROUP_LIST = { Equipment: '#/list/item' }; // rule groups whose pages live under another section
-const section = (href) => SECTIONS.find(([, h]) => h === href);
+const section = (href) => [...CAMPAIGN, ...SECTIONS].find(([, h]) => h === href);
 
 // Trail of [label, href] above the current page; the current page itself is the title.
 function trail(a, b, rest) {

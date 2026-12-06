@@ -125,3 +125,4 @@ button, input, select { font: inherit; color: inherit; }
 .atlvl { margin: 0 0 8px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px; background: rgba(255,250,225,.6); }
 .atlvl div { padding: 1px 0; }
 .content tr.hl td { background: #f6e2a8; font-weight: 700; }
+.content img { max-width: 100%; height: auto; }
