@@ -1,11 +1,10 @@
-import { readJSON, writeJSON } from '../store.js';
 import { esc } from '../util.js';
 import * as R from '../rules.js';
 import * as C from '../character.js';
 import { addCombatant } from './combat.js';
 import { keptLine } from './account.js';
 import { account } from '../sync.js';
-import { get, byName, all, link, ab, ORD, ranked, details, icon, removeBtn, toast, ask, redraw, patch } from './charui.js';
+import { get, byName, all, link, ab, ORD, ranked, details, icon, removeBtn, toast, ask, redraw, patch, section, setSections, rememberSection } from './charui.js';
 import { STEPS, buildView, buildClick, buildChange, buildInput, settle, renderLevelUp, openChoices, choiceHref, choiceText, sourcesHtml } from './build.js';
 
 const TABS = [['sheet', 'Sheet'], ['features', 'Features'], ['spells', 'Spells'], ['gear', 'Gear'], ['notes', 'Notes'], ['build', 'Build']];
@@ -100,8 +99,7 @@ export function renderChar(main, id, tab = 'sheet', step = '') {
   };
   const draw = () => { redraw(main, view()); settle(main); };
   main.onclick = async (ev) => {
-    const sum = ev.target.closest('summary');
-    if (sum?.parentElement.dataset.sec) setSection(sum.parentElement.dataset.sec, !sum.parentElement.open); // runs before the toggle
+    rememberSection(ev);
     const t = ev.target.closest('[data-act]');
     if (!t || ['INPUT', 'SELECT', 'TEXTAREA', 'LABEL'].includes(t.tagName)) return;
     const d = C.derive(ch, get);
@@ -314,13 +312,6 @@ function slotsHtml(ch, d) {
     <p class="dim small">Filled = used. Tap to mark.</p>`;
 }
 
-// Folding sections: which are open is remembered on this device ('dnd.charui': {section: open})
-const isOpen = (k, byDefault) => readJSON('dnd.charui', {})[k] ?? byDefault;
-const setSection = (k, open) => writeJSON('dnd.charui', { ...readJSON('dnd.charui', {}), [k]: open });
-const setSections = (open, keys) => writeJSON('dnd.charui', { ...readJSON('dnd.charui', {}), ...Object.fromEntries(keys.map((k) => [k, open])) });
-function section(k, title, note, body, byDefault = true) {
-  return `<details class="sec" data-sec="${esc(k)}"${isOpen(k, byDefault) ? ' open' : ''}><summary><h3>${title}</h3>${note ? `<span class="dim">${esc(note)}</span>` : ''}${icon('down')}</summary><div class="secbody">${body}</div></details>`;
-}
 const count = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 // Class features first, then subclass, class options, feats, species and background; each part by level.

@@ -72,7 +72,7 @@ button, input, select { font: inherit; color: inherit; }
 
 .set h3 { margin-bottom: .2rem; }
 .set label { display: flex; gap: 10px; align-items: center; padding: .3rem 0; }
-.set input { width: 1.2rem; height: 1.2rem; accent-color: var(--accent); }
+.set input { flex: none; width: 1.2rem; height: 1.2rem; accent-color: var(--accent); }
 .empty { color: var(--muted); font-style: italic; padding: 1rem 0; }
 
 /* Navigation: breadcrumb row and section menu inside the sticky bar */

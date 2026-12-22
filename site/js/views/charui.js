@@ -1,8 +1,8 @@
-import { store, visible } from '../store.js';
+import { store, visible, readJSON, writeJSON } from '../store.js';
 import { esc, wrapTables } from '../util.js';
 import * as R from '../rules.js';
 
-// Shared pieces of the character views (chars.js, build.js).
+// Shared pieces of the character views (chars.js, build.js) and other pages with folding sections or dialogs.
 export const get = (id) => store.byId.get(id);
 export const byName = (a, b) => a.name.localeCompare(b.name);
 export const all = (type) => (store.byType.get(type) || []).filter(visible).sort(byName);
@@ -67,6 +67,19 @@ export function ask({ title, text = '', fields = [], ok = 'OK', danger = false }
     document.body.append(dlg);
     dlg.showModal();
   });
+}
+
+// Folding sections: which are open is remembered on this device ('dnd.charui': {section: open})
+const isOpen = (k, byDefault) => readJSON('dnd.charui', {})[k] ?? byDefault;
+const setSection = (k, open) => writeJSON('dnd.charui', { ...readJSON('dnd.charui', {}), [k]: open });
+export const setSections = (open, keys) => writeJSON('dnd.charui', { ...readJSON('dnd.charui', {}), ...Object.fromEntries(keys.map((k) => [k, open])) });
+export function section(k, title, note, body, byDefault = true) {
+  return `<details class="sec" data-sec="${esc(k)}"${isOpen(k, byDefault) ? ' open' : ''}><summary><h3>${title}</h3>${note ? `<span class="dim">${esc(note)}</span>` : ''}${icon('down')}</summary><div class="secbody">${body}</div></details>`;
+}
+// For a page's click handler, which runs before the section toggles
+export function rememberSection(ev) {
+  const sec = ev.target.closest('summary')?.parentElement;
+  if (sec?.dataset.sec) setSection(sec.dataset.sec, !sec.open);
 }
 
 // Redraw a view; keyboard focus, list scroll positions and the current tab stay where they were.

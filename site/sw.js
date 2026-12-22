@@ -1,6 +1,6 @@
 // Network first, cache as fallback: online you always get the latest build; offline you get the last one seen.
 // data.enc is cached encrypted, exactly as served; nothing decrypted is ever stored here.
-const CACHE = 'dnd-v4';
+const CACHE = 'dnd-v5';
 const SHELL = ['./', 'index.html', 'css/style.css', 'icon.svg', 'manifest.webmanifest', 'data.enc', 'js/app.js', 'js/crypto.js',
   'js/store.js', 'js/util.js', 'js/filters.js', 'js/share.js', 'js/encounter.js', 'js/views/home.js', 'js/views/list.js',
   'js/views/detail.js', 'js/views/klass.js', 'js/views/settings.js', 'js/views/compare.js', 'js/views/combat.js',

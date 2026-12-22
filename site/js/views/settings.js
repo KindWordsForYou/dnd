@@ -1,6 +1,7 @@
 import { store, getEnabledSources, setSourceEnabled, lsGet, lsSet, lsDel } from '../store.js';
 import { esc } from '../util.js';
-import { accountsOn } from '../sync.js';
+import { accountsOn, account } from '../sync.js';
+import { section, rememberSection } from './charui.js';
 import { keptLine } from './account.js';
 
 // Everything the app keeps on this device, except the password key.
@@ -30,18 +31,23 @@ async function restore(file) {
 }
 
 export function renderSettings(main) {
+  const groups = [['official', 'Official sources', store.sources.filter((s) => s.official)], ['other', 'Other sources', store.sources.filter((s) => !s.official)]];
+  const tally = (list) => { const on = getEnabledSources(); return `${list.filter((s) => on.has(s.name)).length} of ${list.length} on`; };
   const on = getEnabledSources();
-  const group = (title, list) => `<h3>${title}</h3>` + (list.map((s) =>
-    `<label><input type="checkbox" data-s="${esc(s.name)}"${on.has(s.name) ? ' checked' : ''}> ${esc(s.name)}</label>`).join('') || '<p class="empty">None.</p>');
-  main.innerHTML = `<div class="set"><h2>Sources</h2>${group('Official', store.sources.filter((s) => s.official))}
-    ${group('Other', store.sources.filter((s) => !s.official))}
-    ${accountsOn() ? `<h2>Account</h2>${keptLine()}` : ''}
-    <h2>Your data</h2><p class="dim">A backup file holds the characters, lists, favorites and settings on this device.</p>
-    <div class="actions"><button class="btn" id="backup" type="button">Back up</button>
-    <label class="btn file">Restore<input type="file" id="restore" accept=".json,application/json" hidden></label></div>
-    <h2>Access</h2><button class="btn" id="lock" type="button">Lock (forget password)</button></div>`;
-  main.querySelector('.set').addEventListener('change', (ev) => {
-    if (ev.target.dataset.s) setSourceEnabled(ev.target.dataset.s, ev.target.checked);
+  const boxes = (list) => list.map((s) => `<label><input type="checkbox" data-s="${esc(s.name)}"${on.has(s.name) ? ' checked' : ''}> ${esc(s.name)}</label>`).join('') || '<p class="empty">None.</p>';
+  main.innerHTML = `<div class="char set">${groups.map(([k, title, list]) => section(`set/${k}`, title, tally(list), boxes(list), false)).join('')}
+    ${accountsOn() ? section('set/account', 'Account', account()?.name || 'Not signed in', keptLine(), false) : ''}
+    ${section('set/data', 'Backup', '', `<p class="dim">A backup file holds the characters, lists, favorites and settings on this device.</p>
+      <div class="actions"><button class="btn" id="backup" type="button">Back up</button>
+      <label class="btn file">Restore<input type="file" id="restore" accept=".json,application/json" hidden></label></div>`, false)}
+    ${section('set/access', 'Lock', '', '<p class="dim">Forgets the group password on this device. Your characters stay.</p><div class="actions"><button class="btn" id="lock" type="button">Lock this device</button></div>', false)}</div>`;
+  const box = main.querySelector('.set');
+  box.addEventListener('click', rememberSection);
+  box.addEventListener('change', (ev) => {
+    if (ev.target.dataset.s) {
+      setSourceEnabled(ev.target.dataset.s, ev.target.checked);
+      for (const [k, , list] of groups) box.querySelector(`[data-sec="set/${k}"] summary .dim`).textContent = tally(list);
+    }
     if (ev.target.id === 'restore' && ev.target.files[0]) restore(ev.target.files[0]);
   });
   main.querySelector('#backup').addEventListener('click', backup);
