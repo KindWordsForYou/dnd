@@ -30,11 +30,32 @@ Content comes from https://dnd2024.wikidot.com. The app is a shortcut so nobody 
 - Source filter in Settings: one checkbox per source. Official WotC books are on by default. Third-party sources (World of Warcraft, Arcana Unleashed, Exotic, Project Lamordia, etc.) are off by default.
 - Wiki links inside entries open the matching app page. Wiki index pages (`spell:all` etc.) open the app's list. Links to pages not in the app become plain text. The app never links out to the wiki (owner's call).
 - Navigation: a header with a back button, a ☰ menu listing every section, and a breadcrumb trail (Home › Classes › Fighter). Class "Table" feature names link to their section in the Base tab.
+- Characters (added 2026-12-22, owner's call): a character builder and sheet, like Roll20's. Kept in localStorage only, with
+  export/import per character and a whole-app backup in Settings.
+  - Setup: name, species, background, base ability scores typed in (standard array and a point-buy counter help).
+    The background's +2/+1 or +1/+1/+1 goes to its three abilities; its origin feat and skills are added.
+  - Level up: continue a class or multiclass. Multiclassing checks 13+ in the primary ability of every held class and the new
+    one (an override is there for DMs). Level 1 takes the Hit Point Die maximum; later levels take the number the player
+    rolled (or the average). Constitution and Hit Point bonuses from feats, traits and features (Tough, Dwarven Toughness,
+    Draconic Resilience, Boon of Fortitude) are added on top and stay correct when Constitution changes later.
+    Subclass at the class's subclass level; at Ability Score Improvement / Epic Boon / Fighting Style levels a feat of
+    that kind, prerequisites checked, and the player places its ability increases. The level's features are shown.
+    "Undo last level" reverts a level with its choices.
+  - Sheet: abilities, saves, skills (proficiency/expertise), AC from equipped armor and shield or Unarmored Defense,
+    initiative, speed, passive Perception, Hit Points with damage/heal/temp, Hit Point Dice, death saves, attacks from
+    equipped weapons, limited-use features (class table columns, "(Two Uses)" features, Bardic Inspiration, Lay On Hands,
+    custom ones), Short and Long Rest buttons, spell slots (multiclass caster levels, Pact Magic), spells with prepared
+    marks, inventory with equipped/attuned, coins, notes. Checks, saves and attacks roll on tap.
+  - Class numbers come from the class pages at load time (Core Traits table, level tables, "Level N: Feature" headings);
+    background, species and feat details from their pages' fields. Nothing extra is scraped.
+  - Spells, items, feats and class features/options are added to a character from their own pages ("Character…").
+- Class Features: every class feature, subclass feature and class option (Eldritch Invocations, Metamagic) is its own entry
+  (#/e/feature/...), cut from the class pages at load time: searchable, filterable by class/level, favoritable, linkable.
 - Look: parchment background, dark-red small-caps serif headings, beige bordered buttons, like the owner's current app. Built from CSS and Google Fonts. No assets copied from that app.
 
 ## Non-goals
 
-- Character builder, general dice roller, homebrew editor, accounts, sync between phones.
+- General dice roller (sheet rolls only), homebrew editor, accounts, sync between phones.
 - Unearthed Arcana is in, as its own source "Unearthed Arcana", off by default.
 - App-store release.
 

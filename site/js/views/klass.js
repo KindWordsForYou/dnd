@@ -1,12 +1,11 @@
 import { store, visible } from '../store.js';
 import { esc, wrapTables } from '../util.js';
 import { renderClassSpells } from './list.js';
+import { featureKey } from '../rules.js';
 
 const slugOf = (id) => id.split('/')[1];
 
-// "Level 3: Improved Critical" -> "improved-critical"; "Extra Attack (2)" -> "extra-attack"
-export const featureKey = (s) => s.replace(/^Level \d+:\s*/i, '').replace(/\s*\(.*?\)\s*$/, '')
-  .toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+export { featureKey }; // shared with the feature index and the character builder
 
 const featureHeadings = (root) => [...root.querySelectorAll('h1, h2, h3, h4, h5')];
 

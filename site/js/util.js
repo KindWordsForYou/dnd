@@ -11,6 +11,13 @@ export function wrapTables(root) {
   });
 }
 
+// "Fighter, level 3" / "Champion (Fighter), level 3" / "Eldritch Invocations (Warlock)"
+export function featureLine(e) {
+  const cls = e.classes[0];
+  const where = e.category === cls ? cls : `${e.category} (${cls})`;
+  return e.level ? `${where}, level ${e.level}` : where;
+}
+
 export function meta(e) {
   if (e.type === 'spell') {
     return e.level === 0 ? `${e.school} Cantrip (${e.classes.join(', ')})`
@@ -22,5 +29,6 @@ export function meta(e) {
   if (e.type === 'item') return `${e.item_type}, ${e.rarity}${e.attunement ? ' (Requires Attunement)' : ''}`;
   if (e.type === 'feat') return e.category;
   if (e.type === 'subclass') return 'Subclass';
+  if (e.type === 'feature') return featureLine(e);
   return '';
 }

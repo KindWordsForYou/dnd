@@ -1,13 +1,13 @@
 import { store, visible, getFavorites, toggleFavorite, getRecent, getLists, setList } from '../store.js';
 import { applyFilters, itemMeta, ITEM_KINDS, RARITIES, ARMOR_CATS, WEAPON_RANGES, WEAPON_CATS, CAST_TIMES, SIZES } from '../filters.js';
-import { esc } from '../util.js';
+import { esc, featureLine } from '../util.js';
 import { shareHash } from '../share.js';
 
-const TITLES = { spell: 'Spells', item: 'Items', feat: 'Feats', background: 'Backgrounds', species: 'Species', class: 'Classes', rule: 'Rules', monster: 'Monsters' };
+const TITLES = { spell: 'Spells', item: 'Items', feat: 'Feats', background: 'Backgrounds', species: 'Species', class: 'Classes', rule: 'Rules', monster: 'Monsters', feature: 'Class Features' };
 const GROUP_TITLES = { Glossary: 'Rules Glossary' };
 // singular labels for rows in lists that mix types
 export const TYPE_LABEL = { spell: 'Spell', item: 'Item', feat: 'Feat', background: 'Background', species: 'Species', class: 'Class',
-  subclass: 'Subclass', rule: 'Rule', monster: 'Monster' };
+  subclass: 'Subclass', rule: 'Rule', monster: 'Monster', feature: 'Feature' };
 const typeOf = (e) => (e.id.startsWith('campaign/') ? 'Campaign' : e.type === 'rule' && e.group === 'Glossary' ? 'Glossary' : e.type === 'rule' && e.group === 'Conditions' ? 'Condition' : TYPE_LABEL[e.type]);
 const state = {}; // filter state per list key, kept while the app stays open
 
@@ -45,6 +45,11 @@ function fields(type, entries, f = {}) {
       ['size', 'Size', SIZES.filter((z) => entries.some((e) => (e.size || '').includes(z)))]];
   }
   if (type === 'search') return [['type', 'Type', sorted(uniq(entries, typeOf))]];
+  if (type === 'feature') {
+    const inCls = f.cls ? entries.filter((e) => e.classes.includes(f.cls)) : entries;
+    return [['cls', 'Class', sorted(uniq(entries, (e) => e.classes))], ['category', 'Class, subclass or option list', sorted(uniq(inCls, (e) => e.category))],
+      ['level', 'Level', sorted(uniq(entries, (e) => e.level || null))]];
+  }
   const cats = sorted(uniq(entries, (e) => e.category));
   return (type === 'feat' || type === 'rule') && cats.length ? [['category', 'Category', cats]] : [];
 }
@@ -54,6 +59,7 @@ export function subline(e) {
   if (e.type === 'item') return e.mundane ? e.item_type : `${e.item_type}, ${e.rarity}`;
   if (e.type === 'feat') return e.category;
   if (e.type === 'monster') return `${e.size} ${e.creature_type}, CR ${e.cr}`;
+  if (e.type === 'feature') return featureLine(e);
   if (e.type === 'rule' && e.category) return e.category;
   return e.source === 'Unknown' ? '' : e.source;
 }
@@ -77,7 +83,7 @@ function build(main, key, type, all, opts = {}) {
   const f = (state[key] ||= { sort: opts.sorts ? opts.sorts[0][0] : type === 'monster' ? 'cr' : 'az' });
   if (type === 'search') f.typeOf = typeOf;
   const hasFilters = fields(type, all, f).length > 0;
-  const sorts = opts.sorts || [['az', 'A-Z'], ['za', 'Z-A']].concat(type === 'spell' ? [['level', 'Level']] : [], type === 'monster' ? [['cr', 'CR']] : []);
+  const sorts = opts.sorts || [['az', 'A-Z'], ['za', 'Z-A']].concat(type === 'spell' || type === 'feature' ? [['level', 'Level']] : [], type === 'monster' ? [['cr', 'CR']] : []);
   const optHtml = (cur, vals) => `<option value="">Any</option>` + vals.map((v) => `<option${String(cur) === String(v) ? ' selected' : ''}>${esc(v)}</option>`).join('');
   const panelHtml = () => fields(type, all, f).map(([k, label, o]) => {
     if (o === 'check') return `<label class="chk"><input type="checkbox" data-k="${k}"${f[k] ? ' checked' : ''}> ${label}</label>`;
@@ -106,8 +112,9 @@ function build(main, key, type, all, opts = {}) {
   main.querySelector('#panel').addEventListener('change', (ev) => {
     const k = ev.target.dataset.k;
     f[k] = ev.target.type === 'checkbox' ? ev.target.checked : ev.target.value;
-    if (k === 'itemType') { // sub-filters depend on the type: drop stale ones and redraw the panel
+    if (k === 'itemType' || (type === 'feature' && k === 'cls')) { // sub-filters depend on this one: drop stale ones, redraw the panel
       delete f.armorCat; delete f.weaponRange; delete f.weaponCat;
+      if (k === 'cls') delete f.category;
       ev.currentTarget.innerHTML = panelHtml();
     }
     draw();

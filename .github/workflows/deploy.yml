@@ -29,6 +29,10 @@ jobs:
           python-version: "3.13"
       - run: pip install -r requirements.txt
       - run: pytest -q
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: node --test "tests/js/*.test.mjs"
       - name: Week key
         id: week
         run: echo "week=$(date +%G-%V)" >> "$GITHUB_OUTPUT"

@@ -1,3 +1,5 @@
+import { featureEntries } from './features.js';
+
 const lsGet = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
 const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch { /* no prefs without storage */ } };
 const lsDel = (k) => { try { localStorage.removeItem(k); } catch { /* ignore */ } };
@@ -11,7 +13,8 @@ export function loadData(data) {
   store.byId = new Map();
   store.byType = new Map();
   store.sources = data.sources || [];
-  for (const e of data.entries) {
+  const known = new Set(store.sources.map((s) => s.name));
+  for (const e of data.entries.concat(featureEntries(data.entries, known))) {
     store.byId.set(e.id, e);
     if (!store.byType.has(e.type)) store.byType.set(e.type, []);
     store.byType.get(e.type).push(e);

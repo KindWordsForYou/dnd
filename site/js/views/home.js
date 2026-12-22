@@ -6,7 +6,7 @@ export const CAMPAIGN = ['Lore', 'Gods', 'Nations', 'Cities', 'Regions'].map((g)
 const hasCampaign = (g) => (store.byType.get('rule') || []).some((e) => e.group === g && e.id.startsWith('campaign/'));
 
 export const SECTIONS = [
-  ['Classes', '#/list/class'], ['Species', '#/list/species'], ['Backgrounds', '#/list/background'],
+  ['Characters', '#/chars'], ['Classes', '#/list/class'], ['Class Features', '#/list/feature'], ['Species', '#/list/species'], ['Backgrounds', '#/list/background'],
   ['Feats', '#/list/feat'], ['Spells', '#/list/spell'], ['Items', '#/list/item'], ['Monsters', '#/list/monster'],
   ['Conditions', '#/list/rule/Conditions'], ['Rules Glossary', '#/list/rule/Glossary'],
   ['Unearthed Arcana', '#/list/rule/Unearthed Arcana'], ['Favorites', '#/favorites'], ['Lists', '#/lists'],

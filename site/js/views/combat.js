@@ -16,6 +16,13 @@ export function addToEncounter(id) {
   return (m || s.enc[s.enc.length - 1]).n;
 }
 
+// A character sheet's "+ Initiative": one row with its rolled initiative and current Hit Points.
+export function addCombatant(name, init, hp) {
+  const s = load();
+  s.rows.push({ uid: s.next++, name, init, hp });
+  save(s);
+}
+
 function encounterHtml(s) {
   const b = budgets(s.party.size, s.party.level);
   const mons = s.enc.map((x) => ({ ...x, e: store.byId.get(x.id) })).filter((x) => x.e);

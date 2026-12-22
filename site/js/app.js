@@ -9,6 +9,8 @@ import { parseShare } from './share.js';
 import { renderDetail } from './views/detail.js';
 import { renderClass } from './views/klass.js';
 import { renderSettings } from './views/settings.js';
+import { renderChars, renderChar } from './views/chars.js';
+import { getChar } from './character.js';
 
 const main = document.getElementById('app');
 const bar = document.getElementById('bar');
@@ -22,6 +24,7 @@ const setMenu = (open) => { menu.hidden = !open; menuBtn.setAttribute('aria-expa
 menuBtn.addEventListener('click', () => setMenu(menu.hidden));
 
 const LIST_OF = { spell: 'spell', item: 'item', feat: 'feat', background: 'background', species: 'species', monster: 'monster' };
+const CHARS = ['Characters', '#/chars'];
 const GROUP_LIST = { Equipment: '#/list/item' }; // rule groups whose pages live under another section
 const section = (href) => [...CAMPAIGN, ...SECTIONS].find(([, h]) => h === href);
 
@@ -34,9 +37,18 @@ function trail(a, b, rest) {
   };
   if (a === 'class') return home.concat(classCrumb(b).slice(0, rest[0] && rest[0] !== 'info' ? 2 : 1));
   if (a === 'lists' && b) return home.concat([section('#/lists')]);
+  if (a === 'char') {
+    const ch = getChar(b);
+    return home.concat([CHARS], ch && rest[0] === 'levelup' ? [[ch.name, `#/char/${b}`]] : []);
+  }
   if (a !== 'e') return home;
   const e = store.byId.get([b, ...rest].join('/'));
   if (!e) return home;
+  if (e.type === 'feature') {
+    const slug = e.cls.split('/')[0];
+    const sub = e.sub || e.extra;
+    return home.concat(classCrumb(slug), sub ? [[store.byId.get(sub)?.name || 'Subclass', `#/class/${slug}/${sub.split('/')[1]}`]] : []);
+  }
   if (LIST_OF[e.type]) return home.concat([section(`#/list/${e.type}`)]);
   if (e.type === 'rule') {
     const s = section(GROUP_LIST[e.group] || `#/list/rule/${e.group}`);
@@ -77,7 +89,7 @@ function unlockScreen(blob) {
 }
 
 function route() {
-  main.onclick = main.onchange = main.onsubmit = null; // views that bind on #app itself (combat, compare)
+  main.onclick = main.onchange = main.onsubmit = main.oninput = null; // views that bind on #app itself (combat, compare, characters)
   window.scrollTo(0, 0);
   if (location.hash.startsWith('#/share/')) { // its payload may contain "/", so it skips the split below
     show(renderShared(main, parseShare(location.hash)), [['Home', '#/'], section('#/lists')]);
@@ -97,6 +109,8 @@ function route() {
   else if (a === 'lists') title = b ? renderNamedList(main, [b, ...rest].join('/')) : renderLists(main);
   else if (a === 'compare') title = renderCompare(main);
   else if (a === 'combat') title = renderCombat(main);
+  else if (a === 'chars') title = renderChars(main);
+  else if (a === 'char') title = renderChar(main, b, rest[0]);
   else if (a === 'class') {
     title = renderClass(main, b, rest[0] || 'info', rest[1]);
     if (store.byId.has(`${b}/main`)) pushRecent(`${b}/main`);
