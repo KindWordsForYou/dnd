@@ -47,6 +47,14 @@ jobs:
         env:
           DATA_PASSWORD: ${{ secrets.DATA_PASSWORD }}
       - uses: actions/configure-pages@v5
+        id: pages
+      - name: Accounts server
+        run: bash server/deploy.sh
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          DATA_PASSWORD: ${{ secrets.DATA_PASSWORD }}
+          SITE_ORIGIN: ${{ steps.pages.outputs.origin }}
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site

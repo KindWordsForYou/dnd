@@ -15,10 +15,19 @@ def _b64(b):
     return base64.b64encode(b).decode()
 
 
-def encrypt(data: bytes, password: str, iter: int = 600000) -> dict:
+def _salt(password):
     # shortcut: salt derived from the password so phones keep their stored key across weekly rebuilds;
-    # fine for one shared group password, switch to a random salt if per-user passwords ever exist.
-    salt = hashlib.sha256(b"dnd2024-reference-salt:" + password.encode("utf-8")).digest()[:16]
+    # fine for one shared group password (accounts have their own, see site/js/sync.js).
+    return hashlib.sha256(b"dnd2024-reference-salt:" + password.encode("utf-8")).digest()[:16]
+
+
+def account_proof(password: str, iter: int = 600000) -> str:
+    """What an unlocked phone sends to show it knows the group password (groupProof in site/js/sync.js)."""
+    return hashlib.sha256(b"dnd-accounts:" + _b64(_key(password, _salt(password), iter)).encode()).hexdigest()
+
+
+def encrypt(data: bytes, password: str, iter: int = 600000) -> dict:
+    salt = _salt(password)
     iv = os.urandom(12)
     ct = AESGCM(_key(password, salt, iter)).encrypt(iv, data, None)
     return {"v": 1, "iter": iter, "salt": _b64(salt), "iv": _b64(iv), "ct": _b64(ct)}

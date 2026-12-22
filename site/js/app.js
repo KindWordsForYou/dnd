@@ -11,6 +11,9 @@ import { renderClass } from './views/klass.js';
 import { renderSettings } from './views/settings.js';
 import { renderChars, renderChar } from './views/chars.js';
 import { getChar } from './character.js';
+import { renderAccount } from './views/account.js';
+import { startSync } from './sync.js';
+import { toast } from './views/charui.js';
 
 const main = document.getElementById('app');
 const bar = document.getElementById('bar');
@@ -104,13 +107,14 @@ function route() {
   else if (a === 'list') title = renderList(main, b, rest[0]);
   else if (a === 'favorites') title = renderFavorites(main);
   else if (a === 'settings') title = renderSettings(main);
+  else if (a === 'account') title = renderAccount(main);
   else if (a === 'search') title = renderSearch(main);
   else if (a === 'recent') title = renderRecent(main);
   else if (a === 'lists') title = b ? renderNamedList(main, [b, ...rest].join('/')) : renderLists(main);
   else if (a === 'compare') title = renderCompare(main);
   else if (a === 'combat') title = renderCombat(main);
   else if (a === 'chars') title = renderChars(main);
-  else if (a === 'char') title = renderChar(main, b, rest[0]);
+  else if (a === 'char') title = renderChar(main, b, rest[0], rest[1]);
   else if (a === 'class') {
     title = renderClass(main, b, rest[0] || 'info', rest[1]);
     if (store.byId.has(`${b}/main`)) pushRecent(`${b}/main`);
@@ -148,7 +152,17 @@ async function boot() {
   if (!data) data = await unlockScreen(blob);
   loadData(data);
   window.addEventListener('hashchange', route);
+  // characters or lists arrived from another device: show them, at the same place on the page
+  window.addEventListener('dnd-synced', (ev) => {
+    if (/^#\/(chars?|lists|favorites)(\/|$)/.test(location.hash)) {
+      const y = window.scrollY;
+      route();
+      window.scrollTo(0, y);
+    }
+    if (ev.detail.copies.length) toast(`Changed on two devices, so both versions were kept: <b>${ev.detail.copies.map(esc).join(', ')}</b>.`);
+  });
   route();
+  startSync();
 }
 
 // Offline: the service worker keeps the last app files and data.enc (still encrypted) for when there is no signal.

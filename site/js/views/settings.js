@@ -1,5 +1,7 @@
 import { store, getEnabledSources, setSourceEnabled, lsGet, lsSet, lsDel } from '../store.js';
 import { esc } from '../util.js';
+import { accountsOn } from '../sync.js';
+import { keptLine } from './account.js';
 
 // Everything the app keeps on this device, except the password key.
 const BACKUP_KEYS = ['dnd.chars', 'dnd.lists', 'dnd.favs', 'dnd.recent', 'dnd.compare', 'dnd.combat', 'dnd.sources'];
@@ -33,7 +35,8 @@ export function renderSettings(main) {
     `<label><input type="checkbox" data-s="${esc(s.name)}"${on.has(s.name) ? ' checked' : ''}> ${esc(s.name)}</label>`).join('') || '<p class="empty">None.</p>');
   main.innerHTML = `<div class="set"><h2>Sources</h2>${group('Official', store.sources.filter((s) => s.official))}
     ${group('Other', store.sources.filter((s) => !s.official))}
-    <h2>Your data</h2><p class="dim">Characters, lists and favorites are stored in this browser only. Back them up to move them to another device.</p>
+    ${accountsOn() ? `<h2>Account</h2>${keptLine()}` : ''}
+    <h2>Your data</h2><p class="dim">A backup file holds the characters, lists, favorites and settings on this device.</p>
     <div class="actions"><button class="btn" id="backup" type="button">Back up</button>
     <label class="btn file">Restore<input type="file" id="restore" accept=".json,application/json" hidden></label></div>
     <h2>Access</h2><button class="btn" id="lock" type="button">Lock (forget password)</button></div>`;

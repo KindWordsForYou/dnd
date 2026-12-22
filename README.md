@@ -48,5 +48,22 @@ node --test "tests/js/*.test.mjs"
 3. Settings > Pages: set Source to "GitHub Actions".
 4. Run the "Build and deploy" workflow (Actions tab). It also runs weekly (Monday 04:00 UTC).
 
+### Accounts (optional, free)
+
+With accounts, characters, lists and favorites follow their owner to every device. They need a Cloudflare account on the
+Workers Free plan (no payment card). Over the free limits Cloudflare refuses requests until midnight UTC and never bills;
+the app keeps working from the device until then.
+
+1. Sign up at dash.cloudflare.com and open Workers & Pages once, so the account gets its workers.dev address.
+2. Create an API token from the "Edit Cloudflare Workers" template and add the account permission D1: Edit.
+3. Add the repository secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`, then run the workflow.
+
+`server/deploy.sh` creates the database, puts `server/worker.js` online and writes its address into the site. Without the
+token the site is built without accounts. Creating an account and signing in need the group password as well.
+
+Forgotten password: in the dashboard, open Storage & databases > D1 > dnd-accounts > Console and run
+`UPDATE users SET hash = '', locked_until = 0 WHERE name_key = 'their name in lower case'`. The next sign-in with that name
+sets the new password, so let them do it right away.
+
 The salt is derived from the password, so phones keep their stored key across rebuilds.
 Changing `DATA_PASSWORD` makes every phone ask for the new password once.

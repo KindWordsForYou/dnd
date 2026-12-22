@@ -1,0 +1,10 @@
+# Cloudflare Worker for accounts. server/deploy.sh fills in the database id.
+name = "dnd-accounts"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+workers_dev = true
+
+[[d1_databases]]
+binding = "DB"
+database_name = "dnd-accounts"
+database_id = "DATABASE_ID"

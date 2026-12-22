@@ -13,6 +13,13 @@ export const STANDARD_ARRAY = [15, 14, 13, 12, 10, 8];
 const POINT_COST = { 8: 0, 9: 1, 10: 2, 11: 3, 12: 4, 13: 5, 14: 7, 15: 9 };
 export const POINT_BUDGET = 27;
 
+// The rules' suggested standard array per class, in ABILITIES order.
+export const SUGGESTED_ARRAY = {
+  Barbarian: [15, 13, 14, 10, 12, 8], Bard: [8, 14, 12, 13, 10, 15], Cleric: [14, 8, 13, 10, 15, 12], Druid: [8, 12, 14, 13, 15, 10],
+  Fighter: [15, 14, 13, 8, 10, 12], Monk: [12, 15, 13, 10, 14, 8], Paladin: [15, 10, 13, 8, 12, 14], Ranger: [12, 15, 13, 8, 14, 10],
+  Rogue: [12, 15, 13, 14, 10, 8], Sorcerer: [10, 13, 14, 8, 12, 15], Warlock: [8, 14, 13, 12, 10, 15], Wizard: [8, 12, 13, 15, 14, 10],
+};
+
 export const mod = (score) => Math.floor((score - 10) / 2);
 export const signed = (n) => (n >= 0 ? `+${n}` : `${n}`);
 export const profBonus = (level) => 2 + Math.floor((Math.max(1, level) - 1) / 4);
@@ -34,6 +41,24 @@ export const slotsFor = (casterLevel) => pad9(casterLevel >= 1 ? FULL[Math.min(2
 const PACT = [[1, 1], [2, 1], [2, 2], [2, 2], [2, 3], [2, 3], [2, 4], [2, 4], [2, 5], [2, 5],
   [3, 5], [3, 5], [3, 5], [3, 5], [3, 5], [3, 5], [4, 5], [4, 5], [4, 5], [4, 5]];
 export const pactFor = (level) => (level >= 1 ? { n: PACT[Math.min(20, level) - 1][0], lvl: PACT[Math.min(20, level) - 1][1] } : null);
+
+// Tool proficiencies: name -> kind, as the item list names them.
+export const TOOLS = Object.fromEntries([
+  ["Artisan's Tools", ["Alchemist's Supplies", "Brewer's Supplies", "Calligrapher's Supplies", "Carpenter's Tools", "Cartographer's Tools", "Cobbler's Tools",
+    "Cook's Utensils", "Glassblower's Tools", "Jeweler's Tools", "Leatherworker's Tools", "Mason's Tools", "Painter's Supplies", "Potter's Tools", "Smith's Tools",
+    "Tinker's Tools", "Weaver's Tools", "Woodcarver's Tools"]],
+  ['Other tools', ['Disguise Kit', 'Forgery Kit', 'Herbalism Kit', "Navigator's Tools", "Poisoner's Kit", "Thieves' Tools"]],
+  ['Gaming Sets', ['Dice', 'Dragonchess', 'Playing Cards', 'Three-dragon Ante']],
+  ['Musical Instruments', ['Bagpipes', 'Drum', 'Dulcimer', 'Flute', 'Horn', 'Lute', 'Lyre', 'Pan Flute', 'Shawm', 'Viol']],
+].flatMap(([kind, names]) => names.map((n) => [n, kind])));
+
+// Every character knows Common and two standard languages; features can teach any language of both tables.
+export const LANGUAGES = {
+  standard: ['Common Sign Language', 'Draconic', 'Dwarvish', 'Elvish', 'Giant', 'Gnomish', 'Goblin', 'Halfling', 'Orc'],
+  rare: ['Abyssal', 'Celestial', 'Deep Speech', 'Druidic', 'Infernal', 'Primordial', 'Sylvan', "Thieves' Cant", 'Undercommon'],
+};
+const ALL_LANGUAGES = [...LANGUAGES.standard, ...LANGUAGES.rare];
+export const DAMAGE_TYPES = ['Acid', 'Bludgeoning', 'Cold', 'Fire', 'Force', 'Lightning', 'Necrotic', 'Piercing', 'Poison', 'Psychic', 'Radiant', 'Slashing', 'Thunder'];
 
 /* ---------- HTML helpers ---------- */
 
@@ -83,9 +108,223 @@ export function skillsIn(text) {
 // <strong>Label:</strong>, <strong>Label</strong>: or plain Label:, one per <br> or <p>.
 export function fields(html) {
   const out = {};
-  for (const line of String(html ?? '').split(/<br\s*\/?>|<\/p>/)) {
+  for (const part of String(html ?? '').split(/<br\s*\/?>|<\/p>/)) {
+    const line = part.replace(/^[\s\S]*<p>/, ''); // drop a heading in front of the paragraph
     const m = /^\s*(?:<p>)?\s*(?:<strong>)?\s*([A-Z][A-Za-z' ]{1,40}?)\s*(?::\s*<\/strong>|<\/strong>\s*:|:)\s*([\s\S]*)$/.exec(line);
     if (m && !(m[1] in out)) out[m[1]] = m[2].trim();
+  }
+  return out;
+}
+
+/* ---------- proficiencies granted by feature text ---------- */
+
+const NUM = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6 };
+export const wordNum = (w) => NUM[String(w).toLowerCase()] || Number(w) || 1;
+
+const straight = (s) => s.replace(/[‘’]/g, "'"); // the wiki writes both Thieves' Tools and Thieves’ Tools
+const sentences = (text) => straight(text).split(/(?<=\.:?)\s+/);
+// names found in text, longest first so "Pan Flute" is not also a "Flute"; in the order of the list
+function namesIn(text, names) {
+  let t = straight(text);
+  const hit = new Set();
+  for (const n of [...names].sort((a, b) => b.length - a.length)) {
+    const re = new RegExp(`\\b${n}(?![a-z])`, 'gi');
+    if (re.test(t)) { hit.add(n); t = t.replace(re, ' '); }
+  }
+  return names.filter((n) => hit.has(n));
+}
+export const toolsIn = (text) => namesIn(text, Object.keys(TOOLS));
+const toolsOf = (kinds) => Object.keys(TOOLS).filter((t) => kinds.test(TOOLS[t]));
+
+// Tools named by a clause ("Thieves' Tools, Tinker's Tools, and one type of Artisan's Tools of your choice") as grants.
+export function toolGrants(text, html = '') {
+  const t = straight(text);
+  const out = [];
+  const fixed = toolsIn(t);
+  if (fixed.length) out.push({ kind: 'tool', n: fixed.length, from: fixed, fixed: true });
+  if (!/\bchoose\b|\bchoice\b/i.test(t)) return out;
+  const re = /\b(\d+|one|two|three|an?)(?: (?:different|other|additional))?(?: (?:type|kind)s? of)? (Artisan's Tools(?: or (?:one )?(?:Musical )?Instruments?)?|Musical Instruments?|Gaming Sets?|tools?\b)/gi;
+  for (const m of t.matchAll(re)) {
+    const kinds = [/Artisan/i, /Instrument/i, /Gaming/i].filter((k) => k.test(m[2]));
+    const table = /from the ([\w ]+?) table/i.test(t) ? toolsIn(tables(html).flat().map((r) => r[0]).join('; ')) : [];
+    out.push({ kind: 'tool', n: wordNum(m[1]), from: table.length ? table : kinds.length ? toolsOf(new RegExp(kinds.map((k) => k.source).join('|'))) : null });
+  }
+  return out;
+}
+
+const FALLBACK = /^If you already (?:have (?:one of )?th(?:is|ese)(?: \w+)? proficienc|know )/i;
+// Armor training and weapon proficiency a feature gives for good: {armor, weapons} as text
+export function trainingIn(html) {
+  const out = { armor: '', weapons: '' };
+  for (const s of sentences(plain(html))) {
+    if (!/\bgain\b/i.test(s) || /^(?:While|When|Whenever|If|As a)\b/.test(s)) continue;
+    out.weapons ||= /proficiency with ((?:all )?(?:(?:Simple|Martial|Melee|Ranged)(?: and | )?)+weapons(?: that [\w' -]+? propert(?:y|ies))?)/.exec(s)?.[1] || '';
+    out.armor ||= /training with ((?:(?:Light|Medium|Heavy)(?:, and |, | and | )?)+armor(?: and Shields)?|Shields)/i.exec(s)?.[1] || '';
+  }
+  return out;
+}
+
+// What a feature, trait or feat makes you proficient in: {skills: [grant], more: [grant], saves: [ability]}
+// grant: {kind, n, from: [names] or null for any, cls: also the class's own skill list, tools: a tool may be picked instead, fixed: no choice,
+//   alt: {from, cls} what you pick from instead of anything in a fixed grant that you already have}
+// kind in skills: 'prof' | 'exp' (Expertise in a skill you have) | 'both' (proficiency and Expertise) | 'up' (Expertise if you already have it) | 'tool'
+// more: 'tool' and 'lang' (language) grants, and 'save' for a saving throw with an alternative
+export function proficiencyGrants(html) {
+  const skills = [];
+  const more = [];
+  const saves = new Set();
+  let chosen = null; // "Choose one of the following skills: ..." waits for the sentence that says what you get
+  let before = ''; // the sentence before, for "a Gaming Set (playing cards). You have proficiency with this Gaming Set"
+  let last = null; // the latest fixed grant, for "If you already have this proficiency, ..."
+  for (const s of sentences(plain(html))) {
+    const prev = before;
+    before = s;
+    if (FALLBACK.test(s)) {
+      const alt = /Artisan's Tools/.test(s) ? ['tool', { from: toolsOf(/Artisan/) }] : /\blanguage\b/i.test(s) ? ['lang', { from: null }]
+        : /saving throw/i.test(s) ? ['save', { from: abilitiesIn(s).length ? abilitiesIn(s) : null }] : /\bskill\b/i.test(s) ? ['prof', { from: null, cls: /skills available to/i.test(s) }] : [];
+      if (last && last.kind === alt[0]) {
+        last.alt = alt[1];
+        if (last.kind === 'save') { more.push(last); last.from.forEach((a) => saves.delete(a)); }
+      }
+      continue;
+    }
+    if (!/^(?:When|Whenever|If|As|While|At)\b/.test(s)) {
+      const lang = /\byou (?:also )?(?:know|learn) (.*)/i.exec(s);
+      if (lang) {
+        const known = ALL_LANGUAGES.find((l) => lang[1].startsWith(l));
+        const n = /\b(one|two|three)(?: (?:additional|other|more))? languages?\b/i.exec(lang[1]);
+        if (known) more.push(last = { kind: 'lang', n: 1, from: [known], fixed: true });
+        if (n) more.push({ kind: 'lang', n: wordNum(n[1]), from: null });
+      }
+      const both = /skills? or (?:with )?(?:one )?tools?|one skill proficiency and one tool/i.test(s);
+      if (!both && /\b(?:gain|have)\b.*\bproficiency with\b/i.test(s)) {
+        const clause = /with (?:them|this [\w ]+)\b/i.test(s) ? `${prev} ${s}` : s;
+        const got = toolGrants(clause, html);
+        more.push(...got);
+        last = got.find((g) => g.fixed) || last;
+      }
+    }
+    if (chosen && /^If you lack proficiency.*Expertise in it/i.test(s)) { skills.push({ kind: 'up', ...chosen }); chosen = null; continue; }
+    // later levels ("At Rogue Level 6, ..." repeats in the class table), fallbacks, and benefits that change every rest
+    if (/^At [\w ]*level \d+|^If |^Whenever |until you finish|recommended/i.test(s)) continue;
+    const named = skillsIn(s);
+    const list = named.length ? named : null;
+    const exp = /Expertise(?: \([^)]*\))? (?:in|with) (.+)/.exec(s);
+    if (exp) {
+      const n = /^(\w+) (?:more )?of your skill proficiencies/i.exec(exp[1]);
+      const last = skills.at(-1);
+      if (n) skills.push({ kind: 'exp', n: wordNum(n[1]), from: null });
+      else if (chosen) { skills.push({ kind: 'exp', ...chosen }); chosen = null; }
+      else if (/^(?:that|those|the chosen)/i.test(exp[1])) {
+        if (last?.fixed) skills.push({ kind: 'exp', n: last.n, from: last.from, fixed: true });
+        else if (last) last.kind = 'both';
+      } else if (skillsIn(exp[1]).length) skills.push({ kind: 'exp', n: skillsIn(exp[1]).length, from: skillsIn(exp[1]), fixed: true });
+      continue;
+    }
+    const ch = /\bchoose (one|two|three)(?: of (?:the following|your))? (?:skills?\b|skill proficiencies)/i.exec(s);
+    if (ch) { chosen = { n: wordNum(ch[1]), from: list }; continue; }
+    if (!/\byou\b.*\b(?:gain|have)\b|^gain\b|\bgrant you\b/i.test(s)) continue;
+    const save = /proficiency in ([\w, ]+?) saving throws/i.exec(s);
+    if (save) {
+      const got = /^all\b/i.test(save[1]) ? ABILITIES : abilitiesIn(save[1]);
+      got.forEach((a) => saves.add(a));
+      last = { kind: 'save', n: got.length, from: got, fixed: true };
+      continue;
+    }
+    if (/one skill proficiency and one tool proficiency/i.test(s)) { skills.push({ kind: 'prof', n: 1, from: null }, { kind: 'tool', n: 1, from: null }); continue; }
+    if (!/proficiency in\b.*\bskills?\b|proficiency with \w+ skills?\b|\bin (?:one|two|three) of the following skills\b/i.test(s)) continue;
+    if (/proficiency in all skills/i.test(s)) { skills.push({ kind: 'prof', n: Object.keys(SKILLS).length, from: Object.keys(SKILLS), fixed: true }); continue; }
+    if (chosen) { skills.push({ kind: 'prof', ...chosen }); chosen = null; continue; }
+    if (/skill,? or if you already have it/i.test(s) && list) { skills.push(last = { kind: 'prof', n: list.length, from: list, fixed: true, alt: { from: null, cls: /skills available to/i.test(s) } }); continue; }
+    const pick = /\b(one|two|three|another)(?: of (?:the following|these))? skills?\b/i.exec(s);
+    if (pick) {
+      skills.push({ kind: 'prof', n: wordNum(pick[1]), from: list, cls: /skill list|skills available to/i.test(s), tools: /skills? or (?:with )?(?:one )?tools?/i.test(s) });
+    } else if (list && /\bor\b.*\bskills?\b/.test(s)) skills.push({ kind: 'prof', n: 1, from: list });
+    else if (list) skills.push(last = { kind: 'prof', n: list.length, from: list, fixed: true });
+  }
+  return { skills, more, saves: [...saves] };
+}
+
+/* ---------- "choose one of these" in feature text ---------- */
+
+const LEAD = /<(p|li)>\s*<strong>([\s\S]*?)<\/strong>\s*(?:<br\s*\/?>)?([\s\S]*?)<\/\1>/g; // "<p><strong>Protector.</strong> text</p>"
+export const leads = (html) => [...String(html ?? '').matchAll(LEAD)].map((m) => ({ name: straight(plain(m[2])).replace(/\.$/, ''), html: `<p>${m[3].replace(/^\s*\./, '').trim()}</p>` }));
+
+// table rows with their cell html: {head: [text], rows: [[html]]}
+function rowsOf(t) {
+  const rows = [...t.matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/g)].map(([, r]) => [...r.matchAll(/<t[hd][^>]*>([\s\S]*?)<\/t[hd]>/g)].map(([, c]) => c.trim()));
+  return { head: (rows[0] || []).map(plain), rows: rows.slice(1).filter((r) => r.length === rows[0].length) };
+}
+// The first table after its title, wherever that stands on the page
+function tableNamed(html, title) {
+  const s = String(html ?? '');
+  for (let i = s.indexOf(title); i >= 0; i = s.indexOf(title, i + 1)) {
+    const t = /^[^<]*(?:<\/[^>]+>|<br\s*\/?>|\s)+(<table[\s\S]*?<\/table>)/.exec(s.slice(i + title.length));
+    if (t) return rowsOf(t[1]);
+  }
+  return null;
+}
+
+// Choices a feature, trait or feat asks for once: [{id, what, n, options: [{name, html?, ability?}]}]
+// what: the word for a short pick (null when the options are the feature itself). page: the whole entry, for its tables.
+// Choices made each time the feature is used ("When you do so, choose ...") are not among them.
+export function featureChoices(html, page = html) {
+  const out = [];
+  const add = (id, what, options, n = 1) => { if (options.length > 1 && !out.some((x) => x.id === id)) out.push({ id, what, n, options: options.map((o) => (typeof o === 'string' ? { name: o } : o)) }); };
+  const text = plain(html);
+  const passing = /^(?:When|Whenever|While)\b|each of your turns, you can change/.test(text); // a type picked in play, not once
+  for (const s of sentences(text)) {
+    const ab = /((?:(?:Strength|Dexterity|Constitution|Intelligence|Wisdom|Charisma)(?:, or | or |, )?){2,}) (?:is your spellcasting ability\b[^(]*|modifier )\(choose/.exec(s);
+    if (ab) add('ability', /modifier/.test(ab[0]) ? 'ability' : 'spellcasting ability', abilitiesIn(ab[1]));
+    const types = namesIn(s, DAMAGE_TYPES);
+    const dmg = /^choose (one) of (?:the following damage |those |these )types|^When you gain this feat, choose|Resistance to (one|two) of the following damage types|\(choose when you (?:select|gain) this feat\)/i.exec(s);
+    if (dmg && types.length > 1 && !passing) add('damage', 'damage type', types, wordNum(dmg[1] || dmg[2] || 'one'));
+    const named = /^Choose one of the [A-Z][\w ]*: ([A-Z][^.]*)\.$/.exec(s);
+    if (named) add('named', null, named[1].split(/, or |, | or /));
+    const table = /^Choose (?:a|the) (?:lineage|legacy|ancestry|kind of dragon) from the ([\w' ]+?) table/i.exec(s);
+    if (table) {
+      const t = tableNamed(page, table[1]) || tableNamed(String(page).replace(/’/g, "'"), table[1]);
+      add('pick', null, (t?.rows || []).map(([name, ...rest]) => ({ name: straight(plain(name)), html: rest.map((c, i) => `<p><strong>${t.head[i + 1]}:</strong> ${c}</p>`).join('') })));
+    }
+    if (/other column of your choice/i.test(s)) {
+      const t = rowsOf(/<table[\s\S]*?<\/table>/.exec(html)?.[0] || '');
+      add('column', null, t.head.map((h, i) => ({ name: /^Spells \((?!All)(.+)\)$/.exec(h)?.[1], html: t.rows.map((r) => `<p><strong>${t.head[0]} ${plain(r[0])}:</strong> ${r[i]}</p>`).join('') })).filter((o) => o.name));
+    }
+    if (/\b(?:gain|to|choose) one of the following (?:[\w-]+ )*?(?:options|benefits|roles)\b/i.test(s) && !/^(?:When|Whenever|Immediately|While|If|As a|Each|For)\b/.test(s)) add('pick', null, leads(html));
+  }
+  return out;
+}
+
+// "Instead of choosing one of those feats, you can choose the option below": the options (Blessed Warrior, Druidic Warrior)
+export const styleOptions = (html) => (/Fighting Style feat/i.test(plain(html)) && /options? below/i.test(plain(html)) ? leads(html) : []);
+
+// Numbers an option changes: a new Speed, extra cantrips ({n, list}), a bonus to Intelligence checks with two skills
+export function optionEffects(html) {
+  const t = plain(html);
+  const can = /You know (one) extra cantrip from the (\w+) spell list|You learn (two) (\w+) cantrips of your choice/.exec(t);
+  const chk = /bonus to your Intelligence \((\w+) or (\w+)\) checks/.exec(t);
+  return { speed: Number(/Your Speed increases to (\d+) feet/.exec(t)?.[1]) || 0,
+    cantrips: can ? { n: wordNum(can[1] || can[3]), list: can[2] || can[4] } : null, checks: chk ? [chk[1], chk[2]] : [] };
+}
+
+// Lists a class or subclass feature draws from, growing with the class level: maneuvers, Arcane Shot options, magic item plans.
+// [{id, label, fkey, level, options: [{name, html, level}], known: (class level) => number}]
+export function optionLists(features, page, rows) {
+  const out = [];
+  for (const f of features) {
+    const t = straight(plain(f.html));
+    const m = /You learn (\w+) ([\w ]+?) of your choice from the .([A-Z][\w ]+?). section/.exec(t);
+    if (m) {
+      const more = /You learn (?:(an|\w+) )?additional [\w ]+? of your choice when you reach \w+ levels ([\d, and]+)/.exec(t);
+      const at = (more?.[2].match(/\d+/g) || []).map(Number);
+      const each = more ? wordNum(more[1]) : 0;
+      const sec = sections(page).find((s) => s.title === m[3]);
+      if (sec) out.push({ id: featureKey(m[3]), label: m[3], fkey: f.key, level: f.level, options: leads(sec.html), known: (lv) => (lv < f.level ? 0 : wordNum(m[1]) + each * at.filter((x) => x <= lv).length) });
+    }
+    if (/Plans Known column/.test(t)) {
+      const options = sections(page).flatMap((s) => { const lv = /^Magic Item Plans .*Level (\d+)/.exec(s.title); return lv ? tables(s.html).flatMap((r) => r.slice(1)).map((r) => ({ name: r[0].replace(/ \(you can learn.*$/, ''), html: `<p>${r[0]}</p>${r[1] ? `<p>Attunement: ${r[1]}</p>` : ''}`, level: Number(lv[1]) })) : []; });
+      out.push({ id: 'plans', label: 'Magic item plans', fkey: f.key, level: f.level, options: options.filter((o, i) => options.findIndex((x) => x.name === o.name) === i), known: (lv) => parseInt(rows[lv]?.['Plans Known'], 10) || 0 });
+    }
   }
   return out;
 }
@@ -158,8 +397,9 @@ export function classInfo(c) {
     skills: { n: parseInt(/Choose (?:any )?(\d+)/i.exec(skillText)?.[1], 10) || 0,
       from: /\bany\b/i.test(skillText) ? Object.keys(SKILLS) : skillsIn(skillText) },
     weapons: core['Weapon Proficiencies'] || '', armor: core['Armor Training'] || '', tools: core['Tool Proficiencies'] || '',
-    equipment: core['Starting Equipment'] || '',
+    toolGrants: toolGrants(core['Tool Proficiencies'] || ''), equipment: core['Starting Equipment'] || '',
     multiclass: multi ? plain(multi.html.split('</li>')[0]) : '',
+    description: c.info_html || '',
     rows, caster: casterType(rows), subclassLevel: subLevel || 3,
     features: levelFeatures(c.base_html),
   };
@@ -180,7 +420,7 @@ export function subclassInfo(s) {
 export function featGrant(feature) {
   if (/^Ability Score Improvement/.test(feature)) return ['General'];
   if (/^Epic Boon/.test(feature)) return ['Epic Boon', 'General'];
-  if (/^Fighting Style/.test(feature)) return ['Fighting Style'];
+  if (/^(?:Additional )?Fighting Style/.test(feature)) return ['Fighting Style'];
   return null;
 }
 
@@ -226,6 +466,7 @@ export function backgroundInfo(e) {
     skills: skillsIn(plain(f['Skill Proficiencies'])), tool: plain(f['Tool Proficiency'] || f['Tool Proficiencies']),
     equipment: plain(f.Equipment),
   };
+  info.toolGrants = toolGrants(info.tool);
   cache.set(e, info);
   return info;
 }
@@ -235,12 +476,25 @@ export function speciesInfo(e) {
   const f = fields(e.html);
   // "<p><strong>Darkvision.</strong> text</p>"; the name can hold a glossary link, and the period can sit outside the tag
   const traits = [];
-  for (const m of String(e.html).matchAll(/<p><strong>([\s\S]*?)<\/strong>([\s\S]*?)<\/p>/g)) {
+  const s = String(e.html);
+  for (const m of s.matchAll(/<p><strong>([\s\S]*?)<\/strong>([\s\S]*?)<\/p>/g)) {
     const name = plain(m[1]);
     const dotAfter = /^\s*\./.test(m[2]);
-    if (name.endsWith('.') || dotAfter) traits.push({ name: name.replace(/\.$/, ''), html: m[2].replace(/^\s*\./, '').trim() });
+    if (name.endsWith('.') || dotAfter) traits.push({ name: name.replace(/\.$/, ''), html: m[2].replace(/^\s*\./, '').trim(), start: m.index, end: m.index + m[0].length });
   }
-  const info = { type: plain(f['Creature Type']), size: plain(f.Size), speed: parseInt(plain(f.Speed), 10) || 30, traits };
+  // a trait's options follow it: as a list before the next trait, or written like traits of their own (Forest Gnome)
+  for (let i = 0; i < traits.length; i++) {
+    const t = traits[i];
+    const upTo = (from, to) => s.slice(from, to).split(/<h[1-4][ >]/)[0];
+    t.choices = featureChoices(`<p>${t.html}</p>${upTo(t.end, traits[i + 1]?.start ?? s.length)}`, s);
+    if (!t.choices.some((c) => c.id === 'pick') && /\bchoose one of the following options/i.test(plain(t.html))) {
+      const rest = upTo(t.end, s.length);
+      t.choices = featureChoices(`<p>${t.html}</p>${rest}`, s);
+      traits.splice(i + 1, traits.slice(i + 1).filter((x) => x.start < t.end + rest.length).length);
+    }
+  }
+  const size = plain(f.Size);
+  const info = { type: plain(f['Creature Type']), size, sizes: /\bor\b.*chosen when/i.test(size) ? ['Medium', 'Small'].filter((x) => size.includes(x)) : [], speed: parseInt(plain(f.Speed), 10) || 30, traits };
   cache.set(e, info);
   return info;
 }
@@ -316,7 +570,7 @@ export function weaponOf(e) {
   if (!dmg) return null;
   const props = plain(cell(e.html, 'Properties'));
   const m = /^(\d+d\d+|\d+)\s*(.*)$/.exec(dmg);
-  return { dice: m ? m[1] : dmg, type: m ? m[2] : '', props: props === '-' || props === '—' ? '' : props,
+  return { dice: m ? m[1] : dmg, type: m ? m[2] : '', mastery: plain(cell(e.html, 'Mastery')), props: props === '-' || props === '—' ? '' : props,
     finesse: /Finesse/.test(props), ranged: /Ranged/.test(e.item_type) };
 }
 

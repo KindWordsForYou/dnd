@@ -2,7 +2,9 @@ import { featureEntries } from './features.js';
 
 const lsGet = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
 const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch { /* no prefs without storage */ } };
-const lsDel = (k) => { try { localStorage.removeItem(k); } catch { /* ignore */ } };
+const lsDel = (k) => { delete memory[k]; try { localStorage.removeItem(k); } catch { /* ignore */ } };
+let written = () => {};
+export const onWrite = (fn) => { written = fn; }; // called with the key after the app stored something (see sync.js)
 const memory = {}; // fallback so toggles still work within a session without localStorage
 
 export { lsGet, lsSet, lsDel };
@@ -29,6 +31,7 @@ function writeSet(key, set) {
   const raw = JSON.stringify([...set]);
   memory[key] = raw;
   lsSet(key, raw);
+  written(key);
 }
 
 export const getFavorites = () => readSet('dnd.favs') || new Set();
@@ -57,6 +60,7 @@ export function writeJSON(key, v) {
   const raw = JSON.stringify(v);
   memory[key] = raw;
   lsSet(key, raw);
+  written(key);
 }
 
 const RECENT_MAX = 20;

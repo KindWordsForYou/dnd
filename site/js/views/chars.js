@@ -1,54 +1,24 @@
-import { store, visible } from '../store.js';
-import { esc, wrapTables } from '../util.js';
+import { readJSON, writeJSON } from '../store.js';
+import { esc } from '../util.js';
 import * as R from '../rules.js';
 import * as C from '../character.js';
 import { addCombatant } from './combat.js';
+import { keptLine } from './account.js';
+import { account } from '../sync.js';
+import { get, byName, all, link, ab, ORD, ranked, details, icon, removeBtn, toast, ask, redraw, patch } from './charui.js';
+import { STEPS, buildView, buildClick, buildChange, buildInput, settle, renderLevelUp, openChoices, choiceHref, choiceText, sourcesHtml } from './build.js';
 
-const get = (id) => store.byId.get(id);
-const byName = (a, b) => a.name.localeCompare(b.name);
-// search hits: names starting with the query first
-const ranked = (list, q) => list.filter((e) => e.name.toLowerCase().includes(q))
-  .sort((a, b) => (b.name.toLowerCase().startsWith(q) - a.name.toLowerCase().startsWith(q)) || byName(a, b));
-const all = (type) => (store.byType.get(type) || []).filter(visible).sort(byName);
-const link = (e, text) => (e ? `<a href="#/e/${esc(e.id)}">${esc(text ?? e.name)}</a>` : esc(text ?? ''));
-const ab = (a) => R.ABBR[a];
-const TABS = [['sheet', 'Sheet'], ['features', 'Features'], ['spells', 'Spells'], ['gear', 'Gear'], ['notes', 'Notes'], ['setup', 'Setup']];
-const ORD = ['1st', '2nd', '3rd', '4th', '5th', '6th', '7th', '8th', '9th'];
+const TABS = [['sheet', 'Sheet'], ['features', 'Features'], ['spells', 'Spells'], ['gear', 'Gear'], ['notes', 'Notes'], ['build', 'Build']];
 
 const head = (ch, d) => `<div class="detail-head"><h2 data-live="name">${esc(ch.name)}</h2></div><div class="metaline" data-live="sum">${esc(summary(ch, d))}</div>`;
 
-// Swap in the fresh copy of every [data-live] element (computed text, never inputs).
-function patch(main, html) {
-  const tmp = document.createElement('template');
-  tmp.innerHTML = html;
-  main.querySelectorAll('[data-live]').forEach((el) => {
-    const n = tmp.content.querySelector(`[data-live="${el.dataset.live}"]`);
-    if (n) el.replaceWith(n);
-  });
-}
-
 export function summary(ch, d) {
   const cls = d.classes.map((c) => `${c.name} ${c.level}${c.sub ? ` (${c.sub.name})` : ''}`).join(' / ');
-  return [d.total ? `Level ${d.total}` : 'No class yet', d.species?.name, d.bg?.name, cls].filter(Boolean).join(' · ');
+  return [d.classes.length > 1 && `Level ${d.total}`, cls || 'No class yet', d.species?.name, d.bg?.name].filter(Boolean).join(', ');
 }
 
 /* ---------- dice ---------- */
 
-let toastTimer;
-function toast(html) {
-  let t = document.getElementById('toast');
-  if (!t) {
-    t = document.createElement('div');
-    t.id = 'toast';
-    t.setAttribute('role', 'status');
-    t.addEventListener('click', () => t.classList.remove('show'));
-    document.body.append(t);
-  }
-  t.innerHTML = html;
-  t.classList.add('show');
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => t.classList.remove('show'), 6000);
-}
 // d20 + bonus, with the second die shown for Advantage / Disadvantage
 function rollCheck(label, bonus) {
   const a = R.rollD(20);
@@ -77,13 +47,13 @@ export function renderChars(main) {
       <label class="btn file">Import<input type="file" accept=".json,application/json" hidden data-act="import"></label></div>
       ${chars.length ? chars.map((ch) => `<div class="row"><a href="#/char/${esc(ch.id)}"><div class="name">${esc(ch.name)}</div>
         <div class="sub">${esc(summary(ch, C.derive(ch, get)))}</div></a></div>`).join('')
-        : '<p class="empty">No characters yet. Characters are kept on this device only; use Export on a character (or Settings › Backup) to keep a copy.</p>'}`;
+        : '<p class="empty">No characters yet. Make one, or import a file you exported before.</p>'}${keptLine()}`;
   };
   main.onclick = (ev) => {
     if (ev.target.closest('[data-act="new"]')) {
       const ch = C.newChar();
       C.saveChar(ch);
-      location.hash = `#/char/${ch.id}/setup`;
+      location.hash = `#/char/${ch.id}/build`;
     }
   };
   main.onchange = async (ev) => {
@@ -93,12 +63,12 @@ export function renderChars(main) {
       for (const ch of [].concat(data.character || data)) {
         if (!ch || typeof ch !== 'object' || !Array.isArray(ch.levels)) throw new Error('not a character');
         const all = C.getChars();
-        if (all[ch.id] && !confirm(`Replace "${all[ch.id].name}" with the imported copy?`)) continue;
+        if (all[ch.id] && !await ask({ title: `Replace ${all[ch.id].name}?`, text: 'This character is already on this device. The imported copy replaces it.', ok: 'Replace', danger: true })) continue;
         C.saveChar(C.normalize(ch));
       }
       draw();
     } catch {
-      alert('That file is not a character export.');
+      toast('That file is not a character export. Pick a .json file saved with Export.');
     }
   };
   draw();
@@ -107,40 +77,44 @@ export function renderChars(main) {
 
 /* ---------- character ---------- */
 
-const ui = { spellQ: '', spellMine: true, itemQ: '', lu: null, hpN: '' }; // view state kept while the app stays open
+const ui = { spellQ: '', spellLv: null, itemQ: '', hpN: '', at: '' }; // view state kept while the app stays open
 
-export function renderChar(main, id, tab = 'sheet') {
+export function renderChar(main, id, tab = 'sheet', step = '') {
   const ch = C.getChar(id);
   if (!ch) {
-    main.innerHTML = '<p class="empty">Character not found on this device.</p>';
+    main.innerHTML = '<p class="empty">This character is not on this device.</p>';
     return 'Not found';
   }
-  if (tab === 'levelup') return renderLevelUp(main, ch);
-  const cur = TABS.some(([k]) => k === tab) ? tab : 'sheet';
+  if (C.adoptHandPicks(ch, get)) C.saveChar(ch);
+  if (tab === 'levelup') return renderLevelUp(main, ch, head);
+  let cur = tab === 'setup' ? 'build' : TABS.some(([k]) => k === tab) ? tab : 'sheet';
+  if (!ch.levels.length && cur === 'sheet') cur = 'build'; // nothing to show yet
+  if (ui.at !== `${id}/${cur}`) Object.assign(ui, { at: `${id}/${cur}`, spellQ: '', spellLv: null, itemQ: '' });
+  const at = STEPS.some(([k]) => k === step) ? step : 'class';
   const save = () => C.saveChar(ch);
   const view = () => {
     const d = C.derive(ch, get);
-    const body = { sheet: sheetTab, features: featuresTab, spells: spellsTab, gear: gearTab, notes: notesTab, setup: setupTab }[cur](ch, d);
-    return `${head(ch, d)}<div class="tabs">${TABS.map(([k, n]) => `<a href="#/char/${esc(ch.id)}/${k}"${k === cur ? ' class="on"' : ''}>${n}</a>`).join('')}</div>
+    const body = cur === 'build' ? buildView(ch, d, at) : { sheet: sheetTab, features: featuresTab, spells: spellsTab, gear: gearTab, notes: notesTab }[cur](ch, d);
+    return `${head(ch, d)}${ch.levels.length ? `<nav class="tabs" aria-label="Character">${TABS.map(([k, n]) => `<a href="#/char/${esc(ch.id)}/${k}"${k === cur ? ' class="on" aria-current="page"' : ''}>${n}</a>`).join('')}</nav>` : ''}
       <div class="char">${body}</div>`;
   };
-  const draw = () => {
-    main.innerHTML = view();
-    main.querySelectorAll('.content').forEach(wrapTables);
-  };
-  main.onclick = (ev) => {
+  const draw = () => { redraw(main, view()); settle(main); };
+  main.onclick = async (ev) => {
+    const sum = ev.target.closest('summary');
+    if (sum?.parentElement.dataset.sec) setSection(sum.parentElement.dataset.sec, !sum.parentElement.open); // runs before the toggle
     const t = ev.target.closest('[data-act]');
-    if (!t || t.tagName === 'INPUT' || t.tagName === 'SELECT' || t.tagName === 'TEXTAREA') return;
+    if (!t || ['INPUT', 'SELECT', 'TEXTAREA', 'LABEL'].includes(t.tagName)) return;
     const d = C.derive(ch, get);
-    const r = handle(ch, d, t);
-    if (r === 'gone') return;
-    if (r !== false) { save(); draw(); }
+    const r = await buildClick(ch, d, t) ?? await handle(ch, d, t);
+    if (r === 'gone' || r === false) return;
+    if (r !== 'view') save();
+    draw();
   };
   main.onchange = (ev) => {
     const t = ev.target;
-    if (!t.dataset.act && !t.dataset.f && !t.dataset.asi) return;
+    if (!t.dataset.act && !t.dataset.f && !t.dataset.asi && !t.dataset.pick) return;
     const d = C.derive(ch, get);
-    if (set(ch, d, t) === false) return;
+    if (!buildChange(ch, d, t) && set(ch, d, t) === false) return;
     save();
     // typed fields only refresh the numbers that depend on them: a full redraw would swallow the tap that ended the typing
     if (t.tagName === 'TEXTAREA' || (t.tagName === 'INPUT' && !['checkbox', 'radio', 'file'].includes(t.type))) patch(main, view());
@@ -148,6 +122,8 @@ export function renderChar(main, id, tab = 'sheet') {
   };
   main.oninput = (ev) => { // live search: only the result list redraws, so the box keeps focus
     const t = ev.target;
+    if (buildInput(main, t)) return;
+    if (t.dataset.f === 'hpN') { ui.hpN = t.value; return; }
     const box = main.querySelector('#results');
     if (!box) return;
     if (t.dataset.act === 'spellq') { ui.spellQ = t.value; box.innerHTML = spellResults(ch, C.derive(ch, get)); }
@@ -158,17 +134,19 @@ export function renderChar(main, id, tab = 'sheet') {
   return ch.name;
 }
 
-// clicks on [data-act] buttons; returns false when nothing changed
-function handle(ch, d, t) {
+// clicks on [data-act] buttons; false when nothing changed
+async function handle(ch, d, t) {
   const a = t.dataset.act;
   const v = t.dataset.v;
   const n = Number(v);
   if (a === 'roll') rollCheck(t.dataset.label, n);
   else if (a === 'dmg') rollDamage(t.dataset.label, v);
-  else if (a === 'short') { C.shortRest(ch, d); toast('<b>Short Rest</b> finished. Spend Hit Point Dice below if you need healing.'); }
+  else if (a === 'short') { C.shortRest(ch, d); toast('<b>Short Rest</b> finished. Spend Hit Point Dice if you need healing.'); }
   else if (a === 'long') { C.longRest(ch, d); toast('<b>Long Rest</b> finished. Hit Points, Hit Point Dice, spell slots and uses restored.'); }
   else if (a === 'hd') {
-    const roll = Number(prompt(`Roll your d${n} and enter the result (Constitution ${R.signed(d.mods.Constitution)} is added).`, ''));
+    const got = await ask({ title: 'Spend a Hit Point Die', text: `Your Constitution modifier (${R.signed(d.mods.Constitution)}) is added to the roll.`, ok: 'Heal',
+      fields: [{ name: 'roll', label: `d${n} roll`, type: 'number', min: 1, max: n, roll: n }] });
+    const roll = Number(got?.roll);
     if (!(roll >= 1 && roll <= n)) return false;
     toast(`Healed <b>${C.spendHitDie(ch, d, n, roll)}</b> Hit Points.`);
   } else if (a === 'dmgtake' || a === 'healtake' || a === 'temp') {
@@ -189,7 +167,8 @@ function handle(ch, d, t) {
     ch.used[v] = (ch.used[v] || 0) >= i + 1 ? i : Math.min(r.max, i + 1);
   } else if (a === 'usepool') {
     const r = d.resources.find((x) => x.name === v);
-    const x = Number(prompt(`${v}: how many points to spend? (${r.max - r.used} left)`, ''));
+    const got = await ask({ title: v, text: `${r.max - r.used} points left.`, ok: 'Spend', fields: [{ name: 'n', label: 'Points to spend', type: 'number', min: 1, max: r.max - r.used }] });
+    const x = Number(got?.n);
     if (!(x > 0)) return false;
     ch.used[v] = Math.min(r.max, r.used + x);
   } else if (a === 'death') {
@@ -202,34 +181,34 @@ function handle(ch, d, t) {
     addCombatant(ch.name, roll, ch.hp.cur ?? d.hpMax);
     toast(`Added to <a href="#/combat">Combat</a> with initiative <b>${roll}</b>.`);
     return false;
-  } else if (a === 'skill') ch.skills[v] = ((ch.skills[v] || 0) + 1) % 3;
-  else if (a === 'save') ch.saves[v] = ch.saves[v] ? 0 : 1;
+  } else if (a === 'sections') { setSections(v === 'open', t.dataset.k.split(',')); return 'view'; }
+  else if (a === 'spelllv') { ui.spellLv = v === 'all' ? null : n; return 'view'; }
   else if (a === 'rmspell') ch.spells = ch.spells.filter((s) => s.id !== v);
-  else if (a === 'addspell') { if (!ch.spells.some((s) => s.id === v)) ch.spells.push({ id: v, prep: false }); }
+  else if (a === 'addspell') {
+    // casters other than the Wizard (who prepares from a spellbook) have what they learn prepared
+    const room = d.casting.length && !d.casting.some((c) => c.name === 'Wizard') && d.spellCount.prepared < d.casting.reduce((t2, c) => t2 + c.prepared, 0);
+    if (!ch.spells.some((s) => s.id === v)) ch.spells.push({ id: v, prep: !!room && get(v)?.level > 0 });
+  }
   else if (a === 'rmitem') ch.items.splice(n, 1);
   else if (a === 'additem') ch.items.push({ id: v, qty: 1, eq: false, att: false, bonus: R.nameBonus(get(v)?.name) });
   else if (a === 'customitem') {
-    const name = prompt('Item name', '')?.trim();
+    const name = (await ask({ title: 'Add your own item', ok: 'Add item', fields: [{ name: 'name', label: 'Item name' }] }))?.name.trim();
     if (!name) return false;
     ch.items.push({ name, qty: 1, eq: false, att: false, bonus: 0 });
   } else if (a === 'rmextra') ch.extras = ch.extras.filter((x) => x !== v);
-  else if (a === 'rmfeat') ch.feats.splice(n, 1);
   else if (a === 'addres') {
-    const name = prompt('Name of the limited-use feature', '')?.trim();
-    const max = Number(prompt('Uses', '1'));
-    if (!name || !(max > 0)) return false;
-    ch.res.push({ name, max, reset: confirm('Does it come back on a Short Rest? (Cancel = Long Rest only)') ? 'short' : 'long' });
+    const got = await ask({ title: 'Add a limited use', ok: 'Add', fields: [{ name: 'name', label: 'Name' }, { name: 'max', label: 'Uses', type: 'number', min: 1, max: 99, value: 1 },
+      { name: 'reset', label: 'Comes back after a', options: [['long', 'Long Rest'], ['short', 'Short Rest']] }] });
+    const name = got?.name.trim();
+    if (!name || !(Number(got.max) > 0)) return false;
+    if (d.resources.some((r) => r.name === name)) { toast(`There already is a limited use called <b>${esc(name)}</b>. Pick another name.`); return false; }
+    ch.res.push({ name, max: Number(got.max), reset: got.reset });
   } else if (a === 'rmres') ch.res = ch.res.filter((r) => r.name !== v);
-  else if (a === 'stdarray') R.ABILITIES.forEach((x, i) => { ch.base[x] = R.STANDARD_ARRAY[i]; });
-  else if (a === 'pointbuy') R.ABILITIES.forEach((x) => { ch.base[x] = 8; });
-  else if (a === 'leveldown') {
-    if (!confirm(`Undo level ${ch.levels.length} (${get(ch.levels.at(-1).c)?.name || ''})? Its feat and choices are removed.`)) return false;
-    C.levelDown(ch, get);
-  } else if (a === 'export') {
+  else if (a === 'export') {
     download(`${ch.name.replace(/[^\w-]+/g, '_') || 'character'}.json`, { character: ch });
     return false;
   } else if (a === 'delete') {
-    if (!confirm(`Delete ${ch.name}? This can't be undone (export it first to keep a copy).`)) return false;
+    if (!await ask({ title: `Delete ${ch.name}?`, text: `${account() ? 'It is deleted from your account and all your devices. ' : ''}This cannot be undone. Export the character first if you want a copy.`, ok: 'Delete character', danger: true })) return false;
     C.deleteChar(ch.id);
     location.hash = '#/chars';
     return 'gone';
@@ -237,16 +216,10 @@ function handle(ch, d, t) {
   return true;
 }
 
-// changes in inputs and selects ([data-f] fields, [data-asi] increase pickers, [data-act] toggles)
+// changes in inputs and selects ([data-f] fields, [data-act] toggles)
 function set(ch, d, t) {
   const val = t.type === 'checkbox' ? t.checked : t.value;
   const num = Number(t.value) || 0;
-  if (t.dataset.asi) {
-    const scope = t.dataset.asi;
-    const target = scope === 'bg' ? (ch.bgAsi ||= {}) : (ch.feats[Number(scope)].asi ||= {});
-    target[t.dataset.a] = num;
-    return true;
-  }
   const f = t.dataset.f;
   if (f) {
     const [k, sub] = f.split('.');
@@ -255,18 +228,10 @@ function set(ch, d, t) {
     else if (k === 'coins') ch.coins[sub] = Math.max(0, num);
     else if (k === 'ac') ch.ac[sub] = sub === 'override' ? (num || null) : num;
     else if (k === 'hp') ch.hp[sub] = Math.max(0, num);
-    else if (k === 'hpN') { ui.hpN = t.value; return false; }
     else if (k === 'lvlhp') {
       const l = ch.levels[Number(sub)];
       l.hp = Math.max(1, Math.min(get(l.c) ? R.classInfo(get(l.c)).hitDie : 12, num));
     }
-    else if (k === 'sub') { if (val) ch.subs[sub] = val; else delete ch.subs[sub]; }
-    else if (k === 'classSkills') {
-      const s = new Set(ch.classSkills);
-      if (t.checked) s.add(sub); else s.delete(sub);
-      ch.classSkills = [...s];
-    } else if (k === 'species') ch.species = val || null;
-    else if (k === 'background') setBackground(ch, val || null);
     else if (k === 'name') ch.name = String(val).trim() || 'Unnamed';
     else if (['player', 'notes'].includes(k)) ch[k] = val;
     else if (['hpAdj', 'speedMisc', 'exhaustion'].includes(k)) ch[k] = num;
@@ -278,22 +243,8 @@ function set(ch, d, t) {
   else if (['qty', 'eq', 'att', 'bonus'].includes(a)) {
     const it = ch.items[Number(t.dataset.i)];
     it[a] = a === 'eq' || a === 'att' ? t.checked : a === 'qty' ? Math.max(0, num) : num;
-  } else if (a === 'spellmine') ui.spellMine = t.checked;
-  else if (a === 'addfeat') { if (val) ch.feats.push({ id: val, lvl: 0, src: 'Other', asi: {} }); }
-  else if (a === 'pendfeat') { if (val) ch.feats.push({ id: val, lvl: Number(t.dataset.lvl), src: `Level ${t.dataset.lvl}`, asi: {} }); }
-  else return false;
+  } else return false;
   return true;
-}
-
-// A new background brings its origin feat (replacing the old background's) and resets its ability increases.
-function setBackground(ch, id) {
-  const old = ch.background && get(ch.background);
-  const oldFeat = old ? R.backgroundInfo(old).feat : null;
-  ch.feats = ch.feats.filter((f) => !(f.src === 'Background' && f.id === oldFeat));
-  ch.background = id;
-  ch.bgAsi = {};
-  const info = id && get(id) ? R.backgroundInfo(get(id)) : null;
-  if (info?.feat && get(info.feat)) ch.feats.unshift({ id: info.feat, lvl: 0, src: 'Background', asi: {} });
 }
 
 function download(name, obj) {
@@ -311,15 +262,13 @@ const pips = (n, used, attrs, labels = '') => Array.from({ length: n }, (_, i) =
 const rollBtn = (label, bonus, text) => `<button type="button" class="rb" data-act="roll" data-label="${esc(label)}" data-v="${bonus}">${text ?? R.signed(bonus)}</button>`;
 
 function sheetTab(ch, d) {
-  if (!d.total) {
-    return `<p class="empty">${esc(ch.name)} has no class yet. Fill in <a href="#/char/${esc(ch.id)}/setup">Setup</a> (species, background, ability scores), then take level 1.</p>
-      <div class="actions"><a class="btn" href="#/char/${esc(ch.id)}/levelup">Take level 1</a></div>`;
-  }
   const hp = ch.hp.cur ?? d.hpMax;
   const down = hp === 0;
-  return `<div class="actions">${d.total < 20 ? `<a class="btn" href="#/char/${esc(ch.id)}/levelup">Level up</a>` : ''}
+  const open = openChoices(d);
+  return `${open.length ? `<section class="box open"><h3>${open.length === 1 ? '1 choice' : `${open.length} choices`} left</h3><ul>${open.map((c) => `<li><a href="${choiceHref(ch, c)}">${esc(choiceText(c))}</a></li>`).join('')}</ul></section>` : ''}
+    <div class="actions">${d.total < 20 ? `<a class="btn" href="#/char/${esc(ch.id)}/levelup">Level up</a>` : ''}
       <button type="button" class="btn" data-act="short">Short rest</button><button type="button" class="btn" data-act="long">Long rest</button>
-      <button type="button" class="btn" data-act="initiative">+ Initiative</button></div>
+      <button type="button" class="btn" data-act="initiative">Roll initiative</button></div>
     <section class="box hpbox"><div class="hpnum"><span class="lbl">Hit Points</span><b>${hp}</b> / ${d.hpMax}${ch.hp.temp ? ` <span class="temp">+${ch.hp.temp} temp</span>` : ''}</div>
       <div class="tools"><input type="number" min="1" inputmode="numeric" placeholder="Amount" data-f="hpN" value="${esc(ui.hpN)}" aria-label="Amount">
       <button type="button" data-act="dmgtake">Damage</button><button type="button" data-act="healtake">Heal</button><button type="button" data-act="temp">Temp</button></div>
@@ -335,19 +284,20 @@ function sheetTab(ch, d) {
       <div class="stat"><span class="lbl">Passive Perc.</span><b>${d.passive}</b></div>
       <div class="stat"><span class="lbl">Inspiration</span><button type="button" class="pip big${ch.insp ? ' on' : ''}" data-act="insp" aria-label="Heroic Inspiration"></button></div>
     </div>
-    ${d.pending.length || d.subPending.length ? `<p class="warn">Still to choose: ${[...d.pending.map((x) => `${esc(x.kinds[0])} feat (level ${x.lvl})`), ...d.subPending.map((n) => `${esc(n)} subclass`)].join(', ')}.
-      <a href="#/char/${esc(ch.id)}/setup">Setup</a></p>` : ''}
     ${ch.exhaustion ? `<p class="warn">Exhaustion ${ch.exhaustion}: d20 tests −${2 * ch.exhaustion}, Speed −${5 * ch.exhaustion} ft (not included above).</p>` : ''}
     <div class="abil">${R.ABILITIES.map((a) => `<div class="ab"><span class="lbl">${ab(a)}</span>
       ${rollBtn(`${a} check`, d.mods[a])}<span class="score">${d.scores[a]}</span>
       <span class="sv${d.saves[a].prof ? ' on' : ''}">Save ${rollBtn(`${a} save`, d.saves[a].bonus)}</span></div>`).join('')}</div>
     <h3>Skills</h3><div class="skills">${Object.entries(d.skills).map(([s, k]) =>
-      `<div class="sk"><span class="pr p${k.prof}" title="${['', 'Proficient', 'Expertise'][k.prof]}"></span>${rollBtn(s, k.bonus)} ${esc(s)} <span class="dim">${ab(k.ability)}</span></div>`).join('')}</div>
+      `<div class="sk"><span class="pr p${k.prof}" title="${esc(k.src)}"></span>${rollBtn(s, k.bonus)} <span>${esc(s)}${k.prof ? `<span class="sr"> (${['', 'proficient', 'Expertise'][k.prof]})</span>` : ''}</span> <span class="dim">${ab(k.ability)}</span></div>`).join('')}</div>
+    <p class="legend"><span class="pr p1"></span> Proficient <span class="pr p2"></span> Expertise</p>
+    <dl class="facts">${[['Languages', d.langs], ['Tools', d.tools]].filter(([, l]) => l.length).map(([k, l]) => `<div><dt>${k}</dt><dd>${esc(l.join(', '))}</dd></div>`).join('')}</dl>
+    ${section('sources', 'Proficiencies by source', '', sourcesHtml(d) || '<p class="empty">None yet.</p>', false)}
     ${d.attacks.length ? `<h3>Attacks</h3>${d.attacks.map((w) => `<div class="atk"><a href="#/e/${esc(w.id)}">${esc(w.name)}</a>
       ${rollBtn(`${w.name} attack`, w.hit)} <button type="button" class="rb" data-act="dmg" data-label="${esc(w.name)} damage" data-v="${esc(w.dmg)}">${esc(w.dmg)}</button>
-      <span class="dim">${esc(w.props)}</span></div>`).join('')}` : ''}
+      <span class="dim">${esc([w.mastery && `Mastery: ${w.mastery}`, w.props].filter(Boolean).join('; '))}</span></div>`).join('')}` : ''}
     ${resourcesHtml(d)}
-    ${d.slots.some(Boolean) || d.pact ? `<h3>Spell slots <a class="small" href="#/char/${esc(ch.id)}/spells">spells ›</a></h3>${slotsHtml(ch, d)}` : ''}`;
+    ${d.slots.some(Boolean) || d.pact ? `<h3>Spell slots <a class="small" href="#/char/${esc(ch.id)}/spells">Open spells</a></h3>${slotsHtml(ch, d)}` : ''}`;
 }
 
 function resourcesHtml(d) {
@@ -355,7 +305,7 @@ function resourcesHtml(d) {
   return `<h3>Limited uses</h3>${d.resources.map((r) => `<div class="res"><span>${esc(r.name)}</span>
     ${r.pool ? `<span><b>${r.max - r.used}</b> / ${r.max} <button type="button" class="chip" data-act="usepool" data-v="${esc(r.name)}">Spend</button></span>`
     : `<span>${pips(r.max, r.used, `data-act="use" data-v="${esc(r.name)}"`, `${esc(r.name)} use `)}</span>`}
-    <span class="dim">${C.RESET_LABEL[r.reset] || ''}${r.custom ? ` <button type="button" class="rm" data-act="rmres" data-v="${esc(r.name)}" aria-label="Remove">✕</button>` : ''}</span></div>`).join('')}`;
+    <span class="dim">${C.RESET_LABEL[r.reset] || ''}${r.custom ? removeBtn('rmres', r.name, r.name) : ''}</span></div>`).join('')}`;
 }
 
 function slotsHtml(ch, d) {
@@ -364,74 +314,106 @@ function slotsHtml(ch, d) {
     <p class="dim small">Filled = used. Tap to mark.</p>`;
 }
 
-function details(summaryHtml, body, open = false) {
-  return `<details${open ? ' open' : ''}><summary>${summaryHtml}</summary><div class="content">${body || ''}</div></details>`;
+// Folding sections: which are open is remembered on this device ('dnd.charui': {section: open})
+const isOpen = (k, byDefault) => readJSON('dnd.charui', {})[k] ?? byDefault;
+const setSection = (k, open) => writeJSON('dnd.charui', { ...readJSON('dnd.charui', {}), [k]: open });
+const setSections = (open, keys) => writeJSON('dnd.charui', { ...readJSON('dnd.charui', {}), ...Object.fromEntries(keys.map((k) => [k, open])) });
+function section(k, title, note, body, byDefault = true) {
+  return `<details class="sec" data-sec="${esc(k)}"${isOpen(k, byDefault) ? ' open' : ''}><summary><h3>${title}</h3>${note ? `<span class="dim">${esc(note)}</span>` : ''}${icon('down')}</summary><div class="secbody">${body}</div></details>`;
 }
+const count = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
+// Class features first, then subclass, class options, feats, species and background; each part by level.
 function featuresTab(ch, d) {
-  const out = [];
+  const secs = []; // [key, title, note, body, open by default]
+  const open = (e, text) => `<p>${link(e, text)}</p>`;
+  const PLACEHOLDER = /Subclass$|^Ability Score Improvement$|^Epic Boon$|^Arcane Tradition$/; // what was picked there has its own section
+  const row = (c, f) => {
+    // what was chosen for this feature: "Expertise  Stealth, Perception"
+    const mine = d.grants.concat(d.opts, d.counted).filter((g) => g.fkey === f.key && g.cls === c.id && !['option', 'many'].includes(g.kind));
+    const picked = [...new Set(mine.flatMap((g) => g.sel || []))];
+    return details(`<span class="lv">${f.level}</span><span>${esc(f.name)}${picked.length ? ` <span class="dim">${esc(picked.join(', '))}</span>` : ''}</span>`, `${chosenHtml(mine)}${f.html}<p><a href="#/e/${esc(f.id)}">Open feature</a></p>`);
+  };
+  const chosenHtml = (list) => list.flatMap((g) => (g.kind === 'one' || g.kind === 'style' ? g.options.filter((o) => o.html && g.sel.includes(o.name)) : []))
+    .map((o) => `<div class="picked"><b>Your choice: ${esc(o.name)}</b>${o.html}</div>`).join('');
+  const byLevel = (x, y) => x.level - y.level;
+  for (const c of d.classes) {
+    const own = d.gained.filter((f) => f.cls === c && !f.sub && !PLACEHOLDER.test(f.name)).sort(byLevel);
+    const cells = Object.entries(c.row).filter(([k, v]) => !/^(Proficiency Bonus|.*Features)$/.test(k) && !/^[1-9](st|nd|rd|th)$/.test(k) && v && v !== '-' && v !== '—');
+    secs.push([`class/${c.slug}`, `${esc(c.name)} ${c.level}`, count(own.length, 'feature'), `${cells.length ? `<dl class="facts inline">${cells.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>` : ''}
+      ${own.map((f) => row(c, f)).join('')}${open(c.e, `Open ${c.name}`)}`, true]);
+    if (c.sub) {
+      const sub = d.gained.filter((f) => f.cls === c && f.sub).sort(byLevel);
+      secs.push([`sub/${c.slug}`, esc(c.sub.name), count(sub.length, 'feature'), `${sub.map((f) => row(c, f)).join('')}${open(c.sub, `Open ${c.sub.name}`)}`, true]);
+    }
+  }
+  const extras = new Map();
+  for (const e of ch.extras.map(get).filter(Boolean)) extras.set(e.category || 'Other options', [...(extras.get(e.category || 'Other options') || []), e]);
+  for (const [name, list] of extras) {
+    secs.push([`extra/${name}`, esc(name.replace(/ Options$/, '')), String(list.length), list.sort(byName).map((e) => `<div class="line">${details(esc(e.name), `${e.html}${open(e, 'Open')}`)}${removeBtn('rmextra', e.id, e.name)}</div>`).join(''), true]);
+  }
+  for (const g of d.counted.filter((x) => x.kind === 'many' && x.sel.length)) {
+    secs.push([`many/${g.key}`, esc(g.label), String(g.sel.length), g.options.filter((o) => g.sel.includes(o.name)).map((o) => details(esc(o.name), o.html)).join(''), true]);
+  }
+  if (d.feats.length) {
+    secs.push(['feats', 'Feats', count(d.feats.length, 'feat'), d.feats.map((f) => {
+      const got = [f.src, ...Object.entries(f.asi || {}).filter(([, v]) => v).map(([a, v]) => `${ab(a)} +${v}`), ...d.grants.concat(d.opts).filter((g) => g.feat === f.i && !g.fixed).flatMap((g) => g.sel)].filter(Boolean).join(', ');
+      return details(`<span>${esc(f.e?.name || f.id)} <span class="dim">${esc(got)}</span></span>`, `${f.e?.html || ''}${open(f.e, 'Open feat')}`);
+    }).join(''), true]);
+  }
   if (d.species) {
-    out.push(`<h3>Species: ${link(d.species)}</h3><p class="dim">${esc([d.sp.type, d.sp.size, `Speed ${d.sp.speed} ft`].filter(Boolean).join(' · '))}</p>`
-      + d.sp.traits.map((t) => details(esc(t.name), `<p>${t.html}</p>`)).join(''));
+    const size = d.opts.find((g) => g.key === `${d.species.id}|size`)?.sel[0];
+    secs.push(['species', `${esc(d.species.name)}`, 'Species', `<p class="dim">${esc([d.sp.type, size || d.sp.size, `Speed ${d.speed} ft`].filter(Boolean).join(', '))}</p>
+      ${d.sp.traits.map((t) => { const mine = d.grants.concat(d.opts).filter((g) => g.group === 'Species' && g.trait === t.name); const got = mine.flatMap((g) => g.sel); return details(`<span>${esc(t.name)}${got.length ? ` <span class="dim">${esc(got.join(', '))}</span>` : ''}</span>`, `${chosenHtml(mine)}<p>${t.html}</p>`); }).join('')}${open(d.species, `Open ${d.species.name}`)}`, false]);
   }
   if (d.bg) {
     const b = d.bgInfo;
-    out.push(`<h3>Background: ${link(d.bg)}</h3><p>Skills: ${esc(b.skills.join(', ') || '—')}<br>Tool: ${esc(b.tool || '—')}<br>Feat: ${esc(b.featName || '—')}</p>`);
+    secs.push(['background', esc(d.bg.name), 'Background', `<dl class="facts">${[['Skills', b.skills.join(', ')], ['Tool', d.sources.find((s) => s.group === 'Background').tools.join(', ') || b.tool], ['Feat', b.featName]].filter(([, v]) => v).map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>${open(d.bg, `Open ${d.bg.name}`)}`, false]);
   }
-  out.push(`<h3>Feats</h3>${d.feats.length ? d.feats.map((f) => details(`${esc(f.e?.name || f.id)} <span class="dim">${esc(f.src || '')}${
-    Object.entries(f.asi || {}).filter(([, v]) => v).map(([a, v]) => ` · ${ab(a)} +${v}`).join('')}</span>`,
-  `${f.e?.html || ''}<p>${link(f.e, 'Open feat')}</p>`)).join('') : '<p class="empty">None.</p>'}`);
-  for (const c of d.classes) {
-    const feats = d.gained.filter((f) => f.cls === c).sort((x, y) => x.level - y.level || (x.sub ? 1 : 0) - (y.sub ? 1 : 0));
-    const row = Object.entries(c.row).filter(([k, v]) => !/^(Proficiency Bonus|.*Features)$/.test(k) && !/^[1-9](st|nd|rd|th)$/.test(k) && v && v !== '-' && v !== '—');
-    out.push(`<h3>${link(c.e, c.name)} ${c.level}${c.sub ? ` · ${link(c.sub)}` : ''}</h3>
-      ${row.length ? `<p class="dim">${row.map(([k, v]) => `${esc(k)}: <b>${esc(v)}</b>`).join(' · ')}</p>` : ''}
-      ${feats.map((f) => details(`<span class="dim">${f.level}</span> ${esc(f.name)}${f.sub ? ' <span class="kind">Subclass</span>' : ''}`,
-    `${f.html}<p><a href="#/e/${esc(f.id)}">Open feature</a></p>`)).join('')}`);
-  }
-  const extras = ch.extras.map(get).filter(Boolean);
-  out.push(`<h3>Other options</h3>${extras.length ? extras.map((e) => `<div class="line">${details(`${esc(e.name)} <span class="dim">${esc(e.category || '')}</span>`,
-    `${e.html}<p>${link(e, 'Open')}</p>`)}<button type="button" class="rm" data-act="rmextra" data-v="${esc(e.id)}" aria-label="Remove">✕</button></div>`).join('')
-    : '<p class="empty">Add Eldritch Invocations, Metamagic options or any other feature with "Character…" on its page (search for it, or browse <a href="#/list/feature">Class Features</a>).</p>'}`);
-  return out.join('');
+  const btn = (v, text) => `<button type="button" class="chip" data-act="sections" data-v="${v}" data-k="${esc(secs.map(([k]) => k).join(','))}">${text}</button>`;
+  return `<div class="actions end">${btn('open', 'Expand all')}${btn('close', 'Collapse all')}</div>
+    ${secs.map((x) => section(...x)).join('')}
+    <p class="hint">To add another option or feature to this list, open its page and use "Character…". Browse them under <a href="#/list/feature">Class Features</a>.</p>`;
 }
 
 function spellsTab(ch, d) {
   const maxLvl = maxSlot(d);
+  const tally = (label, have, need) => (need ? `<span class="${have < need ? 'short' : have > need ? 'over' : ''}">${label} <b>${have}</b> of ${need}</span>` : '');
   const spells = ch.spells.map((s) => ({ ...s, e: get(s.id) })).filter((s) => s.e);
-  const prepared = spells.filter((s) => s.prep && s.e.level > 0).length;
   const groups = {};
   for (const s of spells) (groups[s.e.level] ||= []).push(s);
-  return `${d.casting.length ? `<div class="cast">${d.casting.map((c) => `<div><b>${esc(c.name)}</b>${c.ability ? ` · ${ab(c.ability)} · Save DC <b>${c.dc}</b> · Attack ${rollBtn(`${c.name} spell attack`, c.attack)}` : ''}
-      <span class="dim">${c.cantrips ? `${c.cantrips} cantrips · ` : ''}${c.prepared ? `${c.prepared} prepared` : ''}</span></div>`).join('')}
-      <div class="dim">Prepared now: ${prepared}</div></div>` : '<p class="dim">No spellcasting class. Spells from feats or items can still be listed here.</p>'}
+  return `${d.casting.length ? `<div class="cast">${d.casting.map((c) => `<div><b>${esc(c.name)}</b>${c.ability ? ` ${ab(c.ability)}, save DC <b>${c.dc}</b>, attack ${rollBtn(`${c.name} spell attack`, c.attack)}` : ''}
+</div>`).join('')}</div>
+      <div class="tally">${tally('Cantrips', d.spellCount.cantrips, d.casting.reduce((t, c) => t + c.cantrips, 0))}${tally('Prepared', d.spellCount.prepared, d.casting.reduce((t, c) => t + c.prepared, 0))}</div>` : '<p class="dim">No spellcasting class. Spells from feats or items can still be listed here.</p>'}
     ${d.slots.some(Boolean) || d.pact ? slotsHtml(ch, d) : ''}
     ${Object.keys(groups).sort((a, b) => a - b).map((lv) => `<h3>${lv === '0' ? 'Cantrips' : `${ORD[lv - 1]} level`}</h3>${groups[lv].map((s) => `<div class="line">
-      ${lv === '0' ? '' : `<input type="checkbox" data-act="prep" data-v="${esc(s.id)}"${s.prep ? ' checked' : ''} aria-label="Prepared" title="Prepared">`}
-      ${details(`${esc(s.e.name)} <span class="dim">${esc(s.e.casting_time.split(',')[0])} · ${esc(s.e.range)}${s.e.concentration ? ' · C' : ''}${s.e.ritual ? ' · R' : ''}</span>`,
-    `${s.e.html}<p>${link(s.e, 'Open spell')}</p>`)}<button type="button" class="rm" data-act="rmspell" data-v="${esc(s.id)}" aria-label="Remove">✕</button></div>`).join('')}`).join('')}
-    <h3>Add spells</h3><div class="tools"><input type="search" placeholder="Spell name" data-act="spellq" value="${esc(ui.spellQ)}" aria-label="Search spells">
-      <label class="chk"><input type="checkbox" data-act="spellmine"${ui.spellMine ? ' checked' : ''}> My lists, up to ${maxLvl ? ORD[maxLvl - 1] : 'cantrips'}</label></div>
+      ${lv === '0' ? '' : `<input type="checkbox" data-act="prep" data-v="${esc(s.id)}"${s.prep ? ' checked' : ''} aria-label="${esc(s.e.name)} prepared" title="Prepared">`}
+      ${details(`${esc(s.e.name)} <span class="dim">${esc([s.e.casting_time.split(',')[0], s.e.range, s.e.concentration && 'Concentration', s.e.ritual && 'Ritual'].filter(Boolean).join(', '))}</span>`,
+    `${s.e.html}<p>${link(s.e, 'Open spell')}</p>`)}${removeBtn('rmspell', s.id, s.e.name)}</div>`).join('')}`).join('')}
+    <h3>Add spells</h3>${d.casting.length ? `<div class="seg wrap" role="group" aria-label="Spell level">${Array.from({ length: maxLvl + 1 }, (_, i) => `<button type="button" data-act="spelllv" data-v="${i}" aria-pressed="${ui.spellLv === i}">${i ? ORD[i - 1] : 'Cantrips'}</button>`).join('')}
+        <button type="button" data-act="spelllv" data-v="all" aria-pressed="${ui.spellLv == null}">All spells</button></div>` : ''}
+    <input type="search" class="psearch" placeholder="Search spells…" data-act="spellq" value="${esc(ui.spellQ)}" aria-label="Search spells" autocomplete="off">
     <div id="results">${spellResults(ch, d)}</div>`;
 }
 
 const maxSlot = (d) => Math.max(d.slots.reduce((m, n, i) => (n ? i + 1 : m), 0), d.pact?.lvl || 0);
+// A chosen level lists that level of the character's own spell lists; "All spells" searches everything.
 function spellResults(ch, d) {
   const q = ui.spellQ.trim().toLowerCase();
-  if (!q) return '';
+  if (!q && ui.spellLv == null) return `<p class="hint">${d.casting.length ? 'Pick a level to browse your spell lists, or search all spells.' : 'Search for a spell by name.'}</p>`;
   const mine = new Set(d.classes.map((c) => c.name).concat(d.casting.flatMap((c) => c.lists)));
-  const maxLvl = maxSlot(d);
   const have = new Set(ch.spells.map((s) => s.id));
-  const results = ranked(all('spell'), q).filter((e) => (!ui.spellMine || (e.classes.some((c) => mine.has(c)) && e.level <= maxLvl))).slice(0, 25);
-  return results.map((e) => `<div class="line"><span>${link(e)} <span class="dim">${e.level ? `Lv ${e.level}` : 'Cantrip'} · ${esc(e.classes.join(', '))}</span></span>
-    ${have.has(e.id) ? '<span class="dim">added</span>' : `<button type="button" class="chip" data-act="addspell" data-v="${esc(e.id)}">Add</button>`}</div>`).join('')
-    || '<p class="empty">No match.</p>';
+  const hits = ranked(all('spell'), q).filter((e) => ui.spellLv == null || (e.level === ui.spellLv && e.classes.some((c) => mine.has(c))));
+  const list = ui.spellLv == null ? hits.slice(0, 25) : hits;
+  return list.map((e) => `<div class="line"><span>${link(e)} <span class="dim">${esc([ui.spellLv == null && (e.level ? `${ORD[e.level - 1]} level` : 'Cantrip'), e.school, ui.spellLv == null ? e.classes.join(', ') : e.concentration && 'Concentration'].filter(Boolean).join(', '))}</span></span>
+    ${have.has(e.id) ? '<span class="dim">Added</span>' : `<button type="button" class="chip" data-act="addspell" data-v="${esc(e.id)}" aria-label="Add ${esc(e.name)}">Add</button>`}</div>`).join('')
+    + (hits.length > list.length ? `<p class="hint">${hits.length - list.length} more. Type more of the name.</p>` : '') || '<p class="empty">No spell matches that search.</p>';
 }
 
 function gearTab(ch, d) {
   const att = d.items.filter((it) => it.att).length;
   return `<div class="coins">${['cp', 'sp', 'ep', 'gp', 'pp'].map((k) => `<label>${k.toUpperCase()}<input type="number" min="0" inputmode="numeric" data-f="coins.${k}" value="${ch.coins[k] || 0}"></label>`).join('')}</div>
-    <p class="dim" data-live="ac">Attuned: ${att} / 3 · Armor Class ${d.ac} (${esc(d.acNote)}): equip armor and a shield to count them.</p>
+    <p class="dim" data-live="ac">Attuned ${att} of 3. Armor Class ${d.ac} (${esc(d.acNote)}); tick Equipped on armor and shields to count them.</p>
     ${d.items.length ? d.items.map((it, i) => {
     const e = it.e;
     const kind = e && (R.armorOf(e) || R.weaponOf(e));
@@ -440,10 +422,10 @@ function gearTab(ch, d) {
       <label class="chk"><input type="checkbox" data-act="eq" data-i="${i}"${it.eq ? ' checked' : ''}> Equipped</label>
       ${e?.attunement ? `<label class="chk"><input type="checkbox" data-act="att" data-i="${i}"${it.att ? ' checked' : ''}> Attuned</label>` : ''}
       ${kind ? `<label>Bonus <input type="number" data-act="bonus" data-i="${i}" value="${it.bonus || 0}" title="Magic bonus, e.g. 1 for a +1 weapon"></label>` : ''}
-      <button type="button" class="rm" data-act="rmitem" data-v="${i}" aria-label="Remove">✕</button></div>`;
+      ${removeBtn('rmitem', String(i), e?.name || it.name)}</div>`;
   }).join('') : '<p class="empty">No items yet.</p>'}
-    <h3>Add items</h3><div class="tools"><input type="search" placeholder="Item name" data-act="itemq" value="${esc(ui.itemQ)}" aria-label="Search items">
-      <button type="button" data-act="customitem">Custom…</button></div>
+    <h3>Add items</h3><div class="tools"><input type="search" placeholder="Search items…" autocomplete="off" data-act="itemq" value="${esc(ui.itemQ)}" aria-label="Search items">
+      <button type="button" data-act="customitem">Add your own</button></div>
     <div id="results">${itemResults()}</div>`;
 }
 
@@ -451,225 +433,9 @@ function itemResults() {
   const q = ui.itemQ.trim().toLowerCase();
   if (!q) return '';
   return ranked(all('item'), q).slice(0, 25).map((e) => `<div class="line"><span>${link(e)} <span class="dim">${esc(e.item_type || '')}</span></span>
-    <button type="button" class="chip" data-act="additem" data-v="${esc(e.id)}">Add</button></div>`).join('') || '<p class="empty">No match.</p>';
+    <button type="button" class="chip" data-act="additem" data-v="${esc(e.id)}" aria-label="Add ${esc(e.name)}">Add</button></div>`).join('') || '<p class="empty">No match.</p>';
 }
 
 function notesTab(ch) {
-  return `<label class="field">Notes<textarea rows="12" data-f="notes">${esc(ch.notes)}</textarea></label>
-    <div class="actions"><button type="button" class="btn" data-act="export">Export</button>
-    <button type="button" class="btn" data-act="delete">Delete character</button></div>`;
-}
-
-// Increase picker: one select per ability the source allows. scope: 'bg' or a feat index
-function asiPicker(scope, from, cur, maxEach) {
-  return `<div class="asi">${from.map((a) => `<label>${ab(a)}<select data-asi="${scope}" data-a="${a}">${Array.from({ length: maxEach + 1 }, (_, v) =>
-    `<option value="${v}"${(cur[a] || 0) === v ? ' selected' : ''}>${v ? `+${v}` : '—'}</option>`).join('')}</select></label>`).join('')}</div>`;
-}
-
-function setupTab(ch, d) {
-  const bgInfo = d.bgInfo;
-  const pts = R.pointBuy(ch.base);
-  const featOpts = all('feat');
-  const cats = [...new Set(featOpts.map((e) => e.category))].sort();
-  const first = ch.levels.length ? get(ch.levels[0].c) : null;
-  const fi = first ? R.classInfo(first) : null;
-  return `<label class="field">Name<input data-f="name" value="${esc(ch.name)}" maxlength="80"></label>
-    <label class="field">Player<input data-f="player" value="${esc(ch.player)}" maxlength="80"></label>
-    <label class="field">Species<select data-f="species"><option value="">—</option>${all('species').map((e) => `<option value="${esc(e.id)}"${ch.species === e.id ? ' selected' : ''}>${esc(e.name)}</option>`).join('')}</select></label>
-    <label class="field">Background<select data-f="background"><option value="">—</option>${all('background').map((e) => `<option value="${esc(e.id)}"${ch.background === e.id ? ' selected' : ''}>${esc(e.name)}</option>`).join('')}</select></label>
-    ${bgInfo ? `<p class="dim">${link(d.bg)} raises ${esc(bgInfo.abilities.join(', ') || 'abilities')}: +2 to one and +1 to another, or +1 to all three.
-      Gives ${esc(bgInfo.skills.join(' and ') || 'no skills')}${bgInfo.featName ? `, and the feat ${esc(bgInfo.featName)}` : ''}.</p>
-      ${asiPicker('bg', bgInfo.abilities.length ? bgInfo.abilities : R.ABILITIES, ch.bgAsi, 2)}
-      ${C.bgAsiValid(bgInfo.abilities, ch.bgAsi) ? '' : '<p class="warn">Pick +2 and +1, or +1 three times.</p>'}` : ''}
-    <h3>Ability scores</h3>
-    <div class="actions"><button type="button" class="chip" data-act="stdarray">Standard array</button><button type="button" class="chip" data-act="pointbuy">Point buy (all 8)</button>
-      <span class="dim" data-live="pts">${pts == null ? 'Rolled / custom scores' : `Point buy: ${pts} / ${R.POINT_BUDGET}${pts > R.POINT_BUDGET ? ' (over budget)' : ''}`}</span></div>
-    <table class="scores"><tr><th></th><th>Base</th><th>Other</th><th>Total</th></tr>${R.ABILITIES.map((a) => `<tr><th>${ab(a)}</th>
-      <td><input type="number" min="1" max="30" inputmode="numeric" data-f="base.${a}" value="${ch.base[a]}" aria-label="${a} base score"></td>
-      <td><input type="number" inputmode="numeric" data-f="bonus.${a}" value="${ch.bonus[a] || 0}" aria-label="${a} other bonus" title="Items and other effects"></td>
-      <td data-live="t-${a}"><b>${d.scores[a]}</b> (${R.signed(d.mods[a])})</td></tr>`).join('')}</table>
-    <p class="dim small">Base: what you rolled or bought. Background and feat increases are added for you. Other: items and effects.</p>
-    ${fi ? `<h3>Class skills (${esc(first.name)}: choose ${fi.skills.n})</h3><div class="checks">${fi.skills.from.map((s) =>
-    `<label class="chk"><input type="checkbox" data-f="classSkills.${esc(s)}"${ch.classSkills.includes(s) ? ' checked' : ''}> ${esc(s)}</label>`).join('')}</div>
-      ${ch.classSkills.length !== fi.skills.n ? `<p class="warn">${ch.classSkills.length} of ${fi.skills.n} picked.</p>` : ''}` : ''}
-    <h3>Skills by hand</h3><p class="dim small">Tap to cycle none → proficient → expertise (species traits, feats, Expertise). Background and class skills count already.</p>
-    <div class="checks">${Object.keys(R.SKILLS).map((s) => `<button type="button" class="chip p${ch.skills[s] || 0}" data-act="skill" data-v="${esc(s)}">${esc(s)}${['', ' ✓', ' ✓✓'][ch.skills[s] || 0]}</button>`).join('')}</div>
-    <h3>Extra saving throws</h3><div class="checks">${R.ABILITIES.map((a) => `<button type="button" class="chip p${ch.saves[a] ? 1 : 0}" data-act="save" data-v="${a}">${ab(a)}${ch.saves[a] ? ' ✓' : ''}</button>`).join('')}</div>
-    <h3>Feats</h3>${ch.feats.map((f, i) => {
-    const e = get(f.id);
-    const info = e ? R.featInfo(e) : null;
-    return `<div class="featrow"><div>${link(e, e?.name || f.id)} <span class="dim">${esc(f.src || '')}</span>
-      ${f.src !== 'Background' ? `<button type="button" class="rm" data-act="rmfeat" data-v="${i}" aria-label="Remove">✕</button>` : ''}</div>
-      ${info?.asi ? asiPicker(String(i), info.asi.from, f.asi || {}, info.asi.mode === 'asi' ? 2 : info.asi.amount)
-        + (C.asiValid(info, f.asi) ? '' : `<p class="warn">${info.asi.mode === 'asi' ? 'Pick +2 to one, or +1 to two.' : `Pick +${info.asi.amount} to one.`}</p>`) : ''}</div>`;
-  }).join('') || '<p class="empty">None.</p>'}
-    ${d.pending.map((x) => `<label class="field">Level ${x.lvl} feat (${esc(x.cls)} ${x.classLevel}: ${esc(x.kinds.join(' or '))})<select data-act="pendfeat" data-lvl="${x.lvl}">
-      <option value="">—</option>${featOpts.filter((e) => x.kinds.includes(e.category)).map((e) => {
-    const bad = R.featProblems(R.featInfo(e), x.lvl, d.scores);
-    return `<option value="${esc(e.id)}">${esc(e.name)}${bad.length ? ` (${esc(bad.join(', '))})` : ''}</option>`;
-  }).join('')}</select></label>`).join('')}
-    <label class="field">Add a feat (species, items, DM)<select data-act="addfeat"><option value="">—</option>${cats.map((c) => `<optgroup label="${esc(c)}">${featOpts.filter((e) => e.category === c)
-    .map((e) => `<option value="${esc(e.id)}">${esc(e.name)}</option>`).join('')}</optgroup>`).join('')}</select></label>
-    ${d.classes.length ? `<h3>Subclasses</h3>${d.classes.map((c) => `<label class="field">${esc(c.name)}${c.level < (c.info?.subclassLevel || 3) ? ` <span class="dim">(from level ${c.info?.subclassLevel || 3})</span>` : ''}
-      <select data-f="sub.${esc(c.id)}"><option value="">—</option>${subclassesOf(c.e).map((s) => `<option value="${esc(s.id)}"${ch.subs[c.id] === s.id ? ' selected' : ''}>${esc(s.name)}</option>`).join('')}</select></label>`).join('')}` : ''}
-    <h3>Levels</h3>${ch.levels.length ? `<table class="scores"><tr><th>Level</th><th>Class</th><th>Hit Die roll</th></tr>${ch.levels.map((l, i) => {
-    const e = get(l.c);
-    const die = e ? R.classInfo(e).hitDie : 8;
-    return `<tr><td>${i + 1}</td><td>${esc(e?.name || l.c)}</td><td>${i === 0 ? `${l.hp} (max)` : `<input type="number" min="1" max="${die}" data-f="lvlhp.${i}" value="${l.hp}" aria-label="Level ${i + 1} roll"> / d${die}`}</td></tr>`;
-  }).join('')}</table>
-      <p class="dim" data-live="hp">Hit Points: ${d.hpBase} from dice and Constitution${d.hpBonuses.map((b) => ` + ${b.n} ${esc(b.name)}`).join('')} = <b>${d.hpMax}</b></p>
-      <div class="actions"><button type="button" class="btn" data-act="leveldown">Undo last level</button></div>` : '<p class="empty">No levels yet.</p>'}
-    <div class="actions"><a class="btn" href="#/char/${esc(ch.id)}/levelup">${ch.levels.length ? 'Level up' : 'Take level 1'}</a></div>
-    <h3>Adjustments</h3><div class="coins">
-      <label>HP max ±<input type="number" data-f="hpAdj" value="${ch.hpAdj || 0}"></label>
-      <label>AC ±<input type="number" data-f="ac.misc" value="${ch.ac.misc || 0}"></label>
-      <label>AC set<input type="number" data-f="ac.override" value="${ch.ac.override || ''}" placeholder="auto"></label>
-      <label>Speed ±<input type="number" step="5" data-f="speedMisc" value="${ch.speedMisc || 0}"></label>
-      <label>Exhaustion<input type="number" min="0" max="6" data-f="exhaustion" value="${ch.exhaustion || 0}"></label>
-      <label>Temp HP<input type="number" min="0" data-f="hp.temp" value="${ch.hp.temp || 0}"></label></div>
-    <h3>Custom limited uses</h3><div class="actions"><button type="button" class="chip" data-act="addres">Add…</button>
-      ${ch.res.map((r) => `<span class="chip">${esc(r.name)} ×${r.max} <button type="button" class="rm" data-act="rmres" data-v="${esc(r.name)}" aria-label="Remove">✕</button></span>`).join('')}</div>`;
-}
-
-const subclassesOf = (c) => (c?.subclasses || []).map(get).filter((s) => s && visible(s)).sort(byName);
-
-/* ---------- level up ---------- */
-
-function renderLevelUp(main, ch) {
-  const d0 = C.derive(ch, get);
-  if (d0.total >= 20) {
-    main.innerHTML = '<p class="empty">Already level 20.</p>';
-    return ch.name;
-  }
-  if (!ui.lu || ui.lu.id !== ch.id || ui.lu.at !== d0.total) ui.lu = { id: ch.id, at: d0.total, c: ch.levels.at(-1)?.c || '', hp: '', sub: '', feat: '', asi: {}, skills: [], ignore: false };
-  const s = ui.lu;
-  let todo = []; // what still blocks the level, from the last draw
-  const draw = () => {
-    const d = C.derive(ch, get);
-    const first = !d.total;
-    const current = new Set(d.classes.map((c) => c.id));
-    const held = d.classes.map((c) => ({ name: c.name, primary: c.info?.primary || { list: [] } }));
-    const opts = all('class').map((e) => {
-      const info = R.classInfo(e);
-      const problems = first || current.has(e.id) ? [] : R.multiclassProblems(held, { name: e.name, primary: info.primary }, d.scores);
-      return { e, info, problems, lv: (d.classes.find((c) => c.id === e.id)?.level || 0) + 1 };
-    });
-    const pick = opts.find((o) => o.e.id === s.c);
-    let body = '';
-    todo = ['choose a class'];
-    if (pick) {
-      const { e, info, lv } = pick;
-      const newLv = d.total + 1;
-      const conMod = d.mods.Constitution;
-      const feats = R.featuresAt(info.rows, lv);
-      const needSub = lv >= info.subclassLevel && !ch.subs[e.id];
-      const subE = ch.subs[e.id] ? get(ch.subs[e.id]) : s.sub ? get(s.sub) : null;
-      const subFeats = subE ? R.subclassInfo(subE).features.filter((f) => f.level === lv) : [];
-      const grant = feats.map(R.featGrant).find(Boolean);
-      const featE = s.feat ? get(s.feat) : null;
-      const featI = featE ? R.featInfo(featE) : null;
-      const hpOk = first || (Number(s.hp) >= 1 && Number(s.hp) <= info.hitDie);
-      const skillsOk = !first || s.skills.length === info.skills.n;
-      const asiOk = !featI?.asi || C.asiValid(featI, s.asi);
-      todo = [!hpOk && 'enter your Hit Point Die roll', !skillsOk && `pick ${info.skills.n} skills`, !asiOk && 'place the ability increases',
-        grant && !s.feat && !s.skipFeat && 'choose a feat (or tick "Choose later")', needSub && !s.sub && !s.skipSub && 'choose a subclass (or tick "Choose later")'].filter(Boolean);
-      const featList = grant ? all('feat').filter((f) => grant.includes(f.category)) : [];
-      const owned = new Set(ch.feats.map((f) => f.id));
-      body = `<section class="box">
-        <h3>${esc(e.name)} level ${lv} <span class="dim">(character level ${newLv})</span></h3>
-        ${first ? `<p>Hit Points at level 1: d${info.hitDie} maximum <b>${info.hitDie}</b> ${R.signed(conMod)} Constitution.</p>
-          <p class="dim">Saving throws: ${esc(info.saves.join(', '))} · Armor: ${esc(info.armor || '—')} · Weapons: ${esc(info.weapons || '—')}</p>
-          <h3>Skills: choose ${info.skills.n}</h3><div class="checks">${info.skills.from.map((k) => `<label class="chk"><input type="checkbox" data-lu="skill" value="${esc(k)}"${s.skills.includes(k) ? ' checked' : ''}${d.bgInfo?.skills.includes(k) ? ' disabled title="From your background"' : ''}> ${esc(k)}</label>`).join('')}</div>
-          ${skillsOk ? '' : `<p class="warn">${s.skills.length} of ${info.skills.n} picked.</p>`}`
-    : `<label class="field">Hit Point Die roll (d${info.hitDie})<span class="tools"><input type="number" min="1" max="${info.hitDie}" inputmode="numeric" data-lu="hp" value="${esc(s.hp)}" placeholder="1-${info.hitDie}">
-          <button type="button" data-lu="avg">Average (${R.average(info.hitDie)})</button><button type="button" data-lu="rollhp">Roll</button></span></label>
-          <p id="hpline">${hpOk ? hpLine(ch, d, e.id, s) : `<span class="warn">Enter what you rolled on the d${info.hitDie} (1-${info.hitDie}).</span>`}</p>`}
-        ${!first && !current.has(e.id) && info.multiclass ? `<p class="dim">Multiclassing into ${esc(e.name)}: ${esc(info.multiclass)}</p>` : ''}
-        ${lv >= info.subclassLevel && !ch.subs[e.id] ? `<label class="field">Subclass<select data-lu="sub"><option value="">—</option>${subclassesOf(e).map((x) => `<option value="${esc(x.id)}"${s.sub === x.id ? ' selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label>
-          ${s.sub ? `<p>${link(get(s.sub), 'Read the subclass')}</p>` : `<label class="chk"><input type="checkbox" data-lu="skipSub"${s.skipSub ? ' checked' : ''}> Choose later</label>`}` : ''}
-        ${grant ? `<label class="field">Feat (${esc(grant.join(' or '))})<select data-lu="feat"><option value="">—</option>${featList.map((f) => {
-    const bad = R.featProblems(R.featInfo(f), newLv, d.scores);
-    const dup = owned.has(f.id) && !R.featInfo(f).repeatable;
-    return `<option value="${esc(f.id)}"${s.feat === f.id ? ' selected' : ''}${(bad.length || dup) && !s.ignore ? ' disabled' : ''}>${esc(f.name)}${dup ? ' (taken)' : bad.length ? ` (${esc(bad.join(', '))})` : ''}</option>`;
-  }).join('')}</select></label>
-          ${featI ? `${featI.prereq ? `<p class="dim">Prerequisite: ${esc(featI.prereq)}</p>` : ''}${featI.asi ? asiPicker('lu', featI.asi.from, s.asi, featI.asi.mode === 'asi' ? 2 : featI.asi.amount)
-            + (asiOk ? '' : `<p class="warn">${featI.asi.mode === 'asi' ? 'Pick +2 to one, or +1 to two.' : `Pick +${featI.asi.amount} to one.`}</p>`) : ''}
-            ${details(`About ${esc(featE.name)}`, featE.html)}` : `<label class="chk"><input type="checkbox" data-lu="skipFeat"${s.skipFeat ? ' checked' : ''}> Choose later (add it in Setup)</label>`}` : ''}
-        <h3>Gained at this level</h3>${feats.concat(subFeats.map((f) => f.name)).length ? '' : '<p class="empty">No new features.</p>'}
-        ${feats.map((name) => { const f = info.features.find((x) => x.key === R.featureKey(name)); return f ? details(esc(name), `${f.html}<p><a href="#/e/feature/${esc(e.id.split('/')[0])}/${f.key}">Open feature</a></p>`) : `<p>${esc(name)}</p>`; }).join('')}
-        ${subFeats.map((f) => details(`${esc(f.name)} <span class="kind">${esc(subE.name)}</span>`, f.html)).join('')}
-        ${tableRow(info.rows[lv])}
-        <div class="actions"><button type="button" class="btn" data-lu="go">Take ${esc(e.name)} level ${lv}</button></div>
-      </section>`;
-    }
-    main.innerHTML = `${head(ch, d)}
-      <h3>${first ? 'Choose a class' : 'Continue a class or multiclass'}</h3>
-      ${first ? '' : `<label class="chk"><input type="checkbox" data-lu="ignore"${s.ignore ? ' checked' : ''}> Ignore prerequisites (DM allows)</label>`}
-      <div class="classpick">${opts.sort((a, b) => (current.has(b.e.id) - current.has(a.e.id)) || byName(a.e, b.e)).map((o) => {
-    const off = o.problems.length && !s.ignore;
-    return `<label class="opt${off ? ' off' : ''}${s.c === o.e.id ? ' on' : ''}"><input type="radio" name="cls" data-lu="cls" value="${esc(o.e.id)}"${s.c === o.e.id ? ' checked' : ''}${off ? ' disabled' : ''}>
-      <span><b>${esc(o.e.name)}</b> ${current.has(o.e.id) ? `${o.lv - 1} → ${o.lv}` : first ? `d${o.info.hitDie} · ${esc(o.info.primary.text)}` : '<span class="kind">Multiclass</span>'}
-      ${o.problems.length ? `<span class="warn">${esc(o.problems.join('; '))}</span>` : ''}</span></label>`;
-  }).join('')}</div>${body}`;
-    main.querySelectorAll('.content').forEach(wrapTables);
-  };
-  main.onchange = (ev) => {
-    const t = ev.target;
-    const k = t.dataset.lu;
-    if (t.dataset.asi === 'lu') s.asi[t.dataset.a] = Number(t.value);
-    else if (k === 'cls') Object.assign(s, { c: t.value, sub: '', feat: '', asi: {}, skills: [], hp: '' });
-    else if (k === 'sub') s.sub = t.value;
-    else if (k === 'feat') { s.feat = t.value; s.asi = {}; }
-    else if (k === 'ignore' || k === 'skipSub' || k === 'skipFeat') s[k] = t.checked;
-    else if (k === 'skill') s.skills = t.checked ? [...new Set(s.skills.concat(t.value))] : s.skills.filter((x) => x !== t.value);
-    else return;
-    draw();
-  };
-  main.oninput = (ev) => { // the roll updates its Hit Point line while typing, without a redraw
-    if (ev.target.dataset.lu !== 'hp') return;
-    s.hp = ev.target.value;
-    const d = C.derive(ch, get);
-    const die = R.classInfo(get(s.c)).hitDie;
-    const line = main.querySelector('#hpline');
-    if (line) line.innerHTML = Number(s.hp) >= 1 && Number(s.hp) <= die ? hpLine(ch, d, s.c, s) : `<span class="warn">Enter what you rolled on the d${die} (1-${die}).</span>`;
-  };
-  main.onclick = (ev) => {
-    const t = ev.target.closest('button[data-lu]');
-    if (!t) return;
-    const info = R.classInfo(get(s.c));
-    if (t.dataset.lu === 'avg') s.hp = String(R.average(info.hitDie));
-    else if (t.dataset.lu === 'rollhp') { s.hp = String(R.rollD(info.hitDie)); toast(`d${info.hitDie}: <b>${s.hp}</b>`); }
-    else if (t.dataset.lu === 'go') {
-      draw(); // picks up a roll typed just before the tap
-      if (todo.length) { toast(`First ${esc(todo.join(', '))}.`); return; }
-      C.levelUp(ch, C.derive(ch, get), s.c, { hp: s.hp, sub: s.sub, feat: s.feat ? { id: s.feat, asi: s.asi } : null, skills: s.skills }, get);
-      C.saveChar(ch);
-      ui.lu = null;
-      location.hash = `#/char/${ch.id}`;
-      return;
-    }
-    draw();
-  };
-  draw();
-  return `${ch.name}: level up`;
-}
-
-// "Hit Points +9: 6 rolled, +1 Constitution, +2 Tough" for the level being taken (feat and subclass included)
-function hpLine(ch, d, c, s) {
-  const trial = C.normalize(JSON.parse(JSON.stringify(ch)));
-  trial.levels.push({ c, hp: Number(s.hp) });
-  if (s.sub) trial.subs[c] = s.sub;
-  if (s.feat) trial.feats.push({ id: s.feat, lvl: trial.levels.length, asi: s.asi });
-  const after = C.derive(trial, get);
-  const con = after.mods.Constitution;
-  const before = new Map(d.hpBonuses.map((b) => [b.name, b.n]));
-  const parts = [`${s.hp} rolled`, `${R.signed(con)} Constitution`];
-  if (con !== d.mods.Constitution) parts.push(`${R.signed((con - d.mods.Constitution) * d.total)} earlier levels (new Constitution)`);
-  for (const b of after.hpBonuses) if (b.n !== (before.get(b.name) || 0)) parts.push(`${R.signed(b.n - (before.get(b.name) || 0))} ${esc(b.name)}`);
-  return `Hit Points <b>${R.signed(after.hpMax - d.hpMax)}</b>: ${parts.join(', ')} → maximum <b>${after.hpMax}</b>`;
-}
-
-function tableRow(row) {
-  const cells = Object.entries(row || {}).filter(([k, v]) => !/Features$/.test(k) && v && v !== '-' && v !== '—');
-  return cells.length ? `<p class="dim">${cells.map(([k, v]) => `${esc(k)}: <b>${esc(v)}</b>`).join(' · ')}</p>` : '';
+  return `<label class="field">Notes<textarea rows="12" data-f="notes">${esc(ch.notes)}</textarea></label>`;
 }

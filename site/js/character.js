@@ -27,6 +27,7 @@ export function newChar(name = 'New character') {
     feats: [], // {id, lvl: character level taken (0 = origin/other), src, asi: {ability: n}}
     skills: {}, // skill -> 1 proficient, 2 expertise, set by hand (background and class skills are added in derive)
     classSkills: [], // skills picked from the first class's list
+    picks: {}, // other choices (skills, tools, languages, options, weapon masteries): grant key -> names; a feat's own are in feat.picks
     saves: {}, // extra saving throw proficiencies (ability -> 1)
     hp: { cur: null, temp: 0 }, hdUsed: {}, slotsUsed: Array(9).fill(0), pactUsed: 0, used: {}, res: [],
     spells: [], // {id, prep}
@@ -36,7 +37,7 @@ export function newChar(name = 'New character') {
     ac: { misc: 0, override: null }, speedMisc: 0, hpAdj: 0, insp: false, death: { s: 0, f: 0 }, exhaustion: 0, notes: '',
   };
 }
-export const normalize = (ch) => ({ ...newChar(ch.name), ...ch });
+export const normalize = (ch) => ({ ...newChar(ch.name), picks: null, ...ch }); // picks null: saved before choices existed, see adoptHandPicks
 
 export const classLevels = (ch) => {
   const m = new Map();
@@ -49,6 +50,353 @@ const RESOURCE_COLS = { Rages: 'long+1', 'Second Wind': 'long+1', 'Channel Divin
   'Favored Enemy': 'long' }; // Ranger: free Hunter's Mark casts
 const COUNT = { One: 1, Two: 2, Three: 3, Four: 4, Five: 5 };
 export const RESET_LABEL = { short: 'Short Rest', long: 'Long Rest', 'long+1': 'Long Rest (1 per Short Rest)' };
+
+/* ---------- choices from feature text ---------- */
+
+const mergeSkill = (map, s, label) => { if (!map.has(s)) map.set(s, label); };
+const lastPart = (key) => key.split('|').at(-1);
+const pickedAt = (g) => g.at.at(-1) || 0; // the character level a choice belongs to (0: species, background, origin feats)
+const WHAT = { exp: () => 'Expertise', tool: (n) => (n > 1 ? 'tools' : 'tool'), lang: (n) => (n > 1 ? 'languages' : 'language'), save: () => 'saving throw' };
+
+// Hands out one kind of proficiency. have: Map name -> where it comes from, for what comes without a choice.
+// picks: grants to choose for; alts: fixed grants that offer something else for whatever you already have by then.
+// Fills in every pick's options with the reason a name is taken; returns the extra picks the alternatives open up.
+// later(name, g): a feature gained after this pick gives the name too, so the pick was right when it was made.
+function handOut(have, picks, alts, all, stored, field = () => 'options', later = () => false) {
+  const owner = new Map(); // name -> the first grant that picked it
+  const claim = (g) => { for (const s of g.sel.slice(0, g.n)) if (all.includes(s) && !have.has(s) && !owner.has(s)) owner.set(s, g); };
+  picks.forEach(claim);
+  const extra = [];
+  for (const a of alts) {
+    const dup = a.from.filter((s) => have.has(s) || (owner.has(s) && pickedAt(owner.get(s)) <= pickedAt(a)));
+    a.from = a.from.filter((s) => !dup.includes(s));
+    for (const s of a.from) { have.set(s, a.trait); owner.delete(s); }
+    if (!dup.length) continue;
+    const g = { ...a, fixed: false, alt: null, n: dup.length, from: a.alt.from, key: `${a.key}e`, label: `${a.trait}: replacement`, hint: `You already have ${dup.join(' and ')}, so you choose something else.` };
+    g.sel = stored(g);
+    claim(g);
+    extra.push([a, g]);
+  }
+  for (const g of picks.concat(extra.map(([, g2]) => g2))) {
+    g[field(g)] = (field(g) === 'options' && g.from ? g.from : all).map((name) => ({ name, why: (!later(name, g) && have.get(name)) || (owner.has(name) && owner.get(name) !== g ? owner.get(name).label : null) }));
+  }
+  for (const [s, g] of owner) mergeSkill(have, s, g.label);
+  return { owner, extra };
+}
+
+// Everything the character's features grant or ask for once, with what was picked for each.
+// A grant: {key, kind, n, from, tools, fixed, label, src, group, at: [character levels], sel, options: [{name, why}], done}
+// group: 'Start' | 'Background' | 'Species' | 'Class' | 'Feat'; why: the reason an option can't be picked.
+// opts: "choose one of these" features (Divine Order, Elven Lineage), kind 'one'; 'style' is an option instead of a Fighting Style feat.
+function collectGrants(ch, get, { species, bg, bgInfo, classes, feats, firstInfo }) {
+  const picks = ch.picks || {};
+  const stored = (g) => (g.feat == null ? picks[g.key] : ch.feats[g.feat].picks?.[lastPart(g.key)]) || [];
+  const grants = [];
+  const opts = [];
+  const saves = new Map(); // class id -> abilities
+  const push = (g) => grants.push({ ...g, sel: stored(g) });
+  const add = (html, o, own) => {
+    const g = R.proficiencyGrants(html);
+    if (g.saves.length) saves.set(o.cls || '', [...(saves.get(o.cls || '') || []), ...g.saves]);
+
+    const list = [...g.skills.map((x, i) => [x, i]), ...g.more.map((x, i) => [x, `m${i}`])];
+    for (const [x, i] of list) {
+      const own2 = (y) => (y?.cls ? { ...y, from: [...new Set([...(y.from || []), ...(own || [])])] } : y);
+      const label = o.label === 'Expertise' || (list.filter(([y]) => !y.fixed).length < 2 && !(x.kind in WHAT) && !o.key.endsWith('|multi')) ? o.label : `${o.label}: ${WHAT[x.kind]?.(x.n) || 'skill'}`;
+      push({ ...o, ...own2(x), alt: own2(x.alt), label, trait: o.label, key: `${o.key}|${i}` });
+    }
+  };
+  // options the feature offers; what is picked counts like text of its own
+  const offer = (choices, o, own) => {
+    for (const c of choices) {
+      const g = { ...o, kind: 'one', n: c.n, options: c.options.map((x) => ({ ...x, why: null })), what: c.what, trait: o.label, label: c.what ? `${o.label}: ${c.what}` : o.label, key: `${o.key}|${c.id}` };
+      g.sel = stored(g).filter((s) => g.options.some((x) => x.name === s)).slice(0, g.n);
+      opts.push(g);
+      for (const s of g.sel) { const x = g.options.find((y) => y.name === s); if (x.html) add(x.html, { ...o, label: s, key: `${g.key}|${s}` }, own); }
+    }
+  };
+  push({ key: 'langs', kind: 'lang', n: 2, from: R.LANGUAGES.standard, label: 'Starting languages', src: 'Every character', group: 'Start', at: [] });
+  if (bg) bgInfo.toolGrants.forEach((x, i) => push({ ...x, key: `${bg.id}|t${i}`, label: x.fixed ? bg.name : 'Background tool', src: bg.name, group: 'Background', at: [] }));
+  if (species) {
+    const sp = R.speciesInfo(species);
+    const o = { src: species.name, group: 'Species', at: [] };
+    if (sp.sizes.length) offer([{ id: 'size', what: null, n: 1, options: sp.sizes.map((name) => ({ name })) }], { ...o, key: species.id, label: 'Size' });
+    for (const t of sp.traits) {
+      const o2 = { ...o, key: `${species.id}|${t.name}`, label: t.name };
+      add(t.html, o2);
+      offer(t.choices, o2);
+    }
+  }
+  feats.forEach((f) => {
+    if (!f.e) return;
+    const o = { key: `feat${f.i}`, feat: f.i, label: f.e.name, src: f.e.name, group: 'Feat', note: f.src, at: f.lvl ? [f.lvl] : [] };
+    add(f.e.html, o);
+    offer(R.featureChoices(f.e.html), o);
+  });
+
+  const count = new Map();
+  ch.levels.forEach((l, i) => {
+    const k = (count.get(l.c) || 0) + 1;
+    count.set(l.c, k);
+    const c = classes.find((x) => x.id === l.c);
+    if (!c?.info) return;
+    const o = { cls: c.id, group: 'Class', at: [i + 1] };
+    const own = c.info.skills.from;
+    if (i === 0) {
+      if (c.info.skills.n) grants.push({ ...o, key: 'class', kind: 'prof', n: c.info.skills.n, from: own, label: 'Class skills', src: c.name, sel: ch.classSkills });
+      c.info.toolGrants.forEach((x, j) => push({ ...o, ...x, key: `${c.id}|tools|${j}`, label: x.fixed ? c.name : 'Class tools', src: c.name }));
+    } else if (k === 1) add(c.info.multiclass, { ...o, key: `${c.id}|multi`, label: `${c.name} multiclass`, src: c.name }, own);
+    // features named in the class table for this level (their text can sit at an earlier level: Expertise again at Rogue 6)
+    const keys = new Set(R.featuresAt(c.info.rows, k).map(R.featureKey));
+    for (const f of c.info.features) if (f.level === k) keys.add(f.key);
+    for (const key of keys) {
+      const f = c.info.features.filter((x) => x.key === key && x.level <= k).at(-1);
+      if (f) add(f.html, { ...o, key: `${c.id}|${k}|${key}`, fkey: key, label: f.name, src: `${c.name} ${k}` }, own);
+    }
+    for (const f of c.subInfo?.features || []) if (f.level === k) add(f.html, { ...o, key: `${c.sub.id}|${k}|${f.key}`, fkey: f.key, label: f.name, src: c.sub.name }, own);
+    for (const [list, id, src] of [[c.info.features, c.id, `${c.name} ${k}`], [c.subInfo?.features || [], c.sub?.id, c.sub?.name]]) {
+      for (const f of list) if (f.level === k) offer(R.featureChoices(f.html), { ...o, key: `${id}|${k}|${f.key}`, fkey: f.key, label: f.name, src }, own);
+    }
+    const styles = [...c.info.features, ...(c.subInfo?.features || [])].filter((f) => f.level === k).flatMap((f) => R.styleOptions(f.html).map((x) => ({ ...x, why: null })));
+    if (styles.length) {
+      const g = { ...o, kind: 'style', key: `${c.id}|${k}|style`, fkey: 'fighting-style', n: 1, options: styles, label: 'Fighting Style', src: c.name };
+      g.sel = ch.feats.some((f) => f.lvl === i + 1) ? [] : stored(g).filter((s) => styles.some((x) => x.name === s));
+      opts.push(g);
+    }
+  });
+
+  // proficiency first, then Expertise, which needs it
+  const prof = new Map(); // skill -> where it comes from
+  const exp = new Map();
+  const given = (have, kind) => { for (const g of grants) if (g.fixed && !g.alt && g.kind === kind) g.from.forEach((s) => mergeSkill(have, s, g.trait || g.label)); };
+  const hand = (have, o, min) => { for (const [s, v] of Object.entries(o)) if (v >= min) mergeSkill(have, s, 'set by hand'); };
+  const settle = (have, kinds, all, field) => {
+    const byChoice = new Set([...(bgInfo?.skills || []), ...Object.keys(ch.skills).filter((s) => ch.skills[s])]);
+    const later = (s, g) => { // Boon of Skill at level 19 gives every skill: earlier picks stay valid
+      const from = grants.filter((x) => x.fixed && !x.alt && kinds(x) && x.from.includes(s));
+      return !byChoice.has(s) && from.length > 0 && from.every((x) => pickedAt(x) > pickedAt(g) && (g.sel.includes(s) || x.from.length === all.length));
+    };
+    const r = handOut(have, grants.filter((g) => !g.fixed && kinds(g)), grants.filter((g) => g.fixed && g.alt && kinds(g)), all, stored, field, later);
+    for (const [a, g] of r.extra) grants.splice(grants.indexOf(a) + 1, 0, g);
+    return r.owner;
+  };
+  for (const s of bgInfo?.skills || []) mergeSkill(prof, s, bg.name);
+  given(prof, 'prof');
+  hand(prof, ch.skills, 1);
+  hand(exp, ch.skills, 2);
+  const isProf = (g) => ['prof', 'both', 'up'].includes(g.kind);
+  const owner = settle(prof, isProf, Object.keys(R.SKILLS));
+  for (const g of grants) {
+    if (g.fixed || !isProf(g)) continue;
+    for (const s of g.sel.filter((x) => x in R.SKILLS).slice(0, g.n)) if (g.kind === 'both' || (g.kind === 'up' && owner.get(s) !== g)) mergeSkill(exp, s, g.label);
+    if (g.kind === 'up') g.options.forEach((o) => { o.why = null; });
+  }
+  const tools = new Map();
+  given(tools, 'tool');
+  settle(tools, (g) => g.kind === 'tool' || g.tools, Object.keys(R.TOOLS), (g) => (g.tools ? 'toolOptions' : 'options'));
+  const langs = new Map([['Common', 'every character']]);
+  given(langs, 'lang');
+  settle(langs, (g) => g.kind === 'lang', [...R.LANGUAGES.standard, ...R.LANGUAGES.rare]);
+  // saving throws: the first class's, features (Slippery Mind), feats that grant one (Resilient), and manual extras
+  const saveProf = new Map();
+  for (const a of firstInfo?.saves || []) mergeSkill(saveProf, a, classes[0].name);
+  for (const [cls, list] of saves) for (const a of list) mergeSkill(saveProf, a, classes.find((c) => c.id === cls)?.name || 'a feat');
+  for (const f of feats) if (f.info?.saveProf) for (const [a, v] of Object.entries(f.asi || {})) if (v) mergeSkill(saveProf, a, f.e.name);
+  hand(saveProf, ch.saves, 1);
+  settle(saveProf, (g) => g.kind === 'save', R.ABILITIES);
+  for (const g of grants) if (g.fixed && g.kind === 'exp') g.from.forEach((s) => mergeSkill(exp, s, g.label));
+  const expOwner = new Map();
+  const expPicks = grants.filter((g) => !g.fixed && g.kind === 'exp');
+  for (const g of expPicks) for (const s of g.sel.slice(0, g.n)) if (prof.has(s) && !exp.has(s) && !expOwner.has(s)) expOwner.set(s, g);
+  for (const g of expPicks) {
+    g.options = (g.from || Object.keys(R.SKILLS)).filter((s) => prof.has(s) || g.sel.includes(s)).map((name) => ({ name,
+      why: !prof.has(name) ? 'not proficient' : exp.has(name) ? `Expertise: ${exp.get(name)}` : expOwner.has(name) && expOwner.get(name) !== g ? `Expertise: ${expOwner.get(name).src}` : null }));
+  }
+  for (const [s, g] of expOwner) mergeSkill(exp, s, g.label);
+  for (const g of grants) {
+    if (g.fixed) { g.done = true; continue; }
+    g.sel = g.sel.slice(0, g.n);
+    const all = [...(g.options || []), ...(g.toolOptions || [])];
+    g.left = g.n - g.sel.filter((s) => all.some((x) => x.name === s && !x.why)).length;
+    g.done = g.left <= 0;
+  }
+  for (const g of opts) {
+    g.left = g.n - g.sel.length;
+    g.done = g.left <= 0;
+  }
+  return { grants, opts, prof, exp, saves, saveProf, tools: [...tools.keys()], langs: [...langs.keys()] };
+}
+
+// Proficiencies bundled by where they come from: [{group, name, skills, exp, tools, langs, saves, armor, weapons, grants}]
+function profSources(ch, { species, bg, bgInfo, classes, feats, grants, opts, first, saveOf }) {
+  const out = [];
+  const add = (group, name, o) => out.push({ group, name, skills: [], exp: [], tools: [], langs: [], saves: [], armor: '', weapons: '', grants: [], ...o });
+  const collect = (list) => {
+    const got = (kinds, names) => [...new Set(list.filter((g) => kinds.includes(g.kind)).flatMap((g) => (g.fixed ? g.from : g.sel)).filter((s) => !names || s in names))];
+    return { grants: list.filter((g) => !g.fixed), skills: got(['prof', 'both', 'up'], R.SKILLS), tools: got(['prof', 'both', 'up', 'tool'], R.TOOLS), exp: got(['exp', 'both']), langs: got(['lang']), saves: got(['save']) };
+  };
+  if (bg) add('Background', bg.name, { ...collect(grants.filter((g) => g.group === 'Background')), skills: bgInfo.skills });
+  if (species) add('Species', species.name, collect(grants.filter((g) => g.group === 'Species')));
+  for (const c of classes) {
+    const got = collect(grants.filter((g) => g.group === 'Class' && g.cls === c.id));
+    // armor and weapons: the class traits, then features by level; of a feature with options, only the one picked
+    const features = [...(c.info?.features || []), ...(c.subInfo?.features || [])].filter((f) => f.level <= c.level && !R.featureChoices(f.html).some((x) => x.id === 'pick')).map((f) => f.html);
+    const picked = opts.filter((g) => g.cls === c.id).flatMap((g) => g.options.filter((o) => o.html && g.sel.includes(o.name)).map((o) => o.html));
+    const more = [...(c === first ? [] : [c.info?.multiclass]), ...features, ...picked].filter(Boolean).map(R.trainingIn);
+    const join = (k) => [c === first ? c.info?.[k] : '', ...more.map((t) => t[k])].filter(Boolean).join('; ');
+    add('Class', c.name, { ...got, armor: join('armor'), weapons: join('weapons'), saves: [...new Set([...(c === first ? c.info?.saves || [] : []), ...(saveOf.get(c.id) || []), ...got.saves])] });
+  }
+  for (const f of feats) {
+    const got = collect(grants.filter((g) => g.feat === f.i));
+    const saves = f.info?.saveProf ? Object.keys(f.asi || {}).filter((a) => f.asi[a]) : [];
+    if (got.grants.length || [got.skills, got.exp, got.tools, got.langs, saves].some((x) => x.length)) add('Feat', f.e.name, { ...got, saves, note: f.src });
+  }
+  const start = collect(grants.filter((g) => g.group === 'Start'));
+  add('Start', 'Every character', { ...start, langs: ['Common', ...start.langs] });
+  const hand = Object.keys(ch.skills).filter((s) => ch.skills[s]);
+  const saves = R.ABILITIES.filter((a) => ch.saves[a]);
+  if (hand.length || saves.length) add('By hand', '', { skills: hand, exp: hand.filter((s) => ch.skills[s] === 2), saves });
+  return out;
+}
+
+const featStep = (f) => (f.lvl ? 'class' : f.src === 'Background' ? 'background' : f.src === 'Species' ? 'species' : 'details');
+
+// Weapon kinds with mastery (their number can grow with the class level) and class options such as Eldritch Invocations.
+function countedChoices(ch, c, get) {
+  const out = [];
+  const charLevels = ch.levels.map((l, i) => (l.c === c.id ? i + 1 : 0)).filter(Boolean);
+  const grow = (fn) => { // fn: class level -> how many are known; at: the character levels where that rises
+    const at = charLevels.filter((_, i) => fn(i + 1) > fn(i));
+    return { n: fn(c.level), at };
+  };
+  const wm = c.info.features.find((f) => f.key === 'weapon-mastery');
+  if (wm && wm.level <= c.level) {
+    const text = R.wordNum(/of (\w+) kinds? of/i.exec(R.plain(wm.html))?.[1]);
+    const key = `${c.id}|mastery`;
+    const g = { kind: 'mastery', key, cls: c.id, step: 'class', label: 'Weapon Mastery', fkey: 'weapon-mastery', src: c.name,
+      melee: /Melee weapons of your choice/i.test(R.plain(wm.html)), ...grow((lv) => (lv < wm.level ? 0 : parseInt(c.info.rows[lv]?.['Weapon Mastery'], 10) || text)) };
+    g.sel = ((ch.picks || {})[key] || []).slice(0, g.n);
+    g.left = g.n - g.sel.length;
+    out.push(g);
+  }
+  for (const xid of c.e.extras || []) {
+    const x = get(xid);
+    if (!x || xid.endsWith('/spell-list')) continue;
+    const stem = (s) => s.replace(/ Options$/, '').replace(/s$/, ''); // "Eldritch Invocation Options" ~ column "Eldritch Invocations"
+    const col = Object.keys(c.row).find((k) => stem(k) === stem(x.name));
+    const f = c.info.features.find((y) => stem(y.name) === stem(x.name));
+    if (!col && !f) continue;
+    const each = f ? R.wordNum(/gain (\w+) /i.exec(R.plain(f.html))?.[1]) : 0;
+    const g = { kind: 'option', key: xid, cls: c.id, clsLevel: c.level, step: 'class', label: f?.name || x.name, fkey: f?.key, src: c.name,
+      ...grow((lv) => {
+        if (lv < 1) return 0;
+        if (col) return parseInt(c.info.rows[lv]?.[col], 10) || 0;
+        let times = 0;
+        for (let i = 1; i <= lv; i++) if (R.featuresAt(c.info.rows, i).some((y) => R.featureKey(y) === f.key)) times++;
+        return times * each;
+      }) };
+    if (!g.n) continue;
+    g.sel = ch.extras.filter((id) => id.startsWith(`feature/${xid}/`));
+    g.left = Math.max(0, g.n - g.sel.length);
+    out.push(g);
+  }
+  // lists in the feature text: maneuvers, Arcane Shot options, magic item plans
+  for (const [e, info, src] of [[c.e, c.info, c.name], [c.sub, c.subInfo, c.sub?.name]]) {
+    for (const l of e ? R.optionLists(info.features, e.base_html || e.html, c.info.rows) : []) {
+      const key = `${e.id}|${l.id}`;
+      const g = { kind: 'many', key, cls: c.id, clsLevel: c.level, step: 'class', label: l.label.replace(/ Options$/, 's'), fkey: l.fkey, src, ...grow(l.known), options: l.options.map((o) => ({ ...o, why: null })) };
+      if (!g.n || !g.at.length) continue;
+      g.sel = ((ch.picks || {})[key] || []).filter((s) => l.options.some((o) => o.name === s)).slice(0, g.n);
+      g.left = g.n - g.sel.length;
+      out.push(g);
+    }
+  }
+  for (const g of out) g.done = g.left <= 0;
+  return out;
+}
+
+// Everything the character has to decide, in build order: {key, kind, step, at, label, done, ...}
+function collectChoices(ch, d) {
+  const out = [];
+  const pick = (kind, step, label, done, o = {}) => out.push({ kind, step, label, done, key: kind, at: [], ...o });
+  const featOf = (idx, o) => {
+    const f = d.feats.find((x) => x.i === idx);
+    return { ...o, kind: 'feat', idx: f ? idx : null, done: !!f && asiValid(f.info, f.asi) };
+  };
+  if (!d.total) pick('class', 'class', 'Class', false);
+  const levels = new Map();
+  ch.levels.forEach((l, i) => {
+    const lvl = i + 1;
+    const k = (levels.get(l.c) || 0) + 1;
+    levels.set(l.c, k);
+    const c = d.classes.find((x) => x.id === l.c);
+    if (!c?.info) return;
+    if (k === c.info.subclassLevel) out.push({ kind: 'subclass', key: `sub|${c.id}`, step: 'class', at: [lvl], cls: c.id, label: `${c.name} subclass`, done: !!c.sub });
+    out.push(...d.counted.filter((g) => g.at.at(-1) === lvl && g.cls === l.c));
+    const kinds = R.featuresAt(c.info.rows, k).concat((c.subInfo?.features || []).filter((f) => f.level === k).map((f) => f.name)).map(R.featGrant).find(Boolean);
+    const idx = ch.feats.findIndex((f) => f.lvl === lvl);
+    if (kinds) {
+      const style = kinds[0] === 'Fighting Style' ? d.opts.find((g) => g.kind === 'style' && g.at[0] === lvl) : null; // Blessed Warrior instead of a feat
+      const c2 = featOf(idx, { key: `feat|${lvl}`, step: 'class', at: [lvl], lvl, kinds, style, label: kinds[0] === 'Fighting Style' ? 'Fighting Style feat' : `${kinds[0]} feat` });
+      out.push(style?.sel.length ? { ...c2, done: true } : c2);
+    }
+  });
+  pick('background', 'background', 'Background', !!d.bg);
+  if (d.bg) pick('bgasi', 'background', 'Ability increases', bgAsiValid(d.bgInfo.abilities, ch.bgAsi));
+  pick('species', 'species', 'Species', !!d.species);
+  if (d.sp?.traits.some((t) => /\bOrigin feat of your choice/i.test(R.plain(t.html)))) {
+    out.push(featOf(ch.feats.findIndex((f) => f.src === 'Species'), { key: 'feat|species', step: 'species', at: [], lvl: 0, src: 'Species', kinds: ['Origin'], label: 'Origin feat' }));
+  }
+  pick('scores', 'abilities', 'Ability scores', !!ch.method || R.ABILITIES.some((a) => ch.base[a] !== 10));
+  out.push(...d.grants.filter((g) => !g.fixed).map((g) => ({ ...g, step: 'skills' })));
+  for (const g of d.opts) if (g.kind === 'one') out.push({ ...g, step: g.group === 'Species' ? 'species' : g.group === 'Class' ? 'class' : featStep(ch.feats[g.feat]) });
+  if (d.casting.length) {
+    const need = (k) => d.casting.reduce((t, c) => t + c[k], 0);
+    const less = (kind, label, n, have) => { if (n) out.push({ kind, key: kind, step: 'spells', at: [], label, n, have, done: have >= n }); };
+    less('cantrips', 'Cantrips', need('cantrips'), d.spellCount.cantrips);
+    less('prepared', 'Prepared spells', need('prepared'), d.spellCount.prepared);
+  }
+  ch.feats.forEach((f, i) => {
+    if (out.some((c) => c.kind === 'feat' && c.idx === i)) return;
+    out.push(featOf(i, { key: `feat#${i}`, step: featStep(f), at: f.lvl ? [f.lvl] : [], lvl: f.lvl || 0, given: true, src: f.src, kinds: [], label: f.src === 'Background' ? 'Background feat' : 'Feat' }));
+  });
+  return out;
+}
+
+// Pick or drop one name for a grant. One-of choices swap; fuller ones ignore a pick beyond their number.
+export function setPick(ch, g, name, on) {
+  let sel = g.sel.filter((s) => s !== name && ![...(g.options || []), ...(g.toolOptions || [])].some((o) => o.name === s && o.why)); // blocked picks make room
+  if (on) {
+    if (g.n === 1) sel = [];
+    if (sel.length < g.n) sel = sel.concat(name);
+  }
+  if (g.key === 'class') ch.classSkills = sel;
+  else if (g.feat != null) { const f = ch.feats[g.feat]; f.picks = { ...f.picks, [lastPart(g.key)]: sel }; }
+  else ch.picks = { ...ch.picks, [g.key]: sel };
+  return ch;
+}
+
+// Characters saved before choices existed have them as hand-set skills: move those into the matching grants, so
+// nothing has to be entered twice. The numbers on the sheet stay the same.
+export function adoptHandPicks(ch, get) {
+  if (ch.picks) return false;
+  ch.picks = {};
+  for (const want of ['prof', 'exp']) {
+    for (const [s, v] of Object.entries(ch.skills)) {
+      if (!v || (want === 'exp' && v !== 2)) continue;
+      const hand = ch.skills[s];
+      ch.skills = { ...ch.skills, [s]: 0 };
+      const d = derive(ch, get);
+      const has = d.skills[s].prof;
+      const g = has >= (want === 'exp' ? 2 : 1) ? null : d.grants.find((x) => !x.fixed && !x.done && x.kind === want && x.options.some((o) => o.name === s && !o.why));
+      if (g) setPick(ch, g, s, true);
+      // still needed by hand: proficiency no grant covers, or Expertise that waits for the second pass
+      const now = derive(ch, get).skills[s].prof;
+      if (now < hand) ch.skills[s] = hand;
+    }
+  }
+  return true;
+}
 
 // The sheet: every number the character view shows. get: id -> entry (store.byId.get)
 export function derive(ch, get) {
@@ -68,7 +416,7 @@ export function derive(ch, get) {
   const species = ch.species ? get(ch.species) : null;
   const scores = {};
   for (const a of R.ABILITIES) scores[a] = Math.max(ch.base[a] || 0, Math.min(20, (ch.base[a] || 0) + (ch.bgAsi[a] || 0)));
-  const feats = [...ch.feats].sort((x, y) => (x.lvl || 0) - (y.lvl || 0)).map((f) => {
+  const feats = ch.feats.map((f, i) => ({ ...f, i })).sort((x, y) => (x.lvl || 0) - (y.lvl || 0)).map((f) => {
     const e = get(f.id);
     return { ...f, e, info: e ? R.featInfo(e) : null };
   });
@@ -88,19 +436,22 @@ export function derive(ch, get) {
   }
   const has = (re) => gained.some((f) => re.test(f.name));
 
-  // saving throws: the first class's, feats that grant one (Resilient), and manual extras
-  const firstCls = ch.levels.length ? get(ch.levels[0].c) : null;
-  const saveProf = new Set(firstCls ? R.classInfo(firstCls).saves : []);
-  for (const f of feats) if (f.info?.saveProf) Object.keys(f.asi || {}).forEach((a) => saveProf.add(a));
-  for (const [a, on] of Object.entries(ch.saves)) if (on) saveProf.add(a);
+  const bgInfo = bg ? R.backgroundInfo(bg) : null;
+  const firstInfo = classes[0]?.info || null;
+  const { grants, opts, prof, exp, saves: granted, saveProf, tools, langs } = collectGrants(ch, get, { species, bg, bgInfo, classes, feats, firstInfo });
+  const effects = opts.flatMap((g) => g.options.filter((o) => o.html && g.sel.includes(o.name)).map((o) => ({ name: o.name, cls: g.cls, ...R.optionEffects(o.html) })));
+  const counted = classes.filter((c) => c.info).flatMap((c) => countedChoices(ch, c, get));
+  const masteries = new Set(counted.filter((g) => g.kind === 'mastery').flatMap((g) => g.sel));
+
+
   const saves = Object.fromEntries(R.ABILITIES.map((a) => [a, { prof: saveProf.has(a), bonus: mods[a] + (saveProf.has(a) ? pb : 0) }]));
 
-  const jack = has(/^Jack of All Trades/);
-  const bgInfo = bg ? R.backgroundInfo(bg) : null;
-  const auto = new Set([...(bgInfo?.skills || []), ...ch.classSkills]);
+  const jack = has(/^Jack of All Trades/i);
   const skills = Object.fromEntries(Object.entries(R.SKILLS).map(([s, a]) => {
-    const p = Math.max(ch.skills[s] || 0, auto.has(s) ? 1 : 0);
-    return [s, { ability: a, prof: p, bonus: mods[a] + (p ? p * pb : jack ? Math.floor(pb / 2) : 0) }];
+    const p = exp.has(s) ? 2 : prof.has(s) ? 1 : 0;
+    const extra = effects.filter((x) => x.checks.includes(s)); // Thaumaturge, Magician: + Wisdom modifier, at least 1
+    return [s, { ability: a, prof: p, src: [prof.get(s), exp.has(s) && `Expertise: ${exp.get(s)}`, ...extra.map((x) => x.name)].filter(Boolean).join(', '),
+      bonus: mods[a] + (p ? p * pb : jack ? Math.floor(pb / 2) : 0) + extra.length * Math.max(1, mods.Wisdom) }];
   }));
 
   // Hit Points: each level's die result + Constitution modifier (at least 1), then feat/trait/feature bonuses
@@ -136,8 +487,9 @@ export function derive(ch, get) {
     const ability = R.abilitiesIn(/(\w+) is (?:your|the) spellcasting ability/i.exec(R.plain(text))?.[1])[0] || null;
     // spell lists: the class's own, plus any named in its Spellcasting text ("your Wizard spells")
     const lists = [...new Set([c.name, ...[...R.plain(text).matchAll(/\b([A-Z][a-z]+) spell(?:s|\b)/g)].map((m) => m[1])])];
-    casting.push({ name: c.name, lists, ability, dc: ability ? 8 + pb + mods[ability] : null, attack: ability ? pb + mods[ability] : null,
-      cantrips: parseInt(row.Cantrips, 10) || 0, prepared: parseInt(row['Prepared Spells'] || row['Spells Known'], 10) || 0 });
+    const more = effects.filter((x) => x.cls === c.id && x.cantrips); // Thaumaturge, Blessed Warrior
+    casting.push({ name: c.name, lists: [...new Set([...lists, ...more.map((x) => x.cantrips.list)])], ability, dc: ability ? 8 + pb + mods[ability] : null, attack: ability ? pb + mods[ability] : null,
+      cantrips: (parseInt(row.Cantrips, 10) || 0) + more.reduce((t, x) => t + x.cantrips.n, 0), prepared: parseInt(row['Prepared Spells'] || row['Spells Known'], 10) || 0 });
   }
 
   // Armor Class: equipped armor and shield, else the best Unarmored Defense, plus other bonuses
@@ -169,7 +521,8 @@ export function derive(ch, get) {
     const w = R.weaponOf(it.e);
     const ab = w.ranged ? 'Dexterity' : w.finesse && mods.Dexterity > mods.Strength ? 'Dexterity' : 'Strength';
     const m = mods[ab] + (it.bonus || 0);
-    return { name: it.e.name, id: it.e.id, ability: ab, hit: m + pb, dmg: `${w.dice}${m ? R.signed(m) : ''} ${w.type}`.trim(), props: w.props };
+    return { name: it.e.name, id: it.e.id, ability: ab, hit: m + pb, dmg: `${w.dice}${m ? R.signed(m) : ''} ${w.type}`.trim(), props: w.props,
+      mastery: masteries.has(it.e.name) ? w.mastery : '' };
   });
 
   // limited-use features: class table columns, "(Two Uses)" features, Bardic Inspiration, Lay On Hands, then custom ones
@@ -208,24 +561,29 @@ export function derive(ch, get) {
     reached.set(l.c, k);
     const e = get(l.c);
     const grant = e ? R.featuresAt(R.classInfo(e).rows, k).map(R.featGrant).find(Boolean) : null;
-    if (grant && !ch.feats.some((f) => f.lvl === i + 1)) pending.push({ lvl: i + 1, cls: e.name, classLevel: k, kinds: grant });
+    if (grant && !ch.feats.some((f) => f.lvl === i + 1) && !opts.some((g) => g.kind === 'style' && g.at[0] === i + 1 && g.sel.length)) pending.push({ lvl: i + 1, cls: e.name, classLevel: k, kinds: grant });
   });
   const subPending = classes.filter((c) => c.info && c.level >= c.info.subclassLevel && !c.sub).map((c) => c.name);
 
   const sp = species ? R.speciesInfo(species) : null;
   const alert = feats.some((f) => /Initiative Proficiency/.test(f.e?.html || ''));
-  return {
+  const out = {
+    grants, opts, counted, tools, langs, sources: profSources(ch, { species, bg, bgInfo, classes, feats, grants, opts, first: classes[0], saveOf: granted }),
     total, classes, scores, mods, pb, saves, skills, feats, gained, bg, bgInfo, species, sp,
     hpMax, hpBase, hpBonuses, hitDice, slots, pact, casting, ac, acNote, attacks, resources, items, pending, subPending,
-    init: mods.Dexterity + (alert ? pb : 0), speed: (sp?.speed || 30) + (ch.speedMisc || 0),
+    init: mods.Dexterity + (alert ? pb : 0), speed: Math.max(sp?.speed || 30, ...effects.map((x) => x.speed)) + (ch.speedMisc || 0),
     passive: 10 + skills.Perception.bonus,
   };
+  const known = ch.spells.map((s) => ({ prep: s.prep, level: get(s.id)?.level }));
+  out.spellCount = { cantrips: known.filter((s) => s.level === 0).length, prepared: known.filter((s) => s.prep && s.level > 0).length };
+  out.choices = collectChoices(ch, out);
+  return out;
 }
 
 /* ---------- changes ---------- */
 
 // One more level in class c. opts: {hp, sub, feat: {id, asi}, skills: [names] (first level only)}
-export function levelUp(ch, d, c, opts, get) {
+export function levelUp(ch, d, c, opts, get) { // d: the sheet before the level
   const first = !ch.levels.length;
   const info = R.classInfo(get(c));
   ch.levels.push({ c, hp: first ? info.hitDie : Math.max(1, Math.min(info.hitDie, Number(opts.hp) || R.average(info.hitDie))) });
@@ -233,9 +591,20 @@ export function levelUp(ch, d, c, opts, get) {
   if (opts.feat?.id) ch.feats.push({ id: opts.feat.id, lvl: ch.levels.length, src: `Level ${ch.levels.length}`, asi: opts.feat.asi || {} });
   if (first) ch.classSkills = opts.skills || [];
   // current Hit Points rise by what the maximum rose (null means full)
+  return raiseHp(ch, d, ch.hp.cur, get);
+}
+// Current Hit Points after a level: cur (before it) plus what the maximum rose; null means full.
+export function raiseHp(ch, d, cur, get) {
   const max = derive(ch, get).hpMax;
-  if (ch.hp.cur != null) ch.hp.cur = Math.min(max, ch.hp.cur + Math.max(0, max - (d?.hpMax || 0)));
+  if (cur != null) ch.hp.cur = Math.min(max, cur + Math.max(0, max - (d?.hpMax || 0)));
   return ch;
+}
+
+// The class of a character that is still level 1 (or has none yet): starts that level over.
+export function setFirstClass(ch, c, get) {
+  if (ch.levels.length > 1) return ch;
+  if (ch.levels.length) levelDown(ch, get);
+  return levelUp(ch, null, c, {}, get);
 }
 
 // Undo the last level: its feat, and the subclass when the class is gone or back below its subclass level.
@@ -246,6 +615,8 @@ export function levelDown(ch, get) {
   ch.feats = ch.feats.filter((f) => f.lvl !== n);
   if (n === 1) ch.classSkills = [];
   const left = classLevels(ch).get(last.c) || 0;
+  const gone = [`${last.c}|${left + 1}|`].concat(ch.subs[last.c] ? `${ch.subs[last.c]}|${left + 1}|` : [], left ? [] : [`${last.c}|`]);
+  ch.picks = Object.fromEntries(Object.entries(ch.picks || {}).filter(([k]) => !gone.some((p) => k.startsWith(p))));
   const e = get(last.c);
   if (!left || (e && left < R.classInfo(e).subclassLevel)) delete ch.subs[last.c];
   if (ch.hp.cur != null) ch.hp.cur = Math.min(ch.hp.cur, derive(ch, get).hpMax);

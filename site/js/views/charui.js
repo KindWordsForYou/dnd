@@ -1,0 +1,96 @@
+import { store, visible } from '../store.js';
+import { esc, wrapTables } from '../util.js';
+import * as R from '../rules.js';
+
+// Shared pieces of the character views (chars.js, build.js).
+export const get = (id) => store.byId.get(id);
+export const byName = (a, b) => a.name.localeCompare(b.name);
+export const all = (type) => (store.byType.get(type) || []).filter(visible).sort(byName);
+export const link = (e, text) => (e ? `<a href="#/e/${esc(e.id)}">${esc(text ?? e.name)}</a>` : esc(text ?? ''));
+export const ab = (a) => R.ABBR[a];
+export const ORD = ['1st', '2nd', '3rd', '4th', '5th', '6th', '7th', '8th', '9th'];
+// search hits: names starting with the query first
+export const ranked = (list, q) => list.filter((e) => e.name.toLowerCase().includes(q))
+  .sort((a, b) => (b.name.toLowerCase().startsWith(q) - a.name.toLowerCase().startsWith(q)) || byName(a, b));
+export const details = (summaryHtml, body) => `<details><summary>${summaryHtml}</summary><div class="content">${body || ''}</div></details>`;
+
+const ICONS = {
+  check: '<path d="M4 12.5l5 5L20 6.5"/>', x: '<path d="M6 6l12 12M18 6L6 18"/>', down: '<path d="M5 9l7 7 7-7"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>', minus: '<path d="M5 12h14"/>', open: '<circle cx="12" cy="12" r="7.5"/>',
+};
+export const icon = (n) => `<svg class="ic ic-${n}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[n]}</svg>`;
+export const removeBtn = (act, v, label) => `<button type="button" class="rm" data-act="${act}" data-v="${esc(v)}" aria-label="Remove ${esc(label)}">${icon('x')}</button>`;
+
+let toastTimer;
+export function toast(html) {
+  let t = document.getElementById('toast');
+  if (!t) {
+    t = document.createElement('div');
+    t.id = 'toast';
+    t.setAttribute('role', 'status');
+    t.addEventListener('click', () => t.classList.remove('show'));
+    document.body.append(t);
+  }
+  t.innerHTML = html;
+  t.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('show'), 6000);
+}
+
+// A small form in a dialog. fields: [{name, label, type, min, max, value, options: [[value, label]], roll: die size}]
+// Resolves to {name: value}, or null when cancelled or left with the back button.
+export function ask({ title, text = '', fields = [], ok = 'OK', danger = false }) {
+  return new Promise((resolve) => {
+    const dlg = document.createElement('dialog');
+    dlg.className = 'ask';
+    dlg.setAttribute('aria-labelledby', 'ask-title');
+    dlg.innerHTML = `<form method="dialog"><h3 id="ask-title">${esc(title)}</h3>${text ? `<p>${esc(text)}</p>` : ''}
+      ${fields.map((f) => `<label class="field">${esc(f.label)}<span class="tools">${f.options
+    ? `<select name="${f.name}">${f.options.map(([v, l]) => `<option value="${esc(v)}">${esc(l)}</option>`).join('')}</select>`
+    : `<input name="${f.name}" type="${f.type || 'text'}"${f.type === 'number' ? ' inputmode="numeric"' : ' maxlength="80"'} required autocomplete="off"${f.min != null ? ` min="${f.min}"` : ''}${f.max != null ? ` max="${f.max}"` : ''} value="${esc(f.value ?? '')}">`}
+        ${f.roll ? `<button type="button" data-roll="${f.roll}" data-for="${f.name}">Roll d${f.roll}</button>` : ''}</span></label>`).join('')}
+      <div class="actions"><button type="submit" class="btn primary${danger ? ' danger' : ''}" value="ok">${esc(ok)}</button>
+        <button type="submit" class="btn" value="" formnovalidate>Cancel</button></div></form>`;
+    const close = () => dlg.close('');
+    dlg.addEventListener('click', (ev) => {
+      if (ev.target === dlg) close();
+      const b = ev.target.closest('[data-roll]');
+      if (b) dlg.querySelector(`[name="${b.dataset.for}"]`).value = R.rollD(Number(b.dataset.roll));
+    });
+    dlg.addEventListener('close', () => {
+      window.removeEventListener('hashchange', close);
+      const out = dlg.returnValue === 'ok' ? Object.fromEntries(new FormData(dlg.querySelector('form'))) : null;
+      dlg.remove();
+      resolve(out);
+    });
+    window.addEventListener('hashchange', close);
+    document.body.append(dlg);
+    dlg.showModal();
+  });
+}
+
+// Redraw a view; keyboard focus, list scroll positions and the current tab stay where they were.
+export function redraw(main, html) {
+  const a = document.activeElement;
+  let sel = null;
+  if (a && a !== main && main.contains(a)) {
+    const attrs = [...a.attributes].filter((x) => /^(data-|href$|name$)/.test(x.name) || (x.name === 'value' && /radio|checkbox/.test(a.type)));
+    if (attrs.length) sel = a.tagName.toLowerCase() + attrs.map((x) => `[${x.name}="${CSS.escape(x.value)}"]`).join('');
+  }
+  const lists = [...main.querySelectorAll('[data-list]')].map((l) => [l.dataset.list, l.scrollTop]);
+  main.innerHTML = html;
+  for (const [k, top] of lists) { const l = main.querySelector(`[data-list="${CSS.escape(k)}"]`); if (l) l.scrollTop = top; }
+  main.querySelectorAll('.tabs .on, .steps [aria-current]').forEach((el) => { el.parentElement.scrollLeft = el.offsetLeft - (el.parentElement.clientWidth - el.offsetWidth) / 2; });
+  main.querySelectorAll('.content').forEach(wrapTables);
+  if (sel) main.querySelector(sel)?.focus({ preventScroll: true });
+}
+
+// Swap in the fresh copy of every [data-live] element (computed text, never inputs).
+export function patch(main, html) {
+  const tmp = document.createElement('template');
+  tmp.innerHTML = html;
+  main.querySelectorAll('[data-live]').forEach((el) => {
+    const n = tmp.content.querySelector(`[data-live="${el.dataset.live}"]`);
+    if (n) el.replaceWith(n);
+  });
+}

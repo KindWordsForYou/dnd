@@ -174,7 +174,7 @@ test('hit point bonuses and armor from text', () => {
   assert.deepEqual(R.armorOf(shield), { shield: 2 });
   assert.deepEqual(R.armorOf({ item_type: 'Armor (Shield)', html: '<p>Magic.</p>' }), { shield: 2 });
   assert.equal(R.nameBonus('+2 Shield'), 2);
-  assert.deepEqual(R.weaponOf(rapier), { dice: '1d8', type: 'Piercing', props: 'Finesse', finesse: true, ranged: false });
+  assert.deepEqual(R.weaponOf(rapier), { dice: '1d8', type: 'Piercing', mastery: '', props: 'Finesse', finesse: true, ranged: false });
 });
 
 test('feature entries for search and links', () => {
@@ -304,4 +304,205 @@ test('ability increase rules', () => {
   assert.equal(C.derive(ch, get).scores.Wisdom, 20);
   assert.equal(R.pointBuy({ Strength: 15, Dexterity: 14, Constitution: 13, Intelligence: 12, Wisdom: 10, Charisma: 8 }), 27);
   assert.equal(R.pointBuy({ Strength: 16, Dexterity: 8, Constitution: 8, Intelligence: 8, Wisdom: 8, Charisma: 8 }), null);
+});
+
+/* ---------- choices ---------- */
+
+const ROGUE_FEATS = { 1: 'Expertise, Sneak Attack, Weapon Mastery', 3: 'Rogue Subclass', 4: 'Ability Score Improvement', 6: 'Expertise', 15: 'Slippery Mind' };
+const rogue = {
+  id: 'rogue/main', type: 'class', name: 'Rogue', source: "Player's Handbook", subclasses: [], extras: [],
+  table_html: `<table>${tr(['Level', 'Proficiency Bonus', 'Class Features'], 'th')}${levelRows((l) => [l, pb(l), ROGUE_FEATS[l] || 'Subclass Feature'])}</table>`,
+  base_html: core('Rogue', [['Primary Ability', 'Dexterity'], ['Hit Point Die', 'D8 per Rogue level'], ['Saving Throw Proficiencies', 'Dexterity and Intelligence'],
+    ['Skill Proficiencies', 'Choose 4: Acrobatics, Athletics, Deception, Insight, Intimidation, Investigation, Perception, Persuasion, Sleight of Hand, or Stealth.'], ['Tool Proficiencies', "Thieves' Tools"]])
+    + "<h2><span>As a Multiclass Rogue</span></h2><ul><li>Gain the following traits: Hit Point Die, proficiency in one skill of your choice from the Rogue's skill list, and training with Light Armor.</li></ul>"
+    + '<h3><span>Level 1: Expertise</span></h3><p>You gain Expertise in two of your skill proficiencies of your choice. Sleight of Hand and Stealth are recommended if you have proficiency in them.</p><p>At Rogue Level 6, you gain Expertise in two more of your skill proficiencies of your choice.</p>'
+    + '<h3><span>Level 1: Weapon Mastery</span></h3><p>Your training with weapons allows you to use the mastery properties of two kinds of weapons of your choice with which you have proficiency.</p>'
+    + '<h3><span>Level 15: Slippery Mind</span></h3><p>You gain proficiency in Wisdom and Charisma saving throws.</p>',
+};
+const criminal = { id: 'background/criminal', type: 'background', name: 'Criminal',
+  html: "<p><strong>Ability Scores:</strong> Dexterity, Constitution, Intelligence<br/><strong>Skill Proficiencies:</strong> Sleight of Hand and Stealth<br/><strong>Tool Proficiency:</strong> Thieves' Tools</p>" };
+const human = { id: 'species/human', type: 'species', name: 'Human',
+  html: '<h3><span>Human Traits</span></h3>\n<p><strong>Creature Type:</strong> Humanoid<br/>\n<strong>Speed:</strong> 30 feet</p><p><strong>Skillful.</strong> You gain proficiency in one skill of your choice.</p><p><strong>Versatile.</strong> You gain an <a>Origin feat</a> of your choice.</p>' };
+const skilled = { id: 'feat/skilled', type: 'feat', name: 'Skilled', category: 'Origin', html: '<p>You gain proficiency in any combination of three skills or tools of your choice.</p>' };
+for (const e of [rogue, criminal, human, skilled]) BY.set(e.id, e);
+
+const grantOf = (html) => R.proficiencyGrants(html).skills;
+test('proficiency grants from feature text', () => {
+  assert.deepEqual(grantOf('<p><strong>Keen Senses.</strong> You have proficiency in the Insight, Perception, or Survival skill.</p>'), [{ kind: 'prof', n: 1, from: ['Insight', 'Perception', 'Survival'] }]);
+  assert.deepEqual(grantOf('<p>You gain proficiency in the Insight and Medicine skills and proficiency with the Herbalism Kit.</p>'), [{ kind: 'prof', n: 2, from: ['Insight', 'Medicine'], fixed: true }]);
+  assert.deepEqual(grantOf('<p>Choose one of the following skills in which you have proficiency: Arcana, History, or Religion. You have Expertise in the chosen skill.</p>'), [{ kind: 'exp', n: 1, from: ['Arcana', 'History', 'Religion'] }]);
+  assert.deepEqual(grantOf('<p>Choose one of the following skills: Arcana or History. If you lack proficiency in the chosen skill, you gain proficiency in it, and if you already have proficiency in it, you gain Expertise in it.</p>'), [{ kind: 'up', n: 1, from: ['Arcana', 'History'] }]);
+  const k = grantOf("<p>You gain proficiency with one type of Artisan's Tools of your choice and in two of the following skills of your choice: Arcana, History, Nature, or Religion. You have Expertise in those two skills.</p>");
+  assert.deepEqual([k.length, k[0].kind, k[0].n, k[0].from.length], [1, 'both', 2, 4]);
+  assert.equal(grantOf(skilled.html)[0].tools, true);
+  assert.deepEqual(R.proficiencyGrants('<p>Your discipline grant you proficiency in all saving throws.</p>').saves, R.ABILITIES);
+  // no grant: temporary benefits, and text that only mentions proficiency
+  assert.deepEqual(grantOf('<p>When you finish a Long Rest, choose a skill in which you have proficiency. You have Expertise in that skill until you finish your next Long Rest.</p>'), []);
+  assert.deepEqual(grantOf('<p>If you fail an ability check using a skill or tool with which you have proficiency, you can roll one die.</p>'), []);
+  assert.equal(R.speciesInfo(human).type, 'Humanoid');
+});
+
+function thief(levels = 1) {
+  const ch = C.newChar('Thief');
+  ch.background = 'background/criminal';
+  ch.species = 'species/human';
+  for (let i = 0; i < levels; i++) C.levelUp(ch, null, 'rogue/main', i ? {} : { skills: ['Acrobatics', 'Deception', 'Insight', 'Perception'] }, get);
+  return ch;
+}
+const grant = (ch, key) => C.derive(ch, get).grants.find((g) => g.key === key);
+
+test('Rogue picks Expertise at levels 1 and 6, only in proficient skills', () => {
+  const ch = thief(6);
+  const [one, six] = ['rogue/main|1|expertise|0', 'rogue/main|6|expertise|0'];
+  assert.deepEqual([grant(ch, one).n, grant(ch, six).n, grant(ch, one).done], [2, 2, false]);
+  assert.deepEqual(grant(ch, one).options.map((o) => o.name), ['Acrobatics', 'Deception', 'Insight', 'Perception', 'Sleight of Hand', 'Stealth']);
+  C.setPick(ch, grant(ch, one), 'Stealth', true);
+  C.setPick(ch, grant(ch, one), 'Perception', true);
+  C.setPick(ch, grant(ch, one), 'Insight', true); // a third is ignored
+  assert.deepEqual(grant(ch, one).sel, ['Stealth', 'Perception']);
+  assert.equal(C.derive(ch, get).skills.Stealth.bonus, 6);
+  assert.ok(grant(ch, six).options.find((o) => o.name === 'Stealth').why);
+  // losing the proficiency reopens the choice and drops the bonus
+  C.setPick(ch, grant(ch, 'class'), 'Perception', false);
+  const d = C.derive(ch, get);
+  assert.deepEqual([d.skills.Perception.prof, d.grants.find((g) => g.key === one).left], [0, 1]);
+  // undoing level 6 forgets its picks
+  C.setPick(ch, grant(ch, six), 'Insight', true);
+  C.levelDown(ch, get);
+  assert.deepEqual(Object.keys(ch.picks), [one]);
+});
+
+test('skills are bundled by source, and one source blocks another', () => {
+  const ch = thief();
+  ch.feats.push({ id: 'feat/skilled', lvl: 0, src: 'Species', asi: {} });
+  assert.equal(grant(ch, 'class').options.find((o) => o.name === 'Stealth').why, 'Criminal');
+  C.setPick(ch, grant(ch, 'species/human|Skillful|0'), 'Arcana', true);
+  C.setPick(ch, grant(ch, 'species/human|Skillful|0'), 'History', true); // one-of choices swap
+  C.setPick(ch, grant(ch, 'feat0|0'), 'Nature', true);
+  C.setPick(ch, grant(ch, 'feat0|0'), 'Lute', true);
+  const d = C.derive(ch, get);
+  assert.deepEqual(d.sources.map((s) => [s.group, s.name, s.skills, s.tools]), [
+    ['Background', 'Criminal', ['Sleight of Hand', 'Stealth'], ["Thieves' Tools"]],
+    ['Species', 'Human', ['History'], []],
+    ['Class', 'Rogue', ['Acrobatics', 'Deception', 'Insight', 'Perception'], ["Thieves' Tools"]],
+    ['Feat', 'Skilled', ['Nature'], ['Lute']], ['Start', 'Every character', [], []]]);
+  assert.equal(d.choices.find((c) => c.key === 'feat|species').done, true);
+  assert.deepEqual(d.choices.filter((c) => !c.done).map((c) => c.label), ['Weapon Mastery', 'Ability increases', 'Ability scores', 'Starting languages', 'Skilled', 'Expertise']);
+});
+
+test('later saves, multiclass skill', () => {
+  assert.equal(C.derive(thief(14), get).saves.Wisdom.prof, false);
+  assert.equal(C.derive(thief(15), get).saves.Wisdom.prof, true);
+  const ch = build();
+  C.levelUp(ch, null, 'rogue/main', {}, get);
+  assert.equal(grant(ch, 'rogue/main|multi|0').n, 1);
+  assert.equal(grant(ch, 'class').n, 2); // still the Fighter's
+});
+
+test('characters from before choices existed keep their numbers', () => {
+  const ch = thief();
+  ch.skills = { Stealth: 2, Perception: 2, Arcana: 1, Nature: 1 };
+  delete ch.picks;
+  const old = C.normalize(ch);
+  const bonuses = (c) => Object.values(C.derive(c, get).skills).map((k) => k.bonus);
+  const before = bonuses(old);
+  assert.equal(C.adoptHandPicks(old, get), true);
+  assert.deepEqual(bonuses(old), before);
+  assert.deepEqual(old.picks, { 'species/human|Skillful|0': ['Arcana'], 'rogue/main|1|expertise|0': ['Stealth', 'Perception'] });
+  assert.deepEqual(Object.entries(old.skills).filter(([, v]) => v), [['Nature', 1]]); // no grant left for it
+  assert.equal(C.adoptHandPicks(old, get), false);
+});
+
+const moreOf = (html) => R.proficiencyGrants(html).more;
+const ARTISAN = Object.keys(R.TOOLS).filter((x) => R.TOOLS[x] === "Artisan's Tools");
+test('tool and language grants from text', () => {
+  assert.deepEqual(R.toolGrants('Thieves’ Tools, Tinker’s Tools, and one type of Artisan’s Tools of your choice'), [
+    { kind: 'tool', n: 2, from: ["Tinker's Tools", "Thieves' Tools"], fixed: true }, { kind: 'tool', n: 1, from: ARTISAN }]);
+  assert.deepEqual(R.toolGrants('Choose 3 Musical Instruments').map((g) => [g.n, g.from.length]), [[3, 10]]);
+  assert.deepEqual(R.toolGrants("Choose one type of Artisan's Tools or Musical Instrument").map((g) => [g.n, g.from.length]), [[1, 27]]);
+  assert.deepEqual(R.toolGrants('Choose one kind of Gaming Set').map((g) => [g.n, g.from.length]), [[1, 4]]);
+  assert.deepEqual(R.toolGrants('Smith’s Tools (as welding tools)'), [{ kind: 'tool', n: 1, from: ["Smith's Tools"], fixed: true }]);
+  assert.deepEqual(moreOf("<p>You gain proficiency with three different Artisan's Tools of your choice from the Fast Crafting table.</p><table><tr><th>Tools</th></tr><tr><td>Mason's Tools</td></tr><tr><td>Smith's Tools</td></tr></table>"),
+    [{ kind: 'tool', n: 3, from: ["Mason's Tools", "Smith's Tools"] }]);
+  assert.deepEqual(moreOf("<p>You know Thieves' Cant and one other language of your choice, which you choose from the language tables.</p>"),
+    [{ kind: 'lang', n: 1, from: ["Thieves' Cant"], fixed: true }, { kind: 'lang', n: 1, from: null }]);
+  // only mentioned, not granted
+  assert.deepEqual(moreOf("<p>You can use Thieves' Tools or another kind of Artisan's Tools with which you have proficiency as a Spellcasting Focus. When you choose languages for this feature, choose from the tables.</p>"), []);
+});
+
+const iron = '<p>You gain proficiency in Wisdom saving throws. If you already have this proficiency, you instead gain proficiency in Intelligence or Charisma saving throws (your choice).</p>';
+const lore = '<p>You gain proficiency in the Stealth and Nature skills. If you already have one of these proficiencies, you instead gain proficiency in a different skill of your choice from the skills available to Rogues at level 1.</p>';
+const tongue = { id: 'feat/tongue', type: 'feat', name: 'Tongue', category: 'Origin', html: '<p>You know Draconic. If you already know Draconic when you select this feat, you instead learn one language of your choice from the language tables.</p>' };
+const allSkills = { id: 'feat/all-skills', type: 'feat', name: 'Boon', category: 'Epic Boon', html: '<p>You gain proficiency in all skills.</p>' };
+const archer = { id: 'rogue/archer', type: 'subclass', name: 'Archer', html: `<h3>Level 3: Lore</h3>${lore}<h3>Level 9: Iron Mind</h3>${iron}` };
+for (const e of [tongue, allSkills, archer]) BY.set(e.id, e);
+
+test('"if you already have it" opens a replacement choice', () => {
+  const ch = thief(9);
+  ch.subs['rogue/main'] = 'rogue/archer';
+  let d = C.derive(ch, get);
+  const rep = d.grants.find((g) => g.key === 'rogue/archer|3|lore|0e'); // Criminal already gives Stealth
+  assert.deepEqual([rep.n, d.skills.Nature.prof, d.skills.Nature.src], [1, 1, 'Lore']);
+  assert.match(rep.hint, /already have Stealth/);
+  C.setPick(ch, rep, 'Athletics', true);
+  assert.equal(C.derive(ch, get).skills.Athletics.prof, 1);
+  assert.equal(d.saves.Wisdom.prof, true);
+  assert.equal(grant(ch, 'rogue/archer|9|iron-mind|m0e'), undefined);
+  ch.saves = { Wisdom: 1 };
+  C.setPick(ch, grant(ch, 'rogue/archer|9|iron-mind|m0e'), 'Charisma', true);
+  d = C.derive(ch, get);
+  assert.deepEqual([d.saves.Charisma.prof, d.saves.Intelligence.prof], [true, true]); // Intelligence is the Rogue's own
+  // languages: only a replacement when the language came first
+  ch.feats.push({ id: 'feat/tongue', lvl: 0, src: 'Other', asi: {} });
+  assert.deepEqual(C.derive(ch, get).langs.includes('Draconic'), true);
+  C.setPick(ch, grant(ch, 'langs'), 'Elvish', true);
+  assert.equal(grant(ch, 'feat0|m0e'), undefined);
+  assert.equal(grant(ch, 'langs').options.find((o) => o.name === 'Draconic').why, 'Tongue');
+  ch.picks.langs = ['Draconic', 'Elvish'];
+  C.setPick(ch, grant(ch, 'feat0|m0e'), 'Sylvan', true);
+  assert.deepEqual(C.derive(ch, get).langs, ['Common', 'Draconic', 'Elvish', 'Sylvan']);
+});
+
+test('a later feature with the same skill leaves an earlier pick valid', () => {
+  const ch = thief(19);
+  ch.feats.push({ id: 'feat/all-skills', lvl: 19, src: 'Level 19', asi: {} });
+  assert.equal(grant(ch, 'class').done, true);
+});
+
+const opt = (n, t) => `<p><strong>${n}.</strong> ${t}</p>`;
+const order = `<p>You have dedicated yourself to one of the following sacred roles of your choice.</p>${opt('Protector', 'Trained for battle, you gain proficiency with Martial weapons and training with Heavy armor.')}${opt('Thaumaturge', 'You know one extra cantrip from the Cleric spell list. In addition, your mystical connection to the divine gives you a bonus to your Intelligence (Arcana or Religion) checks. The bonus equals your Wisdom modifier (minimum of +1).')}`;
+test('choose-one features from text', () => {
+  assert.deepEqual(R.featureChoices(order).map((c) => [c.id, c.n, c.options.map((o) => o.name)]), [['pick', 1, ['Protector', 'Thaumaturge']]]);
+  assert.deepEqual(R.featureChoices('<p>Choose one of those types: Acid, Cold, or Fire.</p>')[0].options.map((o) => o.name), ['Acid', 'Cold', 'Fire']);
+  assert.deepEqual(R.featureChoices('<p>Intelligence, Wisdom, or Charisma is your spellcasting ability for this spell (choose when you select this feat).</p>')[0].options.length, 3);
+  // picked in play, not once
+  assert.deepEqual(R.featureChoices(`<p>Whenever you activate your Rage, you gain one of the following options of your choice.</p>${opt('Falcon', 'Fly.')}${opt('Lion', 'Roar.')}`), []);
+  assert.deepEqual(R.featureChoices('<p>Choose one of the following damage types: Acid or Cold. At the start of each of your turns, you can change the damage type.</p>'), []);
+  assert.deepEqual(R.trainingIn(order), { armor: 'Heavy armor', weapons: 'Martial weapons' });
+  assert.deepEqual(R.optionEffects(order), { speed: 0, cantrips: { n: 1, list: 'Cleric' }, checks: ['Arcana', 'Religion'] });
+});
+
+const elf = { id: 'species/elf', type: 'species', name: 'Elf', html: '<p><strong>Creature Type:</strong> Humanoid<br/><strong>Size:</strong> Medium (5 feet tall) or Small (3 feet tall), chosen when you select this species<br/><strong>Speed:</strong> 30 feet</p>'
+  + opt('Elven Lineage', 'Choose a lineage from the Elven Lineages table.') + opt('Trance', 'You sleep less.')
+  + `<h5><span>Elven Lineages</span></h5><table>${tr(['Lineage', 'Level 1'], 'th')}${tr(['Wood Elf', 'Your Speed increases to 35 feet.'])}${tr(['Night Elf', 'You have proficiency in the Stealth skill, and in Dim Light or Darkness you can hide.'])}</table>` };
+const gnome = { id: 'species/gnome', type: 'species', name: 'Gnome', html: '<p><strong>Speed:</strong> 30 feet</p>' + opt('Gnomish Lineage', 'Choose one of the following options:') + opt('Forest Gnome', 'Illusions.') + opt('Rock Gnome', 'Clocks.') };
+BY.set(elf.id, elf);
+test('species lineages and size', () => {
+  assert.deepEqual(R.speciesInfo(gnome).traits.map((x) => [x.name, x.choices.map((c) => c.options.map((o) => o.name))]), [['Gnomish Lineage', [['Forest Gnome', 'Rock Gnome']]]]);
+  const ch = C.newChar();
+  ch.species = 'species/elf';
+  const o = (key) => C.derive(ch, get).opts.find((g) => g.key === key);
+  assert.deepEqual(o('species/elf|size').options.map((x) => x.name), ['Medium', 'Small']);
+  C.setPick(ch, o('species/elf|Elven Lineage|pick'), 'Wood Elf', true);
+  assert.equal(C.derive(ch, get).speed, 35);
+  C.setPick(ch, o('species/elf|Elven Lineage|pick'), 'Night Elf', true);
+  const d = C.derive(ch, get);
+  assert.deepEqual([d.speed, d.skills.Stealth.prof], [30, 1]);
+});
+
+test('lists that grow with the class level', () => {
+  const f = [{ key: 'superiority', level: 3, html: '<p>You learn three maneuvers of your choice from the “Maneuver Options” section later.</p><p>You learn two additional maneuvers of your choice when you reach Fighter levels 7, 10, and 15.</p>' }];
+  const [l] = R.optionLists(f, `<h3>Maneuver Options</h3>${opt('Ambush', 'Hide.')}${opt('Parry', 'Block.')}`, {});
+  assert.deepEqual([2, 3, 6, 7, 10, 20].map(l.known), [0, 3, 3, 5, 7, 9]);
+  assert.deepEqual(l.options.map((o) => o.name), ['Ambush', 'Parry']);
 });
