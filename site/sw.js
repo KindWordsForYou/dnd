@@ -1,13 +1,15 @@
 // Network first, cache as fallback: online you always get the latest build; offline you get the last one seen.
+// GitHub Pages lets browsers reuse files for 10 minutes, so the app's own files are always checked with the server
+// (cache: 'no-cache'; an unchanged file costs only a short "not modified" answer).
 // data.enc is cached encrypted, exactly as served; nothing decrypted is ever stored here.
-const CACHE = 'dnd-v5';
+const CACHE = 'dnd-v6';
 const SHELL = ['./', 'index.html', 'css/style.css', 'icon.svg', 'manifest.webmanifest', 'data.enc', 'js/app.js', 'js/crypto.js',
   'js/store.js', 'js/util.js', 'js/filters.js', 'js/share.js', 'js/encounter.js', 'js/views/home.js', 'js/views/list.js',
   'js/views/detail.js', 'js/views/klass.js', 'js/views/settings.js', 'js/views/compare.js', 'js/views/combat.js',
   'js/config.js', 'js/sync.js', 'js/views/account.js', 'js/rules.js', 'js/features.js', 'js/character.js', 'js/views/chars.js', 'js/views/charui.js', 'js/views/build.js'];
 
 self.addEventListener('install', (ev) => {
-  ev.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).catch(() => {}).then(() => self.skipWaiting()));
+  ev.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL.map((u) => new Request(u, { cache: 'no-cache' })))).catch(() => {}).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (ev) => {
@@ -18,11 +20,15 @@ self.addEventListener('activate', (ev) => {
 self.addEventListener('fetch', (ev) => {
   const req = ev.request;
   if (req.method !== 'GET') return; // account calls are POST and never cached
-  ev.respondWith(fetch(req).then((res) => {
+  const own = new URL(req.url).origin === self.location.origin;
+  ev.respondWith(fetch(req, own ? { cache: 'no-cache' } : {}).then((res) => {
     if (res.ok || res.type === 'opaque') { // opaque: cross-origin fonts
       const copy = res.clone();
       caches.open(CACHE).then((c) => c.put(req, copy));
     }
-    return res;
+    if (!own || !res.ok) return res;
+    const headers = new Headers(res.headers);
+    headers.set('Cache-Control', 'no-cache'); // or a reload reuses the copy in the tab's memory without asking here
+    return new Response(res.body, { status: res.status, statusText: res.statusText, headers });
   }).catch(() => caches.match(req, { ignoreSearch: true }).then((r) => r || Response.error())));
 });
