@@ -39,7 +39,7 @@ function rollDamage(label, expr) {
 
 // Asks first; true when the character was deleted.
 async function confirmDelete(ch) {
-  if (!await ask({ title: `Delete ${ch.name}?`, text: `${account() ? 'It is deleted from your account and all your devices. ' : ''}This cannot be undone. Export the character first if you want a copy.`, ok: 'Delete character', danger: true })) return false;
+  if (!await ask({ title: `Delete ${ch.name}?`, text: `${account() ? 'This deletes it on all your devices. ' : ''}You can't undo this, so export it first if you want a copy.`, ok: 'Delete character', danger: true })) return false;
   C.deleteChar(ch.id);
   return true;
 }
@@ -65,7 +65,7 @@ export function renderChars(main) {
     main.innerHTML = `<div class="actions"><button type="button" class="btn primary" data-act="new">New character</button>
       <label class="btn file">Import<input type="file" accept=".json,application/json" hidden data-act="import"></label></div>
       ${chars.length ? `<div class="chars">${chars.map((ch) => charCard(ch, `<button type="button" class="rm" data-act="delete" data-v="${esc(ch.id)}" aria-label="Delete ${esc(ch.name)}">${icon('x')}</button>`)).join('')}</div>`
-        : '<p class="empty">No characters yet. Make one, or import a file you exported before.</p>'}${keptLine()}`;
+        : '<p class="empty">No characters yet. Make one or import a file.</p>'}${keptLine()}`;
   };
   main.onclick = async (ev) => {
     if (ev.target.closest('[data-act="new"]')) newCharacter();
@@ -82,12 +82,12 @@ export function renderChars(main) {
       for (const ch of [].concat(data.character || data)) {
         if (!ch || typeof ch !== 'object' || !Array.isArray(ch.levels)) throw new Error('not a character');
         const all = C.getChars();
-        if (all[ch.id] && !await ask({ title: `Replace ${all[ch.id].name}?`, text: 'This character is already on this device. The imported copy replaces it.', ok: 'Replace', danger: true })) continue;
+        if (all[ch.id] && !await ask({ title: `Replace ${all[ch.id].name}?`, text: 'You already have this character. Importing overwrites it.', ok: 'Replace', danger: true })) continue;
         C.saveChar(C.normalize(ch));
       }
       draw();
     } catch {
-      toast('That file is not a character export. Pick a .json file saved with Export.');
+      toast('That\'s not a character file. Pick a .json you exported from here.');
     }
   };
   draw();
@@ -101,7 +101,7 @@ const ui = { spellQ: '', spellLv: null, itemQ: '', hpN: '', at: '' }; // view st
 export function renderChar(main, id, tab = 'sheet', step = '') {
   const ch = C.getChar(id);
   if (!ch) {
-    main.innerHTML = '<p class="empty">This character is not on this device.</p>';
+    main.innerHTML = '<p class="empty">This character isn\'t on this device.</p>';
     return 'Not found';
   }
   if (C.adoptHandPicks(ch, get)) C.saveChar(ch);
@@ -163,10 +163,10 @@ async function handle(ch, d, t) {
   const undo = () => { C.saveChar(C.normalize(JSON.parse(before))); window.dispatchEvent(new CustomEvent('dnd-refresh')); };
   if (a === 'roll') rollCheck(t.dataset.label, n);
   else if (a === 'dmg') rollDamage(t.dataset.label, v);
-  else if (a === 'short') { C.shortRest(ch, d); toast('<b>Short Rest</b> finished. Spend Hit Point Dice if you need healing.', undo); }
-  else if (a === 'long') { C.longRest(ch, d); toast('<b>Long Rest</b> finished. Hit Points, Hit Point Dice, spell slots and uses restored.', undo); }
+  else if (a === 'short') { C.shortRest(ch, d); toast('<b>Short Rest</b> finished.', undo); }
+  else if (a === 'long') { C.longRest(ch, d); toast('<b>Long Rest</b> finished.', undo); }
   else if (a === 'hd') {
-    const got = await ask({ title: 'Spend a Hit Point Die', text: `Your Constitution modifier (${R.signed(d.mods.Constitution)}) is added to the roll.`, ok: 'Heal',
+    const got = await ask({ title: 'Spend a Hit Point Die', text: `Your Constitution modifier (${R.signed(d.mods.Constitution)}) gets added.`, ok: 'Heal',
       fields: [{ name: 'roll', label: `d${n} roll`, type: 'number', min: 1, max: n, roll: n }] });
     const roll = Number(got?.roll);
     if (!(roll >= 1 && roll <= n)) return false;
@@ -223,7 +223,7 @@ async function handle(ch, d, t) {
       { name: 'reset', label: 'Comes back after a', options: [['long', 'Long Rest'], ['short', 'Short Rest']] }] });
     const name = got?.name.trim();
     if (!name || !(Number(got.max) > 0)) return false;
-    if (d.resources.some((r) => r.name === name)) { toast(`There already is a limited use called <b>${esc(name)}</b>. Pick another name.`); return false; }
+    if (d.resources.some((r) => r.name === name)) { toast(`You already have a limited use called <b>${esc(name)}</b>.`); return false; }
     ch.res.push({ name, max: Number(got.max), reset: got.reset });
   } else if (a === 'rmres') ch.res = ch.res.filter((r) => r.name !== v);
   else if (a === 'export') {
@@ -311,7 +311,7 @@ function sheetTab(ch, d) {
       <button type="button" class="sv${d.saves[a].prof ? ' on' : ''}" data-act="roll" data-label="${a} save" data-v="${d.saves[a].bonus}">Save <b>${R.signed(d.saves[a].bonus)}</b></button></div>`).join('')}</div>
     <h3>Skills</h3><div class="skills">${Object.entries(d.skills).map(([s, k]) =>
       `<button type="button" class="sk" data-act="roll" data-label="${esc(s)}" data-v="${k.bonus}" title="${esc(k.src)}"><span class="pr p${k.prof}"></span><b class="rb">${R.signed(k.bonus)}</b> <span class="skn">${esc(s)}${k.prof ? `<span class="sr"> (${['', 'proficient', 'Expertise'][k.prof]})</span>` : ''}</span> <span class="dim">${ab(k.ability)}</span></button>`).join('')}</div>
-    <p class="legend">Tap a number to roll it. <span class="pr p1"></span> Proficient <span class="pr p2"></span> Expertise</p>
+    <p class="legend">Tap to roll <span class="pr p1"></span> Proficient <span class="pr p2"></span> Expertise</p>
     <dl class="facts">${[['Languages', d.langs], ['Tools', d.tools]].filter(([, l]) => l.length).map(([k, l]) => `<div><dt>${k}</dt><dd>${esc(l.join(', '))}</dd></div>`).join('')}</dl>
     ${section('sources', 'Proficiencies by source', '', sourcesHtml(d) || '<p class="empty">None yet.</p>', false)}
     ${d.attacks.length ? `<h3>Attacks</h3>${d.attacks.map((w) => `<div class="atk"><a href="#/e/${esc(w.id)}">${esc(w.name)}</a>
@@ -332,7 +332,7 @@ function resourcesHtml(d) {
 function slotsHtml(ch, d) {
   return `<div class="slots">${d.slots.map((n, i) => (n ? `<div class="slot"><span class="lbl">${ORD[i]}</span>${pips(n, Math.min(n, ch.slotsUsed[i] || 0), `data-act="slot" data-v="${i}"`, `${ORD[i]} level slot `)}</div>` : '')).join('')}
     ${d.pact ? `<div class="slot"><span class="lbl">Pact (${ORD[d.pact.lvl - 1]})</span>${pips(d.pact.n, Math.min(d.pact.n, ch.pactUsed), 'data-act="pact"', 'Pact slot ')}<span class="dim">Short Rest</span></div>` : ''}</div>
-    <p class="dim small">Filled = used. Tap to mark.</p>`;
+    <p class="dim small">Filled = used</p>`;
 }
 
 const count = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -387,7 +387,7 @@ function featuresTab(ch, d) {
   const btn = (v, text) => `<button type="button" class="chip" data-act="sections" data-v="${v}" data-k="${esc(secs.map(([k]) => k).join(','))}">${text}</button>`;
   return `<div class="actions end">${btn('open', 'Expand all')}${btn('close', 'Collapse all')}</div>
     ${secs.map((x) => section(...x)).join('')}
-    <p class="hint">To add another option or feature to this list, open its page and use "Add to character". Browse them under <a href="#/list/feature">Class Features</a>.</p>`;
+    <p class="hint">Missing something? Open it in <a href="#/list/feature">Class Features</a> and use "Add to character".</p>`;
 }
 
 function spellsTab(ch, d) {
@@ -399,7 +399,7 @@ function spellsTab(ch, d) {
   return `${d.casting.length ? `<div class="cast">${d.casting.map((c) => `<div><b>${esc(c.name)}</b>${c.ability ? ` ${ab(c.ability)}, save DC <b>${c.dc}</b>, attack ${rollBtn(`${c.name} spell attack`, c.attack)}` : ''}
 </div>`).join('')}</div>
       <div class="tally">${tally('Cantrips', d.spellCount.cantrips, d.casting.reduce((t, c) => t + c.cantrips, 0))}${tally('Prepared', d.spellCount.prepared, d.casting.reduce((t, c) => t + c.prepared, 0))}</div>
-      ${spells.some((s) => s.e.level > 0) ? '<p class="hint">Tick the spells you have prepared.</p>' : ''}` : '<p class="dim">No spellcasting class. Spells from feats or items can still be listed here.</p>'}
+      ${spells.some((s) => s.e.level > 0) ? '<p class="hint">Tick your prepared spells.</p>' : ''}` : '<p class="dim">No spellcasting class, but you can add spells from feats or items.</p>'}
     ${d.slots.some(Boolean) || d.pact ? slotsHtml(ch, d) : ''}
     ${Object.keys(groups).sort((a, b) => a - b).map((lv) => `<h3>${lv === '0' ? 'Cantrips' : `${ORD[lv - 1]} level`}</h3>${groups[lv].map((s) => `<div class="line">
       ${lv === '0' ? '' : `<input type="checkbox" data-act="prep" data-v="${esc(s.id)}"${s.prep ? ' checked' : ''} aria-label="${esc(s.e.name)} prepared" title="Prepared">`}
@@ -415,20 +415,20 @@ const maxSlot = (d) => Math.max(d.slots.reduce((m, n, i) => (n ? i + 1 : m), 0),
 // A chosen level lists that level of the character's own spell lists; "All spells" searches everything.
 function spellResults(ch, d) {
   const q = ui.spellQ.trim().toLowerCase();
-  if (!q && ui.spellLv == null) return `<p class="hint">${d.casting.length ? 'Pick a level to browse your spell lists, or search all spells.' : 'Search for a spell by name.'}</p>`;
+  if (!q && ui.spellLv == null) return `<p class="hint">${d.casting.length ? 'Pick a level or search all spells.' : 'Search by name.'}</p>`;
   const mine = new Set(d.classes.map((c) => c.name).concat(d.casting.flatMap((c) => c.lists)));
   const have = new Set(ch.spells.map((s) => s.id));
   const hits = ranked(all('spell'), q).filter((e) => ui.spellLv == null || (e.level === ui.spellLv && e.classes.some((c) => mine.has(c))));
   const list = ui.spellLv == null ? hits.slice(0, 25) : hits;
   return list.map((e) => `<div class="line"><span>${link(e)} <span class="dim">${esc([ui.spellLv == null && (e.level ? `${ORD[e.level - 1]} level` : 'Cantrip'), e.school, ui.spellLv == null ? e.classes.join(', ') : e.concentration && 'Concentration'].filter(Boolean).join(', '))}</span></span>
     ${have.has(e.id) ? '<span class="dim">Added</span>' : `<button type="button" class="chip" data-act="addspell" data-v="${esc(e.id)}" aria-label="Add ${esc(e.name)}">Add</button>`}</div>`).join('')
-    + (hits.length > list.length ? `<p class="hint">${hits.length - list.length} more. Type more of the name.</p>` : '') || '<p class="empty">No spell matches that search.</p>';
+    + (hits.length > list.length ? `<p class="hint">${hits.length - list.length} more. Keep typing to narrow it down.</p>` : '') || '<p class="empty">No matches.</p>';
 }
 
 function gearTab(ch, d) {
   const att = d.items.filter((it) => it.att).length;
   return `<div class="coins">${['cp', 'sp', 'ep', 'gp', 'pp'].map((k) => `<label>${k.toUpperCase()}<input type="number" min="0" inputmode="numeric" data-f="coins.${k}" value="${ch.coins[k] || 0}"></label>`).join('')}</div>
-    <p class="dim" data-live="ac">Attuned ${att} of 3. Armor Class ${d.ac} (${esc(d.acNote)}); tick Equipped on armor and shields to count them.</p>
+    <p class="dim" data-live="ac">Attuned ${att} of 3. Armor Class ${d.ac} (${esc(d.acNote)}). Only equipped armor and shields count.</p>
     ${d.items.length ? d.items.map((it, i) => {
     const e = it.e;
     const kind = e && (R.armorOf(e) || R.weaponOf(e));
@@ -448,7 +448,7 @@ function itemResults() {
   const q = ui.itemQ.trim().toLowerCase();
   if (!q) return '';
   return ranked(all('item'), q).slice(0, 25).map((e) => `<div class="line"><span>${link(e)} <span class="dim">${esc(e.item_type || '')}</span></span>
-    <button type="button" class="chip" data-act="additem" data-v="${esc(e.id)}" aria-label="Add ${esc(e.name)}">Add</button></div>`).join('') || '<p class="empty">No match.</p>';
+    <button type="button" class="chip" data-act="additem" data-v="${esc(e.id)}" aria-label="Add ${esc(e.name)}">Add</button></div>`).join('') || '<p class="empty">No matches.</p>';
 }
 
 function notesTab(ch) {

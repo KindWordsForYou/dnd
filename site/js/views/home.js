@@ -25,7 +25,7 @@ function charsHtml() {
   const more = chars.length > SHOWN ? `<a href="#/chars">All ${chars.length}</a>` : '';
   return `<div class="hhead"><h2>Characters</h2>${more}<button type="button" class="chip" id="newchar">New character</button></div>
     ${chars.length ? `<div class="chars">${chars.slice(0, SHOWN).map((ch) => charCard(ch)).join('')}</div>`
-    : '<p class="hint">Build a character here and its sheet opens from this page.</p>'}`;
+    : '<p class="hint">No characters yet.</p>'}`;
 }
 
 export function renderHome(main) {

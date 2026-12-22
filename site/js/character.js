@@ -72,7 +72,7 @@ function handOut(have, picks, alts, all, stored, field = () => 'options', later 
     a.from = a.from.filter((s) => !dup.includes(s));
     for (const s of a.from) { have.set(s, a.trait); owner.delete(s); }
     if (!dup.length) continue;
-    const g = { ...a, fixed: false, alt: null, n: dup.length, from: a.alt.from, key: `${a.key}e`, label: `${a.trait}: replacement`, hint: `You already have ${dup.join(' and ')}, so you choose something else.` };
+    const g = { ...a, fixed: false, alt: null, n: dup.length, from: a.alt.from, key: `${a.key}e`, label: `${a.trait}: replacement`, hint: `You already have ${dup.join(' and ')}. Pick something else.` };
     g.sel = stored(g);
     claim(g);
     extra.push([a, g]);

@@ -37,7 +37,7 @@ function picker(k, entries, { placeholder = 'Search by name', multi = false } = 
       return `<div class="prow${open ? ' open' : ''}${e.on ? ' on' : ''}"><button type="button" class="phead" data-act="peek" data-k="${esc(k)}" data-v="${esc(e.id)}" aria-expanded="${open}">
         <span class="ptext"><span class="pname">${esc(e.name)}</span>${e.sub ? `<span class="psub">${esc(e.sub)}</span>` : ''}${e.why ? `<span class="pwhy">${esc(e.why)}</span>` : ''}</span>${e.on ? icon('check') : ''}${icon('down')}</button>
         ${open ? `<div class="pbody"><button type="button" class="btn primary" data-act="choose" data-k="${esc(k)}" data-v="${esc(e.id)}"${e.off ? ' disabled' : ''}>${esc(e.off ? `Choose ${e.name}` : verb)}</button><div class="content">${e.body()}</div></div>` : ''}</div>`;
-    }).join('') || '<p class="empty">Nothing matches that search.</p>';
+    }).join('') || '<p class="empty">No matches.</p>';
   };
   pickers.set(k, rows);
   return `${entries.length > 8 ? `<input type="search" class="psearch" data-q="${esc(k)}" value="${esc(ui.q[k] || '')}" placeholder="${esc(placeholder)}…" aria-label="${esc(placeholder)}" autocomplete="off">` : ''}
@@ -66,9 +66,9 @@ const optHtml = (g, o, full) => {
 const optGrid = (g, list, label) => `<div class="opts" role="group" aria-label="${esc(label)}">${list.map((o) => optHtml(g, o, g.n > 1 && g.left <= 0)).join('')}</div>`;
 
 const HINT = {
-  exp: 'Expertise doubles your Proficiency Bonus. You can put it on any skill you are proficient in.',
-  both: 'You become proficient in these and gain Expertise in them.',
-  up: 'You become proficient, or gain Expertise if you already are.',
+  exp: 'Doubles your Proficiency Bonus for a skill you\'re proficient in.',
+  both: 'Gives proficiency and Expertise.',
+  up: 'Gives proficiency, or Expertise if you already have it.',
 };
 const picksText = (c) => (c.sel.length ? `${c.sel.join(', ')}${c.left > 0 ? `, ${c.left} left` : ''}` : `Choose ${c.n}`);
 // options in groups with a heading each; a single group needs none
@@ -86,7 +86,7 @@ function grantBlock(c, d) {
     const kindOf = { tool: (o) => R.TOOLS[o.name], lang: (o) => (R.LANGUAGES.rare.includes(o.name) ? 'Rare languages' : 'Standard languages') }[c.kind] || (() => '');
     const hint = c.hint || HINT[c.kind];
     return `${hint ? `<p class="hint">${esc(hint)}</p>` : ''}
-      ${c.kind === 'exp' && !opts.length ? '<p class="hint">You have no matching skill proficiency yet. Choose your skills first.</p>' : ''}
+      ${c.kind === 'exp' && !opts.length ? '<p class="hint">Choose your skills first.</p>' : ''}
       ${grouped(c, opts, kindOf)}
       ${c.tools ? `<details${c.sel.some((s) => s in R.TOOLS) ? ' open' : ''}><summary>Take a tool instead</summary>${grouped(c, c.toolOptions, (o) => R.TOOLS[o.name])}</details>` : ''}`;
   });
@@ -118,9 +118,9 @@ function masteryBlock(c, d) {
     const list = all('item').filter((e) => e.mundane).map((e) => ({ name: e.name, kind: e.item_type, w: R.weaponOf(e) }))
       .filter((x) => x.w?.mastery && (!c.melee || /Melee/.test(x.kind))).map((x) => ({ ...x, sub: x.w.mastery, can: knows(x.kind, x.w) }));
     const part = (label, f) => { const l = list.filter(f); return l.length ? `<h5>${label}</h5>${optGrid(c, l, `${c.label}: ${label}`)}` : ''; };
-    return `<p class="hint">You can use the mastery property of these weapons. You can swap them when you finish a Long Rest.</p>
+    return `<p class="hint">You can swap these after a Long Rest.</p>
       ${part('Simple weapons', (x) => x.can && /Simple/.test(x.kind))}${part('Martial weapons', (x) => x.can && /Martial/.test(x.kind))}
-      ${list.some((x) => !x.can) ? `<details><summary>Weapons you are not proficient with</summary>${part('Other weapons', (x) => !x.can)}</details>` : ''}`;
+      ${list.some((x) => !x.can) ? `<details><summary>Not proficient</summary>${part('Other weapons', (x) => !x.can)}</details>` : ''}`;
   });
 }
 
@@ -154,7 +154,7 @@ function featBlock(c, ch, d) {
           return `<label class="opt${on ? ' on' : ''}"><input type="radio" name="asi${c.idx}" data-asi="${c.idx}" value="${a}"${on ? ' checked' : ''}>${optText(a, on ? `now ${d.scores[a]}` : `${d.scores[a]} to ${Math.min(info.asi.max, d.scores[a] + info.asi.amount)}`)}</label>`;
         }).join('')}</div>`;
     return `${asi}${details(`What ${esc(e?.name || f.id)} does`, e?.html)}
-      ${d.grants.some((g) => g.feat === c.idx && !g.fixed) && c.step !== 'levelup' ? `<p class="hint">What it makes you proficient in is chosen under <a href="${stepHref(ch, 'skills')}">Skills</a>.</p>` : ''}
+      ${d.grants.some((g) => g.feat === c.idx && !g.fixed) && c.step !== 'levelup' ? `<p class="hint">Choose its proficiencies under <a href="${stepHref(ch, 'skills')}">Skills</a>.</p>` : ''}
       ${f.src === 'Background' ? '' : `<div class="actions">${c.kinds.length ? `<button type="button" class="chip" data-act="change" data-v="${esc(c.key)}">Change feat</button>` : ''}<button type="button" class="chip" data-act="rmfeat" data-v="${c.idx}">Remove feat</button></div>`}`;
   });
 }
@@ -295,13 +295,13 @@ function abilitiesStep(ch, d) {
     return `<input type="number" min="1" max="30" inputmode="numeric" data-f="base.${a}" value="${v}" aria-label="${a} base score">`;
   };
   const parts = (a) => [ch.bgAsi[a] && `+${ch.bgAsi[a]} ${esc(d.bg?.name || 'background')}`, ...d.feats.filter((f) => f.asi?.[a]).map((f) => `+${f.asi[a]} ${esc(f.e?.name || 'feat')}`), ch.bonus[a] && `${R.signed(ch.bonus[a])} other`].filter(Boolean).join(', ');
-  const help = { array: 'Six fixed scores. Picking one for an ability swaps it with the ability that had it.', buy: `${left} of ${R.POINT_BUDGET} points left.`, manual: 'Enter the scores you rolled. Background and feat increases are added for you.' };
+  const help = { array: 'Picking a score swaps it with the ability that had it.', buy: `${left} of ${R.POINT_BUDGET} points left.`, manual: 'Enter your rolls without background or feat bonuses.' };
   return `<h3>Base scores</h3><div class="seg" role="group" aria-label="How to set base scores">${METHODS.map(([k, n]) => `<button type="button" data-act="method" data-v="${k}" aria-pressed="${m === k}">${n}</button>`).join('')}</div>
-    ${!m ? `<p class="hint">Pick how you set your scores.${suggested(d) ? ` The standard array starts with the suggested order for a ${esc(d.classes[0].name)}.` : ''}</p>` : `<p class="hint">${help[m]}</p>
+    ${!m ? `<p class="hint">Pick a method.</p>` : `<p class="hint">${help[m]}</p>
     <div class="scores">${R.ABILITIES.map((a) => `<div class="score"><span class="sname">${a}${d.classes[0]?.info?.primary.list.includes(a) ? ' <span class="kind">Primary</span>' : ''}<span class="dim" data-live="p-${a}">${parts(a)}</span></span>
       ${control(a)}<span class="stotal" data-live="t-${a}"><b>${d.scores[a]}</b> ${R.signed(d.mods[a])}</span></div>`).join('')}</div>
     ${m === 'array' && suggested(d) && suggested(d).some((v, i) => ch.base[R.ABILITIES[i]] !== v) ? `<div class="actions"><button type="button" class="chip" data-act="suggest">Use the suggested order for a ${esc(d.classes[0].name)}</button></div>` : ''}
-    <details${R.ABILITIES.some((a) => ch.bonus[a]) ? ' open' : ''}><summary>Bonuses from items and other effects</summary><div class="numbers">${R.ABILITIES.map((a) => `<label>${ab(a)}<input type="number" inputmode="numeric" data-f="bonus.${a}" value="${ch.bonus[a] || 0}" aria-label="${a} other bonus"></label>`).join('')}</div></details>`}`;
+    <details${R.ABILITIES.some((a) => ch.bonus[a]) ? ' open' : ''}><summary>Other bonuses</summary><div class="numbers">${R.ABILITIES.map((a) => `<label>${ab(a)}<input type="number" inputmode="numeric" data-f="bonus.${a}" value="${ch.bonus[a] || 0}" aria-label="${a} other bonus"></label>`).join('')}</div></details>`}`;
 }
 
 // What a source gives outright: fixed skills, tools, saves, armor and weapons (its choices are shown apart)
@@ -327,7 +327,7 @@ function skillsStep(ch, d) {
     return `<section class="source"><h3>${sourceTitle(s)}</h3>${sourceFacts(given, s.skills.filter((x) => !picked.has(x)))}
       ${mine.map((c) => choiceHtml(levels && c.src !== s.name ? { ...c, label: `${c.label}, ${c.src}` } : c, ch, d)).join('')}</section>`;
   }).join('')}
-    <details class="byhand"${d.sources.some((s) => !s.name) ? ' open' : ''}><summary>Add skills or saves by hand</summary><p class="hint">For anything your DM grants. Tap a skill to go from none to proficient to Expertise.</p>
+    <details class="byhand"${d.sources.some((s) => !s.name) ? ' open' : ''}><summary>Add skills or saves by hand</summary><p class="hint">Tap once for proficient, twice for Expertise.</p>
       <div class="checks">${Object.keys(R.SKILLS).map((s) => { const v = ch.skills[s] || 0; return `<button type="button" class="chip p${v}" data-act="skill" data-v="${esc(s)}">${esc(s)}${v ? `<span class="sr">, </span> <small>${['', 'proficient', 'Expertise'][v]}</small>` : ''}</button>`; }).join('')}</div>
       <h4>Saving throws</h4><div class="checks">${R.ABILITIES.map((a) => `<button type="button" class="chip p${ch.saves[a] ? 1 : 0}" data-act="save" data-v="${a}" aria-pressed="${!!ch.saves[a]}">${a}</button>`).join('')}</div></details>`;
 }
@@ -336,7 +336,7 @@ function detailsStep(ch, d) {
   const extra = d.choices.filter((c) => ['feat', 'one'].includes(c.kind) && c.step === 'details');
   return `<label class="field">Character name<input data-f="name" value="${esc(ch.name)}" maxlength="80" autocomplete="off"></label>
     <label class="field">Player<input data-f="player" value="${esc(ch.player)}" maxlength="80" autocomplete="off"></label>
-    <h3>Extra feats</h3><p class="hint">Feats from your DM or an item. Feats from your class, background and species are in their own steps.</p>
+    <h3>Extra feats</h3><p class="hint">For feats from your DM or an item.</p>
     ${extra.map((c) => choiceHtml(c, ch, d)).join('')}
     ${ui.change.has('addfeat') ? `<div class="actions"><button type="button" class="chip" data-act="keep" data-v="addfeat">Cancel</button></div>${featPicker('addfeat', [], d.total || 1, ch, d)}`
     : '<div class="actions"><button type="button" class="chip" data-act="change" data-v="addfeat">Add a feat</button></div>'}
@@ -346,7 +346,7 @@ function detailsStep(ch, d) {
       <label>Set Armor Class<input type="number" data-f="ac.override" value="${ch.ac.override || ''}" placeholder="auto"></label>
       <label>Speed (ft)<input type="number" step="5" data-f="speedMisc" value="${ch.speedMisc || 0}"></label>
       <label>Exhaustion<input type="number" min="0" max="6" data-f="exhaustion" value="${ch.exhaustion || 0}"></label></div>
-    <h3>Limited uses of your own</h3>${ch.res.map((r) => `<div class="line"><span>${esc(r.name)}, ${plural(r.max, 'use')}</span>${removeBtn('rmres', r.name, r.name)}</div>`).join('')}
+    <h3>Custom limited uses</h3>${ch.res.map((r) => `<div class="line"><span>${esc(r.name)}, ${plural(r.max, 'use')}</span>${removeBtn('rmres', r.name, r.name)}</div>`).join('')}
     <div class="actions"><button type="button" class="chip" data-act="addres">Add a limited use</button></div>
     <h3>This character</h3>${keptLine()}
     <div class="actions"><button type="button" class="btn" data-act="export">Export</button><button type="button" class="btn" data-act="delete">Delete character</button></div>`;
@@ -441,7 +441,7 @@ export async function buildClick(ch, d, t) {
   if (a === 'rmfeat') { ui.fold.clear(); ch.feats.splice(Number(v), 1); return true; }
   if (a === 'leveldown') {
     const name = get(ch.levels.at(-1).c)?.name || '';
-    if (!await ask({ title: `Undo level ${ch.levels.length}?`, text: `This removes the ${name} level with its Hit Points, feat and choices.`, ok: 'Undo level', danger: true })) return false;
+    if (!await ask({ title: `Undo level ${ch.levels.length}?`, text: `This removes the ${name} level and everything you chose for it.`, ok: 'Undo level', danger: true })) return false;
     C.levelDown(ch, get);
     return true;
   }
@@ -503,7 +503,7 @@ export function renderLevelUp(main, ch, head) {
   const d0 = C.derive(ch, get);
   if (!d0.total) { location.replace(stepHref(ch, 'class')); return ch.name; }
   if (d0.total >= 20) {
-    main.innerHTML = `<p class="empty">${esc(ch.name)} is level 20, the highest level.</p>`;
+    main.innerHTML = `<p class="empty">${esc(ch.name)} is already level 20.</p>`;
     return ch.name;
   }
   const start = (c) => {
@@ -627,7 +627,7 @@ export function renderLevelUp(main, ch, head) {
 // "24 to 31: 5 rolled, +2 Constitution" for the level being taken (feat and subclass included)
 function hpLine(s, d, d0, rolled, die) {
   if (s.err) return esc(s.err);
-  if (!rolled) return `Enter what you rolled, or take the average.`;
+  if (!rolled) return 'Enter your roll or take the average.';
   const con = d.mods.Constitution;
   const before = new Map(d0.hpBonuses.map((b) => [b.name, b.n]));
   const parts = [`${s.hp} rolled`, `${R.signed(con)} Constitution`];

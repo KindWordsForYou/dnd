@@ -328,7 +328,7 @@ input[type=checkbox], input[type=radio] { flex: none; width: 1.25rem; height: 1.
 .pr.p1 { background: var(--accent); box-shadow: none; }
 .pr.p2 { background: var(--accent); box-shadow: 0 0 0 2px var(--page), 0 0 0 3.5px var(--accent); }
 .legend { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .45rem; margin: .5rem 0 1rem; color: var(--muted); font-size: .9rem; }
-.legend .p2 { margin-left: .8rem; }
+.legend .pr { margin-left: .8rem; }
 .atk, .res, .line { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .6rem; padding: .4rem 0; border-bottom: 1px solid var(--hair); }
 .atk a { flex: 1 1 6rem; font-weight: 700; }
 .atk .dim { flex-basis: 100%; font-size: .9rem; line-height: 1.3; }

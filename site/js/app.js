@@ -170,7 +170,7 @@ function unlockScreen(blob) {
         lsSet('dnd.key', await exportKey(key));
         resolve(data);
       } catch (e) {
-        err.textContent = e.name === 'OperationError' ? 'Wrong password. Try again.' : 'The data could not be opened in this browser. Reload the page, or update the browser.';
+        err.textContent = e.name === 'OperationError' ? 'Wrong password. Try again.' : 'Couldn\'t open the data. Try reloading the page or updating your browser.';
         go.disabled = false;
         go.textContent = 'Unlock';
         main.querySelector('#pw').select();
@@ -246,7 +246,7 @@ async function boot() {
   try {
     blob = await (await fetch('data.enc', { cache: 'no-cache' })).json();
   } catch {
-    main.innerHTML = '<p class="err" role="alert">The data could not be loaded. Check your connection, then reload the page.</p>';
+    main.innerHTML = '<p class="err" role="alert">Couldn\'t load the data. Check your connection and reload.</p>';
     return;
   }
   let data = null;
@@ -272,7 +272,7 @@ async function boot() {
     if (/^#\/(chars?|lists|favorites)(\/|$)/.test(location.hash)) {
       route();
     }
-    if (ev.detail.copies.length) toast(`Changed on two devices, so both versions were kept: <b>${ev.detail.copies.map(esc).join(', ')}</b>.`);
+    if (ev.detail.copies.length) toast(`Edited on two devices, kept both versions: <b>${ev.detail.copies.map(esc).join(', ')}</b>.`);
   });
   route();
   startSync();

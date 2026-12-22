@@ -124,14 +124,14 @@ function build(main, key, type, all, opts = {}) {
       + (on.length > 1 ? '<button type="button" class="linkbtn" data-clear>Clear all</button>' : '');
     if (opts.needQuery && !(f.q || '').trim()) {
       main.querySelector('#count').textContent = '';
-      rows.innerHTML = '<p class="empty">Type a name to search spells, items, monsters, rules and everything else.</p>';
+      rows.innerHTML = '<p class="empty">Search spells, items, monsters, rules and more.</p>';
       return;
     }
     const list = applyFilters(all, f);
     main.querySelector('#count').textContent = `${list.length} ${list.length === 1 ? 'entry' : 'entries'}`;
     const favs = getFavorites();
     rows.innerHTML = list.length ? list.map((e) => row(e, favs, opts)).join('')
-      : on.length || f.q ? '<p class="empty">Nothing matches.</p><div class="actions"><button type="button" class="btn" data-clear>Clear search and filters</button></div>'
+      : on.length || f.q ? '<p class="empty">No matches.</p><div class="actions"><button type="button" class="btn" data-clear>Clear search and filters</button></div>'
         : `<p class="empty">${opts.empty || 'Nothing here.'}</p>`;
   };
   const clear = () => { for (const [k] of active()) delete f[k]; f.q = ''; main.querySelector('#q').value = ''; panel.innerHTML = panelHtml(); draw(); };
@@ -180,7 +180,7 @@ function build(main, key, type, all, opts = {}) {
 // The first hits for the home page's search box
 export function quickResults(q) {
   const list = applyFilters([...store.byId.values()].filter(visible), { q, sort: 'best' });
-  if (!list.length) return '<p class="empty">Nothing matches that name.</p>';
+  if (!list.length) return '<p class="empty">No matches.</p>';
   const favs = getFavorites();
   return list.slice(0, 15).map((e) => row(e, favs, { mixed: true })).join('')
     + (list.length > 15 ? `<div class="actions more"><a class="btn allhits" href="#/search">All ${list.length} results</a></div>` : '');
@@ -194,7 +194,7 @@ export function renderList(main, type, group) {
     const rules = (store.byType.get('rule') || []).filter((e) => e.group === 'Equipment' && visible(e));
     if (rules.length) header = `<details class="rulelinks"><summary>Equipment rules${icon('down')}</summary><ul>${rules.map((e) => `<li><a href="#/e/${esc(e.id)}">${esc(e.name)}</a></li>`).join('')}</ul></details>`;
   }
-  if (group === 'Unearthed Arcana' && !all.length) header = '<p class="empty">Playtest material is off. Turn on "Unearthed Arcana" in <a href="#/settings">Settings</a>.</p>';
+  if (group === 'Unearthed Arcana' && !all.length) header = '<p class="empty">Unearthed Arcana is turned off in <a href="#/settings">Settings</a>.</p>';
   build(main, `${type}/${group || ''}`, type, all, { header });
   return GROUP_TITLES[group] || group || TITLES[type] || 'List';
 }
@@ -212,7 +212,7 @@ export function renderSearch(main) {
 export function renderRecent(main) {
   const all = getRecent().map((id) => store.byId.get(id)).filter(Boolean);
   delete state.recent; // order changes on every visit
-  build(main, 'recent', 'favorites', all, { mixed: true, sorts: [['none', 'Recent'], ['az', 'A-Z']], empty: 'Entries you open are listed here.' });
+  build(main, 'recent', 'favorites', all, { mixed: true, sorts: [['none', 'Recent'], ['az', 'A-Z']], empty: 'Nothing opened yet.' });
   return 'Recent';
 }
 
@@ -226,7 +226,7 @@ export function renderNamedList(main, name) {
   const header = `<div class="actions"><button type="button" class="btn" id="share">Share link</button>
     <button type="button" class="btn" id="del">Delete list</button></div>`;
   build(main, `list:${name}`, 'favorites', all, {
-    mixed: true, header, empty: 'This list is empty. Open an entry and use "Add to list".',
+    mixed: true, header, empty: 'This list is empty. Add entries from their pages.',
     remove: (id) => { const ids = getLists()[name] || []; setList(name, ids.filter((x) => x !== id)); return () => setList(name, ids); },
   });
   main.querySelector('#share').addEventListener('click', () => copyLink(shareHash(name, getLists()[name] || [])));
@@ -255,7 +255,7 @@ export function renderShared(main, shared) {
   const all = shared.ids.map((id) => store.byId.get(id)).filter(Boolean);
   const missing = shared.ids.length - all.length;
   const header = `<div class="actions"><button type="button" class="btn" id="save">Save as my list</button></div>
-    ${missing ? `<p class="empty">${missing} entr${missing === 1 ? 'y is' : 'ies are'} not in this data.</p>` : ''}`;
+    ${missing ? `<p class="empty">${missing} entr${missing === 1 ? 'y' : 'ies'} not found.</p>` : ''}`;
   delete state.shared;
   build(main, 'shared', 'favorites', all, { mixed: true, header });
   main.querySelector('#save').addEventListener('click', async () => {
@@ -271,7 +271,7 @@ export function renderShared(main, shared) {
 export function renderFavorites(main) {
   const favs = getFavorites();
   const all = [...favs].map((id) => store.byId.get(id)).filter(Boolean);
-  build(main, 'favorites', 'favorites', all, { mixed: true, empty: 'No favorites yet. Tap the star next to any entry to keep it here.' });
+  build(main, 'favorites', 'favorites', all, { mixed: true, empty: 'No favorites yet. Tap the star on an entry to add it.' });
   return 'Favorites';
 }
 
@@ -291,7 +291,7 @@ export function renderLists(main) {
       <button type="submit">Add list</button></form>
       ${names.length ? names.map((n) => `<div class="row"><a href="#/lists/${esc(encodeURIComponent(n))}"><div class="name">${esc(n)}</div>
         <div class="sub">${lists[n].length} ${lists[n].length === 1 ? 'entry' : 'entries'}</div></a></div>`).join('')
-        : '<p class="empty">No lists yet. Make one here, or add an entry to a list from its page.</p>'}`;
+        : '<p class="empty">No lists yet.</p>'}`;
     main.querySelector('#new').addEventListener('submit', (ev) => {
       ev.preventDefault();
       const n = main.querySelector('#name').value.trim();

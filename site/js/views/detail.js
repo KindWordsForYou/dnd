@@ -64,7 +64,7 @@ function toggleChar(e, id, on) {
 
 export function renderDetail(main, e) {
   if (!e) {
-    main.innerHTML = '<p class="empty">Entry not found (it may be hidden by the source filter or missing from the data).</p>';
+    main.innerHTML = '<p class="empty">Entry not found. Its source may be turned off in <a href="#/settings">Settings</a>.</p>';
     return 'Not found';
   }
   const cls = e.type === 'subclass' ? store.byId.get(e.class) : null;
@@ -99,8 +99,8 @@ export function renderDetail(main, e) {
     cmpBox.innerHTML = compareHtml(e);
     cmpBox.querySelector('#cmp').focus();
     const out = before.find((x) => !getCompare().includes(x) && x !== e.id);
-    if (out) toast(`Compare holds three entries, so <b>${esc(store.byId.get(out)?.name || 'the oldest')}</b> made room.`);
-    else if (on && before.length === 0) toast('Added to Compare. Pick one or two more entries to see them side by side.');
+    if (out) toast(`Compare only fits three, so <b>${esc(store.byId.get(out)?.name || 'the oldest')}</b> was removed.`);
+    else if (on && before.length === 0) toast('Added to Compare. Add one or two more.');
   });
   const cpanel = main.querySelector('#cpanel');
   const cbtn = main.querySelector('#chars');

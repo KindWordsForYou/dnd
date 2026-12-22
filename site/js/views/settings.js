@@ -20,13 +20,13 @@ async function restore(file) {
   try {
     const o = JSON.parse(await file.text());
     if (o?.app !== 'dnd2024' || typeof o.data !== 'object') throw new Error('not a backup');
-    if (!await ask({ title: 'Restore this backup?', text: 'It replaces the characters, lists, favorites and settings on this device.', ok: 'Restore', danger: true })) return;
+    if (!await ask({ title: 'Restore this backup?', text: 'This overwrites the characters, lists, favorites and settings on this device.', ok: 'Restore', danger: true })) return;
     for (const k of BACKUP_KEYS) {
       if (typeof o.data[k] === 'string') { JSON.parse(o.data[k]); lsSet(k, o.data[k]); }
     }
     location.reload();
   } catch {
-    toast('That file is not a backup from this app. Pick a file saved with Back up.');
+    toast('That\'s not a backup file from this app.');
   }
 }
 
@@ -37,10 +37,10 @@ export function renderSettings(main) {
   const boxes = (list) => list.map((s) => `<label><input type="checkbox" data-s="${esc(s.name)}"${on.has(s.name) ? ' checked' : ''}> ${esc(s.name)}</label>`).join('') || '<p class="empty">None.</p>';
   main.innerHTML = `<div class="char set">${groups.map(([k, title, list]) => section(`set/${k}`, title, tally(list), boxes(list), false)).join('')}
     ${accountsOn() ? section('set/account', 'Account', account()?.name || 'Not signed in', keptLine(), false) : ''}
-    ${section('set/data', 'Backup', '', `<p class="dim">A backup file holds the characters, lists, favorites and settings on this device.</p>
+    ${section('set/data', 'Backup', '', `<p class="dim">Saves your characters, lists, favorites and settings to a file.</p>
       <div class="actions"><button class="btn" id="backup" type="button">Back up</button>
       <label class="btn file">Restore<input type="file" id="restore" accept=".json,application/json" hidden></label></div>`, false)}
-    ${section('set/access', 'Lock', '', '<p class="dim">Forgets the group password on this device. Your characters stay.</p><div class="actions"><button class="btn" id="lock" type="button">Lock this device</button></div>', false)}</div>`;
+    ${section('set/access', 'Lock', '', '<p class="dim">Asks for the group password again. Your characters stay.</p><div class="actions"><button class="btn" id="lock" type="button">Lock this device</button></div>', false)}</div>`;
   const box = main.querySelector('.set');
   box.addEventListener('click', rememberSection);
   box.addEventListener('change', (ev) => {

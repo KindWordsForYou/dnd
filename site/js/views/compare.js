@@ -9,7 +9,7 @@ export function renderCompare(main) {
       <div class="compare">${all.map((e) => `<section><div class="detail-head"><h2><a href="#/e/${esc(e.id)}">${esc(e.name)}</a></h2>
         <button class="rm" data-id="${esc(e.id)}" aria-label="Remove ${esc(e.name)} from compare">${icon('x')}</button></div>
         ${meta(e) ? `<div class="metaline">${esc(meta(e))}</div>` : ''}<div class="content t-${e.type}">${e.html || ''}</div></section>`).join('')}</div>`
-      : '<p class="empty">Nothing to compare yet. Open a spell, item, monster or other entry and press "Compare". Up to three fit side by side.</p>';
+      : '<p class="empty">Nothing to compare yet. Open an entry and press "Compare". You can add up to three.</p>';
     main.querySelectorAll('.content').forEach(wrapTables);
   };
   main.onclick = (ev) => {

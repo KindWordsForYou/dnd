@@ -30,7 +30,7 @@ function monsterHits() {
   const q = monsterQ.trim().toLowerCase();
   if (!q) return '';
   return ranked(all('monster'), q).slice(0, 8).map((e) => `<div class="line"><span><a href="#/e/${esc(e.id)}">${esc(e.name)}</a> <span class="dim">CR ${esc(e.cr)}, ${esc(e.xp.toLocaleString())} XP</span></span>
-    <button type="button" class="chip" data-add="${esc(e.id)}" aria-label="Add ${esc(e.name)}">Add</button></div>`).join('') || '<p class="empty">No monster matches that name.</p>';
+    <button type="button" class="chip" data-add="${esc(e.id)}" aria-label="Add ${esc(e.name)}">Add</button></div>`).join('') || '<p class="empty">No matches.</p>';
 }
 
 function encounterHtml(s) {
@@ -61,10 +61,10 @@ function initHtml(s, rows) {
       <div class="name">${r.id ? `<a href="#/e/${esc(r.id)}">${esc(r.name)}</a>` : esc(r.name)}</div>
       ${r.hp == null ? '' : `<label>HP <input type="number" inputmode="numeric" data-u="${r.uid}" data-f="hp" value="${r.hp}" aria-label="Hit Points of ${esc(r.name)}"></label>`}
       <button type="button" class="rm" data-rm="${r.uid}" aria-label="Remove ${esc(r.name)}">${icon('x')}</button></div>`).join('')}
-    ${rows.length ? '' : '<p class="hint">Add everyone in the fight, then step through the turns.</p>'}
+    ${rows.length ? '' : '<p class="hint">Add everyone in the fight.</p>'}
     <form class="tools" id="addrow"><input id="rname" placeholder="Name" aria-label="Name" autocomplete="off" required><input id="rinit" type="number" inputmode="numeric" placeholder="Roll" aria-label="Initiative" required>
     <button type="submit">Add</button></form>
-    ${chars.length ? `<div class="checks">${chars.map((ch) => `<button type="button" class="chip" data-char="${esc(ch.id)}">${icon('plus')}${esc(ch.name)}</button>`).join('')}</div><p class="hint">Rolls initiative for the character and adds it.</p>` : ''}
+    ${chars.length ? `<div class="checks">${chars.map((ch) => `<button type="button" class="chip" data-char="${esc(ch.id)}">${icon('plus')}${esc(ch.name)}</button>`).join('')}</div><p class="hint">Initiative is rolled for you.</p>` : ''}
     ${rows.length ? '<div class="actions"><button type="button" class="btn" id="initclear">Clear initiative</button></div>' : ''}`;
 }
 
@@ -75,7 +75,7 @@ export function renderCombat(main) {
     const cur = rows.find((r) => r.uid === s.turn);
     // a running fight comes first; before that the encounter does
     return `<div class="combat char">${rows.length ? initHtml(s, rows) + encounterHtml(s) : encounterHtml(s) + initHtml(s, rows)}
-      ${rows.length ? `<div class="foot"><button type="button" class="btn primary" id="next">${cur ? 'Next turn' : 'Start with the first turn'}</button><span role="status">${cur ? `Round ${s.round}: <b>${esc(cur.name)}</b>` : ''}</span></div>` : ''}</div>`;
+      ${rows.length ? `<div class="foot"><button type="button" class="btn primary" id="next">${cur ? 'Next turn' : 'Start combat'}</button><span role="status">${cur ? `Round ${s.round}: <b>${esc(cur.name)}</b>` : ''}</span></div>` : ''}</div>`;
   };
   const draw = () => { save(s); redraw(main, view()); };
   // Puts back these parts of the state as they are now
