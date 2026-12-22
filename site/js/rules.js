@@ -329,6 +329,35 @@ export function optionLists(features, page, rows) {
   return out;
 }
 
+/* ---------- starting equipment ---------- */
+
+const ANY_TOOL = /^(?:Artisan's Tools|Musical Instrument|Gaming Set)\b/i;
+// "Choose A or B: (A) Spear, 20 Bolts, Gaming Set (same as above), Oil (3 flasks), 12 GP; or (B) 50 GP" ->
+// [{id, text, gp, items: [{name, qty, note, tools: names to choose from or null, same: must be the tool of the proficiency}]}]
+export function startingEquipment(text) {
+  return [...straight(plain(text)).matchAll(/\(([A-Z])\)\s*([\s\S]*?)(?=[;,]?\s*(?:or\s+)?\([A-Z]\)|$)/g)].map(([, id, body]) => {
+    const o = { id, text: body.replace(/[;.\s]+$/, ''), gp: 0, items: [] };
+    for (const part of o.text.split(/,(?![^(]*\))\s*(?:and\s+)?|\s+and\s+(?=\d+ GP)/)) { // commas outside parentheses
+      const gp = /^(\d+) GP\b/.exec(part);
+      if (gp) { o.gp += Number(gp[1]); continue; }
+      const [, n, name, inner = ''] = /^(?:(\d+)\s+)?(.+?)\s*(?:\((.+)\))?$/.exec(part) || [];
+      if (!name) continue;
+      if (ANY_TOOL.test(name)) {
+        const kinds = [/Artisan/i, /Instrument/i, /Gaming/i].filter((k) => k.test(name));
+        o.items.push({ name: name.replace(/ (?:of your choice|chosen for)\b.*$/i, ''), qty: Number(n) || 1, note: '', tools: toolsOf(new RegExp(kinds.map((k) => k.source).join('|'))), same: /\babove\b/i.test(part) });
+        continue;
+      }
+      const amount = /^(\d+) (?:sheets?|flasks?|days)\b[^;]*;?\s*/i.exec(inner); // Parchment (10 sheets), Rations (3 days' worth)
+      o.items.push({ name, qty: Number(n || amount?.[1]) || 1, note: amount ? inner.slice(amount[0].length) : inner, tools: null, same: false });
+    }
+    return o;
+  });
+}
+
+// Equipment text and item list write names differently: "2 Pouches" ~ Pouch, "Fine Clothes" ~ "Clothes, Fine"
+const itemKey = (s) => straight(s).toLowerCase().replace(/^(.+), (.+)$/, '$2 $1').replace(/(ch|sh)es\b/g, '$1').replace(/s\b/g, '');
+export const findItem = (name, items) => { const k = itemKey(name); return items.find((e) => e.mundane && itemKey(e.name) === k) || null; };
+
 /* ---------- classes ---------- */
 
 const LEVEL_COL = /^(?:[\w ]+ )?Level$/; // "Level", "Fighter Level"
@@ -397,7 +426,7 @@ export function classInfo(c) {
     skills: { n: parseInt(/Choose (?:any )?(\d+)/i.exec(skillText)?.[1], 10) || 0,
       from: /\bany\b/i.test(skillText) ? Object.keys(SKILLS) : skillsIn(skillText) },
     weapons: core['Weapon Proficiencies'] || '', armor: core['Armor Training'] || '', tools: core['Tool Proficiencies'] || '',
-    toolGrants: toolGrants(core['Tool Proficiencies'] || ''), equipment: core['Starting Equipment'] || '',
+    toolGrants: toolGrants(core['Tool Proficiencies'] || ''), kits: startingEquipment(core['Starting Equipment']),
     multiclass: multi ? plain(multi.html.split('</li>')[0]) : '',
     description: c.info_html || '',
     rows, caster: casterType(rows), subclassLevel: subLevel || 3,
@@ -467,6 +496,7 @@ export function backgroundInfo(e) {
     equipment: plain(f.Equipment),
   };
   info.toolGrants = toolGrants(info.tool);
+  info.kits = startingEquipment(info.equipment);
   cache.set(e, info);
   return info;
 }

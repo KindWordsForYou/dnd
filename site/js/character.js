@@ -31,13 +31,14 @@ export function newChar(name = 'New character') {
     saves: {}, // extra saving throw proficiencies (ability -> 1)
     hp: { cur: null, temp: 0 }, hdUsed: {}, slotsUsed: Array(9).fill(0), pactUsed: 0, used: {}, res: [],
     spells: [], // {id, prep}
-    items: [], // {id | name, qty, eq, att, bonus}
+    items: [], // {id | name, qty, eq, att, bonus, note, from: 'class' | 'background' for starting equipment}
+    start: {}, // starting equipment taken: 'class' | 'background' -> {opt: 'A' | ... | 'none', tool, gp}
     coins: { cp: 0, sp: 0, ep: 0, gp: 0, pp: 0 },
     extras: [], // other entry ids picked for this character (Invocations, Metamagic, ...)
     ac: { misc: 0, override: null }, speedMisc: 0, hpAdj: 0, insp: false, death: { s: 0, f: 0 }, exhaustion: 0, notes: '',
   };
 }
-export const normalize = (ch) => ({ ...newChar(ch.name), picks: null, ...ch }); // picks null: saved before choices existed, see adoptHandPicks
+export const normalize = (ch) => ({ ...newChar(ch.name), picks: null, start: null, ...ch }); // null: saved before these existed, see adoptHandPicks and adoptGear
 
 export const classLevels = (ch) => {
   const m = new Map();
@@ -315,6 +316,22 @@ function countedChoices(ch, c, get) {
   return out;
 }
 
+// Starting equipment of the first class or the background. any: the item in the chosen option that is one tool of a kind.
+function kitChoice(ch, d, slot, name, kits) {
+  const cur = ch.start?.[slot];
+  const kit = kits.find((k) => k.id === cur?.opt) || null;
+  const own = d.grants.filter((g) => g.kind === 'tool' && !g.fixed && (slot === 'class' ? g.cls === d.classes[0].id && g.key.startsWith(`${g.cls}|tools|`) : g.group === 'Background')).flatMap((g) => g.sel);
+  const toolsFor = (k) => { // "same as above" is the tool picked for the proficiency, once there is one
+    const any = k?.items.find((it) => it.tools);
+    if (!any) return null;
+    const mine = own.filter((t) => any.tools.includes(t));
+    return { name: any.name, mine, from: any.same && mine.length ? mine : any.tools };
+  };
+  const any = toolsFor(kit);
+  return { kind: 'kit', key: `kit|${slot}`, step: 'equipment', at: [], slot, label: `${name} equipment`, kits, kit, none: cur?.opt === 'none', toolsFor, any,
+    tool: any?.from.includes(cur.tool) ? cur.tool : null, done: cur?.opt === 'none' || (!!kit && (!any || any.from.includes(cur.tool))) };
+}
+
 // Everything the character has to decide, in build order: {key, kind, step, at, label, done, ...}
 function collectChoices(ch, d) {
   const out = [];
@@ -349,6 +366,9 @@ function collectChoices(ch, d) {
   }
   pick('scores', 'abilities', 'Ability scores', !!ch.method || R.ABILITIES.some((a) => ch.base[a] !== 10));
   out.push(...d.grants.filter((g) => !g.fixed).map((g) => ({ ...g, step: 'skills' })));
+  for (const [slot, name, info] of [['class', d.classes[0]?.name, d.classes[0]?.info], ['background', d.bg?.name, d.bgInfo]]) {
+    if (info?.kits.length) out.push(kitChoice(ch, d, slot, name, info.kits));
+  }
   for (const g of d.opts) if (g.kind === 'one') out.push({ ...g, step: g.group === 'Species' ? 'species' : g.group === 'Class' ? 'class' : featStep(ch.feats[g.feat]) });
   if (d.casting.length) {
     const need = (k) => d.casting.reduce((t, c) => t + c[k], 0);
@@ -374,6 +394,62 @@ export function setPick(ch, g, name, on) {
   else if (g.feat != null) { const f = ch.feats[g.feat]; f.picks = { ...f.picks, [lastPart(g.key)]: sel }; }
   else ch.picks = { ...ch.picks, [g.key]: sel };
   return ch;
+}
+
+/* ---------- starting equipment ---------- */
+
+// One line of an option as an item on the character. A focus that is also a weapon, "Arcane Focus (Quarterstaff)", becomes the weapon.
+function kitItem(ch, slot, it, tool, items) {
+  const other = it.note && R.findItem(it.note, items);
+  const e = other || R.findItem(tool || it.name, items);
+  const note = other ? it.name : it.note;
+  const armor = e && R.armorOf(e);
+  // armor, shield and weapons are ready to use, unless the character already wears or holds the same
+  const worn = ch.items.filter((x) => x.eq && x.id);
+  const body = (id) => { const a = R.armorOf(items.find((x) => x.id === id)); return a && !a.shield; };
+  const eq = !!e && !worn.some((x) => x.id === e.id) && (armor ? !!armor.shield || !worn.some((x) => body(x.id)) : !!R.weaponOf(e));
+  return { ...(e ? { id: e.id } : { name: tool || it.name }), qty: it.qty, eq, att: false, bonus: 0, from: slot, ...(note ? { note } : {}), ...(it.tools ? { any: true } : {}) };
+}
+
+// Gives back what the class or background put on the character: its items and gold.
+export function dropKit(ch, slot) {
+  const cur = ch.start?.[slot];
+  if (!cur) return ch;
+  ch.items = ch.items.filter((it) => it.from !== slot);
+  if (cur.gp) ch.coins = { ...ch.coins, gp: Math.max(0, (ch.coins.gp || 0) - cur.gp) };
+  const { [slot]: _, ...rest } = ch.start;
+  ch.start = rest;
+  return ch;
+}
+
+// Takes an option of a 'kit' choice (id 'A', 'B', ... or 'none'), in place of the one taken before. items: all item entries
+export function takeKit(ch, c, id, items) {
+  dropKit(ch, c.slot);
+  const kit = c.kits.find((k) => k.id === id);
+  if (!kit) { ch.start = { ...ch.start, [c.slot]: { opt: 'none' } }; return ch; }
+  const any = c.toolsFor(kit);
+  const tool = any?.mine[0] || null;
+  for (const it of kit.items) if (!it.tools || tool) ch.items.push(kitItem(ch, c.slot, it, it.tools && tool, items));
+  ch.coins = { ...ch.coins, gp: (ch.coins.gp || 0) + kit.gp };
+  ch.start = { ...ch.start, [c.slot]: { opt: id, gp: kit.gp, ...(tool ? { tool } : {}) } };
+  return ch;
+}
+
+// Which Gaming Set, Musical Instrument or Artisan's Tools the option taken includes
+export function setKitTool(ch, c, tool, items) {
+  const it = kitItem(ch, c.slot, c.kit.items.find((x) => x.tools), tool, items);
+  const i = ch.items.findIndex((x) => x.from === c.slot && x.any);
+  ch.items = i < 0 ? ch.items.concat(it) : ch.items.map((x, j) => (j === i ? it : x));
+  ch.start = { ...ch.start, [c.slot]: { ...ch.start[c.slot], tool } };
+  return ch;
+}
+
+// Characters saved before starting equipment existed: whoever has gear, gold or levels already is not asked for it.
+export function adoptGear(ch) {
+  if (ch.start) return false;
+  const settled = ch.items.length > 0 || Object.values(ch.coins).some(Boolean) || ch.levels.length > 1;
+  ch.start = settled ? { ...(ch.levels.length ? { class: { opt: 'none' } } : {}), ...(ch.background ? { background: { opt: 'none' } } : {}) } : {};
+  return true;
 }
 
 // Characters saved before choices existed have them as hand-set skills: move those into the matching grants, so
@@ -613,7 +689,7 @@ export function levelDown(ch, get) {
   if (!last) return ch;
   const n = ch.levels.length + 1;
   ch.feats = ch.feats.filter((f) => f.lvl !== n);
-  if (n === 1) ch.classSkills = [];
+  if (n === 1) { ch.classSkills = []; dropKit(ch, 'class'); }
   const left = classLevels(ch).get(last.c) || 0;
   const gone = [`${last.c}|${left + 1}|`].concat(ch.subs[last.c] ? `${ch.subs[last.c]}|${left + 1}|` : [], left ? [] : [`${last.c}|`]);
   ch.picks = Object.fromEntries(Object.entries(ch.picks || {}).filter(([k]) => !gone.some((p) => k.startsWith(p))));

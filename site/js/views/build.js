@@ -2,12 +2,12 @@ import { esc } from '../util.js';
 import * as R from '../rules.js';
 import * as C from '../character.js';
 import { get, all, byName, link, ab, ORD, icon, details, removeBtn, toast, ask, redraw } from './charui.js';
-import { visible } from '../store.js';
+import { store, visible } from '../store.js';
 import { keptLine } from './account.js';
 
-// The character builder: six steps that stay open for edits later, and the level-up page. Both show the same
+// The character builder: seven steps that stay open for edits later, and the level-up page. Both show the same
 // choice blocks, drawn from derive().choices.
-export const STEPS = [['class', 'Class'], ['background', 'Background'], ['species', 'Species'], ['abilities', 'Abilities'], ['skills', 'Skills'], ['details', 'Details']];
+export const STEPS = [['class', 'Class'], ['background', 'Background'], ['species', 'Species'], ['abilities', 'Abilities'], ['skills', 'Skills'], ['equipment', 'Equipment'], ['details', 'Details']];
 const ui = { at: '', fold: new Map(), peek: {}, q: {}, change: new Set(), lu: null, jump: null };
 const pickers = new Map(); // picker key -> () => rows html, for live search without a full redraw
 
@@ -188,7 +188,19 @@ function optionBlock(c, ch) {
     .sort((a, b) => b.on - a.on || !!a.why - !!b.why || byName(a, b)), { multi: true })}`);
 }
 
+function kitBlock(c) {
+  const value = c.none ? 'None' : !c.kit ? 'Choose one' : `${c.kit.items.length ? `Option ${c.kit.id}` : `${c.kit.gp} GP`}${c.any ? `, ${c.tool || `choose the ${c.any.name}`}` : ''}`;
+  const row = (id, name, sub) => {
+    const on = id === 'none' ? c.none : c.kit?.id === id;
+    return `<label class="opt${on ? ' on' : ''}"><input type="radio" name="${esc(c.key)}" data-kit="${c.slot}" value="${id}"${on ? ' checked' : ''}>${optText(name, sub)}</label>`;
+  };
+  return block(c, value, () => `<div class="opts wide" role="group" aria-label="${esc(c.label)}">${c.kits.map((k) => (k.items.length ? row(k.id, `Option ${k.id}`, k.text) : row(k.id, `Option ${k.id}: ${k.gp} GP`, ''))).join('')}
+      ${row('none', 'None', 'Add your own on the Gear tab')}</div>
+    ${c.any ? `<h5>${esc(c.any.name)}</h5><div class="opts" role="group" aria-label="${esc(c.any.name)}">${c.any.from.map((t) => `<label class="opt${t === c.tool ? ' on' : ''}"><input type="radio" name="${esc(c.key)}|tool" data-kittool="${c.slot}" value="${esc(t)}"${t === c.tool ? ' checked' : ''}>${optText(t, c.any.mine.includes(t) ? 'Proficient' : '')}</label>`).join('')}</div>` : ''}`);
+}
+
 function choiceHtml(c, ch, d) {
+  if (c.kind === 'kit') return kitBlock(c);
   if (SKILL_KINDS.includes(c.kind)) return grantBlock(c, d);
   if (c.kind === 'one' || c.kind === 'many') return oneBlock(c, d);
   if (c.kind === 'mastery') return masteryBlock(c, d);
@@ -313,9 +325,9 @@ export function sourcesHtml(d) {
     .map((s) => `<div class="source"><h4>${sourceTitle(s)}</h4>${sourceFacts(s, s.skills)}</div>`).join('');
 }
 
+const chooseFirst = (ch, step) => `<p class="todo"><a href="${stepHref(ch, step)}">Choose a ${step} first</a></p>`;
 function skillsStep(ch, d) {
-  const none = (what, step) => `<p class="todo"><a href="${stepHref(ch, step)}">Choose a ${what} first</a></p>`;
-  return `${d.bg ? '' : none('background', 'background')}${d.species ? '' : none('species', 'species')}${d.total ? '' : none('class', 'class')}
+  return `${d.bg ? '' : chooseFirst(ch, 'background')}${d.species ? '' : chooseFirst(ch, 'species')}${d.total ? '' : chooseFirst(ch, 'class')}
     ${d.sources.filter((s) => s.name && (s.grants.length || ['skills', 'exp', 'tools', 'langs', 'saves', 'armor', 'weapons'].some((k) => s[k].length))).map((s) => {
     // only what comes without a choice; the picks show in their own blocks
     const picked = new Set(s.grants.filter((g) => g.kind !== 'exp').flatMap((g) => g.sel));
@@ -330,6 +342,15 @@ function skillsStep(ch, d) {
     <details class="byhand"${d.sources.some((s) => !s.name) ? ' open' : ''}><summary>Add skills or saves by hand</summary><p class="hint">Tap once for proficient, twice for Expertise.</p>
       <div class="checks">${Object.keys(R.SKILLS).map((s) => { const v = ch.skills[s] || 0; return `<button type="button" class="chip p${v}" data-act="skill" data-v="${esc(s)}">${esc(s)}${v ? `<span class="sr">, </span> <small>${['', 'proficient', 'Expertise'][v]}</small>` : ''}</button>`; }).join('')}</div>
       <h4>Saving throws</h4><div class="checks">${R.ABILITIES.map((a) => `<button type="button" class="chip p${ch.saves[a] ? 1 : 0}" data-act="save" data-v="${a}" aria-pressed="${!!ch.saves[a]}">${a}</button>`).join('')}</div></details>`;
+}
+
+function equipmentStep(ch, d) {
+  const items = d.items.map((it) => `${it.qty > 1 ? `${it.qty} ` : ''}${it.e ? link(it.e, it.e.name.replace(/^(.+), (.+)$/, '$2 $1')) : esc(it.name)}${it.note ? ` (${esc(it.note)})` : ''}`);
+  const coins = ['pp', 'gp', 'ep', 'sp', 'cp'].filter((k) => ch.coins[k]).map((k) => `${ch.coins[k]} ${k.toUpperCase()}`);
+  return `${d.total ? '' : chooseFirst(ch, 'class')}${d.bg ? '' : chooseFirst(ch, 'background')}
+    ${d.choices.filter((c) => c.step === 'equipment').map((c) => choiceHtml(c, ch, d)).join('')}
+    <h3>What you have</h3>${facts([['Items', items.join(', ')], ['Coins', coins.join(', ')]])}${items.length || coins.length ? '' : '<p class="hint">Nothing yet.</p>'}
+    <div class="actions"><a class="btn" href="#/char/${esc(ch.id)}/gear">Add or change items</a></div>`;
 }
 
 function detailsStep(ch, d) {
@@ -359,10 +380,10 @@ export function buildView(ch, d, step) {
   const i = STEPS.findIndex(([k]) => k === step);
   const left = (k) => openChoices(d).filter((c) => c.step === k).length;
   const next = STEPS[i + 1];
-  const body = { class: classStep, background: backgroundStep, species: speciesStep, abilities: abilitiesStep, skills: skillsStep, details: detailsStep }[step](ch, d);
+  const body = { class: classStep, background: backgroundStep, species: speciesStep, abilities: abilitiesStep, skills: skillsStep, equipment: equipmentStep, details: detailsStep }[step](ch, d);
   return `<nav class="steps" aria-label="Build steps">${STEPS.map(([k, n]) => {
     const l = left(k);
-    const early = (k === 'skills' && !(d.total && d.bg && d.species)) || (k === 'details' && ch.name === 'New character'); // nothing left yet, but not done either
+    const early = (k === 'skills' && !(d.total && d.bg && d.species)) || (k === 'equipment' && !(d.total && d.bg)) || (k === 'details' && ch.name === 'New character'); // nothing left yet, but not done either
     return `<a href="${stepHref(ch, k)}"${k === step ? ' aria-current="step"' : ''}><span class="mark${l || early ? '' : ' ok'}">${l ? `${l}<span class="sr"> left in</span>` : early ? '' : `${icon('check')}<span class="sr">Complete:</span>`}</span>${n}</a>`;
   }).join('')}</nav>
     <div class="step">${body}</div>
@@ -378,6 +399,7 @@ function setBackground(ch, id) {
   const old = ch.background && get(ch.background);
   const oldFeat = old ? R.backgroundInfo(old).feat : null;
   ch.feats = ch.feats.filter((f) => !(f.src === 'Background' && f.id === oldFeat));
+  C.dropKit(ch, 'background');
   ch.background = id;
   ch.bgAsi = {};
   const info = get(id) ? R.backgroundInfo(get(id)) : null;
@@ -455,6 +477,15 @@ export function buildChange(ch, d, t) {
     if (!g) return false;
     C.setPick(ch, g, t.value, t.checked);
     if (t.checked && !t.matches(':focus-visible')) landed(ch, g.key); // arrow keys pick while moving through a list: leave it open
+    return true;
+  }
+  if (t.dataset.kit || t.dataset.kittool) {
+    const c = d.choices.find((x) => x.key === `kit|${t.dataset.kit || t.dataset.kittool}`);
+    if (!c) return false;
+    const items = store.byType.get('item') || []; // hidden sources too: a kit is always complete
+    if (t.dataset.kit) C.takeKit(ch, c, t.value, items);
+    else C.setKitTool(ch, c, t.value, items);
+    if (!t.matches(':focus-visible')) landed(ch, c.key);
     return true;
   }
   if (t.dataset.asi) {

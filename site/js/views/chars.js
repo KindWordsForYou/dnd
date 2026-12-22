@@ -104,7 +104,7 @@ export function renderChar(main, id, tab = 'sheet', step = '') {
     main.innerHTML = '<p class="empty">This character isn\'t on this device.</p>';
     return 'Not found';
   }
-  if (C.adoptHandPicks(ch, get)) C.saveChar(ch);
+  if ([C.adoptHandPicks(ch, get), C.adoptGear(ch)].some(Boolean)) C.saveChar(ch);
   if (tab === 'levelup') return renderLevelUp(main, ch, head);
   let cur = tab === 'setup' ? 'build' : TABS.some(([k]) => k === tab) ? tab : 'sheet';
   if (!ch.levels.length && cur === 'sheet') cur = 'build'; // nothing to show yet
@@ -131,7 +131,7 @@ export function renderChar(main, id, tab = 'sheet', step = '') {
   };
   main.onchange = (ev) => {
     const t = ev.target;
-    if (!t.dataset.act && !t.dataset.f && !t.dataset.asi && !t.dataset.pick) return;
+    if (!t.dataset.act && !t.dataset.f && !t.dataset.asi && !t.dataset.pick && !t.dataset.kit && !t.dataset.kittool) return;
     dropUndo();
     const d = C.derive(ch, get);
     if (!buildChange(ch, d, t) && set(ch, d, t) === false) return;
@@ -432,7 +432,7 @@ function gearTab(ch, d) {
     ${d.items.length ? d.items.map((it, i) => {
     const e = it.e;
     const kind = e && (R.armorOf(e) || R.weaponOf(e));
-    return `<div class="item"><div class="iname">${e ? link(e) : esc(it.name)} ${e ? `<span class="dim">${esc(e.item_type || '')}</span>` : ''}</div>
+    return `<div class="item"><div class="iname">${e ? link(e) : esc(it.name)}${it.note ? ` (${esc(it.note)})` : ''} ${e ? `<span class="dim">${esc(e.item_type || '')}</span>` : ''}</div>
       <label>Qty <input type="number" min="0" data-act="qty" data-i="${i}" value="${it.qty ?? 1}"></label>
       <label class="chk"><input type="checkbox" data-act="eq" data-i="${i}"${it.eq ? ' checked' : ''}> Equipped</label>
       ${e?.attunement ? `<label class="chk"><input type="checkbox" data-act="att" data-i="${i}"${it.att ? ' checked' : ''}> Attuned</label>` : ''}

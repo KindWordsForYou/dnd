@@ -506,3 +506,84 @@ test('lists that grow with the class level', () => {
   assert.deepEqual([2, 3, 6, 7, 10, 20].map(l.known), [0, 3, 3, 5, 7, 9]);
   assert.deepEqual(l.options.map((o) => o.name), ['Ambush', 'Parry']);
 });
+
+/* ---------- starting equipment ---------- */
+
+const row = (o) => `<table>${Object.entries(o).map(([k, v]) => `<tr><th>${k}</th><td>${v}</td></tr>`).join('')}</table>`;
+const gear = (name, item_type = 'Adventuring Gear', html = '') => ({ id: `equipment/${name}`, type: 'item', name, item_type, mundane: true, html });
+const GEAR = [gear('Chain Mail', 'Armor (Heavy)', row({ 'Armor Class (AC)': '16' })), gear('Shield', 'Armor (Shield)', row({ 'Armor Class (AC)': '+2' })),
+  gear('Spear', 'Weapon (Simple Melee)', row({ Damage: '1d6 Piercing', Properties: 'Thrown', Mastery: 'Sap' })),
+  gear('Quarterstaff', 'Weapon (Simple Melee)', row({ Damage: '1d6 Bludgeoning', Properties: 'Versatile', Mastery: 'Topple' })),
+  gear('Pouch'), gear('Handaxe'), gear('Clothes, Fine'), gear('Case, Map or Scroll'), gear('Oil'), gear('Torch'), gear('Dice', 'Gaming Set'), gear('Playing Cards', 'Gaming Set')];
+const guardKits = 'Choose A or B: (A) Spear, Gaming Set (same as above), 2 Pouches, Fine Clothes, Oil (3 flasks), 12 GP; or (B) 50 GP';
+const knight = { ...fighter, id: 'knight/main', name: 'Knight', base_html: fighter.base_html.replace('</table>', `${tr(['<strong>Starting Equipment</strong>', 'Choose A, B, or C: (A) Chain Mail, Shield, Spear, and 4 GP; (B) Arcane Focus (Quarterstaff), Spellbook and 11 GP; or (C) 155 GP'])}</table>`) };
+const guard = { id: 'background/guard', type: 'background', name: 'Guard',
+  html: `<p><strong>Ability Scores:</strong> Strength, Intelligence, Wisdom<br/><strong>Skill Proficiencies:</strong> Athletics and Perception<br/><strong>Tool Proficiency:</strong> Choose one kind of Gaming Set<br/><strong>Equipment:</strong> ${guardKits}</p>` };
+const gearGet = (id) => [knight, guard, ...GEAR].find((e) => e.id === id) || get(id);
+const kitOf = (ch, slot) => C.derive(ch, gearGet).choices.find((c) => c.key === `kit|${slot}`);
+const recruit = () => { const ch = C.newChar('Recruit'); C.setFirstClass(ch, 'knight/main', gearGet); ch.background = 'background/guard'; return ch; };
+const names = (ch) => ch.items.map((it) => `${it.qty} ${gearGet(it.id)?.name || it.name}`);
+
+test('starting equipment text', () => {
+  const [a, b] = R.startingEquipment(guardKits);
+  assert.deepEqual([a.id, a.gp, b.id, b.gp, b.items.length], ['A', 12, 'B', 50, 0]);
+  assert.deepEqual(a.items.map((it) => [it.name, it.qty]), [['Spear', 1], ['Gaming Set', 1], ['Pouches', 2], ['Fine Clothes', 1], ['Oil', 3]]);
+  assert.deepEqual([a.items[1].same, a.items[1].tools.length], [true, 4]);
+  const [monk] = R.startingEquipment("(A) 5 Daggers, Artisan’s Tools or Musical Instrument chosen for the tool proficiency above, Explorer’s Pack and 11 GP; or (B) 50 GP.");
+  assert.deepEqual(monk.items.map((it) => it.name), ['Daggers', "Artisan's Tools or Musical Instrument", "Explorer's Pack"]);
+  assert.equal(monk.gp, 11);
+  assert.deepEqual(['Torches', 'Handaxes', 'Pouches', 'Fine Clothes', 'Map or Scroll Case', 'Spellbook'].map((n) => R.findItem(n, GEAR)?.name), ['Torch', 'Handaxe', 'Pouch', 'Clothes, Fine', 'Case, Map or Scroll', undefined]);
+});
+
+test('taking starting equipment, switching and dropping it', () => {
+  const ch = recruit();
+  ch.items.push({ name: 'Heirloom', qty: 1 });
+  ch.coins.gp = 1;
+  assert.equal(kitOf(ch, 'class').done, false);
+  C.takeKit(ch, kitOf(ch, 'class'), 'A', GEAR);
+  assert.deepEqual(names(ch), ['1 Heirloom', '1 Chain Mail', '1 Shield', '1 Spear']);
+  assert.equal(ch.coins.gp, 5);
+  assert.equal(kitOf(ch, 'class').done, true);
+  const d = C.derive(ch, gearGet);
+  assert.equal(d.ac, 18); // worn and held right away
+  assert.deepEqual(d.attacks.map((a) => a.name), ['Spear']);
+  C.takeKit(ch, kitOf(ch, 'class'), 'B', GEAR);
+  assert.deepEqual(names(ch), ['1 Heirloom', '1 Quarterstaff', '1 Spellbook']);
+  assert.equal(ch.items[1].note, 'Arcane Focus');
+  assert.equal(ch.coins.gp, 12);
+  C.takeKit(ch, kitOf(ch, 'class'), 'none', GEAR);
+  assert.deepEqual([names(ch), ch.coins.gp, kitOf(ch, 'class').done], [['1 Heirloom'], 1, true]);
+  C.takeKit(ch, kitOf(ch, 'class'), 'C', GEAR);
+  ch.coins.gp = 20; // spent
+  C.setFirstClass(ch, 'wizard/main', gearGet);
+  assert.deepEqual([names(ch), ch.coins.gp, ch.start], [['1 Heirloom'], 0, {}]);
+});
+
+test('a kit with one tool of a kind follows the tool proficiency', () => {
+  const ch = recruit();
+  C.takeKit(ch, kitOf(ch, 'background'), 'A', GEAR);
+  assert.equal(kitOf(ch, 'background').done, false);
+  assert.equal(kitOf(ch, 'background').any.from.length, 4);
+  C.setKitTool(ch, kitOf(ch, 'background'), 'Dice', GEAR);
+  assert.equal(kitOf(ch, 'background').done, true);
+  const pick = (name) => { const d = C.derive(ch, gearGet); C.setPick(ch, d.grants.find((g) => g.group === 'Background' && g.kind === 'tool'), name, true); };
+  pick('Playing Cards'); // proficient with something else now: asks again
+  assert.deepEqual([kitOf(ch, 'background').done, kitOf(ch, 'background').any.from], [false, ['Playing Cards']]);
+  C.setKitTool(ch, kitOf(ch, 'background'), 'Playing Cards', GEAR);
+  assert.equal(ch.items.filter((it) => it.any).length, 1);
+  C.takeKit(ch, kitOf(ch, 'background'), 'B', GEAR);
+  assert.deepEqual([ch.items, ch.coins.gp], [[], 50]);
+  C.takeKit(ch, kitOf(ch, 'background'), 'A', GEAR); // filled in from the proficiency
+  assert.deepEqual([kitOf(ch, 'background').tool, kitOf(ch, 'background').done], ['Playing Cards', true]);
+});
+
+test('characters from before starting equipment existed', () => {
+  const saved = (o) => { const ch = { ...recruit(), ...o }; delete ch.start; return C.normalize(ch); };
+  const geared = saved({ items: [{ name: 'Sword', qty: 1 }] });
+  assert.equal(C.adoptGear(geared), true);
+  assert.deepEqual([kitOf(geared, 'class').done, kitOf(geared, 'background').done, geared.items.length], [true, true, 1]);
+  const empty = saved({});
+  C.adoptGear(empty);
+  assert.equal(kitOf(empty, 'class').done, false);
+  assert.equal(C.adoptGear(empty), false);
+});
