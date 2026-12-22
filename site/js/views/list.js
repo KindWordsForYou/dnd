@@ -65,18 +65,25 @@ export function subline(e) {
   return e.source === 'Unknown' ? '' : e.source;
 }
 
+// What a row says: the one fact people scan for (level, CR, rarity; the type in mixed lists), then the rest
+function rowText(e, mixed) {
+  const more = {
+    spell: () => [e.classes.join(', '), [e.casting_time.split(',')[0], e.concentration && 'Concentration'].filter(Boolean).join(', ')],
+    item: () => [e.source === 'Unknown' ? '' : e.source, e.attunement && 'Attunement'],
+    monster: () => [`AC ${e.ac}`, `HP ${e.hp}`, `${e.xp.toLocaleString()} XP`],
+  }[e.type]?.() || [];
+  if (mixed) return { fact: typeOf(e), rest: [subline(e), ...more] };
+  if (e.type === 'spell') return { fact: e.level ? `Level ${e.level}` : 'Cantrip', rest: [e.school, more[1], more[0]] };
+  if (e.type === 'item') return { fact: e.mundane ? '' : e.rarity, rest: [e.item_type, ...more] };
+  if (e.type === 'monster') return { fact: `CR ${e.cr}`, rest: [`${e.size} ${e.creature_type}`, ...more] };
+  return { fact: '', rest: [subline(e)] };
+}
+
 function row(e, favs, opts = {}) {
-  let third = '';
-  if (e.type === 'spell') {
-    third = `<span>${esc(e.classes.join(', '))}</span><span>${esc(e.casting_time.split(',')[0])}${e.concentration ? ', Concentration' : ''}</span>`;
-  } else if (e.type === 'item') {
-    third = `<span>${e.source === 'Unknown' ? '' : esc(e.source)}</span><span>${e.attunement ? 'Attunement' : ''}</span>`;
-  } else if (e.type === 'monster') {
-    third = `<span>AC ${esc(e.ac)} · HP ${esc(e.hp)}</span><span>${esc(e.xp.toLocaleString())} XP</span>`;
-  }
-  const kind = opts.mixed ? ` <span class="kind">${esc(typeOf(e))}</span>` : '';
+  const { fact, rest } = rowText(e, opts.mixed);
+  const sub = rest.filter(Boolean).map((x) => `<span>${esc(x)}</span>`).join('');
   const rm = opts.remove ? `<button class="rm" data-id="${esc(e.id)}" aria-label="Remove ${esc(e.name)} from the list">${icon('x')}</button>` : '';
-  return `<div class="row"><a href="#/e/${esc(e.id)}"><div class="name">${esc(e.name)}${kind}</div>${subline(e) ? `<div class="sub">${esc(subline(e))}</div>` : ''}${third ? `<div class="third">${third}</div>` : ''}</a>
+  return `<div class="row"><a href="#/e/${esc(e.id)}"><div class="top"><span class="name">${esc(e.name)}</span>${fact ? `<span class="fact">${esc(fact)}</span>` : ''}</div>${sub ? `<div class="sub">${sub}</div>` : ''}</a>
     ${starBtn(e, favs.has(e.id))}${rm}</div>`;
 }
 
@@ -111,7 +118,7 @@ function build(main, key, type, all, opts = {}) {
   const draw = () => {
     const on = active();
     const fbtn = main.querySelector('#ftoggle');
-    if (fbtn) { fbtn.textContent = on.length ? `Filters (${on.length})` : 'Filters'; fbtn.classList.toggle('on', on.length > 0); }
+    if (fbtn) { fbtn.innerHTML = `${icon('filter')}${on.length ? `Filters (${on.length})` : 'Filters'}`; fbtn.classList.toggle('on', on.length > 0); }
     // what narrows the list stays visible when the panel is closed
     main.querySelector('#chips').innerHTML = on.map((x) => `<button type="button" class="chip" data-off="${x[0]}" aria-label="Remove filter ${esc(chipText(x))}">${esc(chipText(x))}${icon('x')}</button>`).join('')
       + (on.length > 1 ? '<button type="button" class="linkbtn" data-clear>Clear all</button>' : '');

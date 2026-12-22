@@ -4,7 +4,7 @@ import * as C from '../character.js';
 import { addCombatant } from './combat.js';
 import { keptLine } from './account.js';
 import { account } from '../sync.js';
-import { get, byName, all, link, ab, ORD, ranked, details, icon, removeBtn, toast, dropUndo, ask, redraw, patch, section, setSections, rememberSection } from './charui.js';
+import { get, byName, all, link, ab, ORD, ranked, details, icon, removeBtn, toast, rollToast, dropUndo, ask, redraw, patch, section, setSections, rememberSection } from './charui.js';
 import { STEPS, buildView, buildClick, buildChange, buildInput, settle, renderLevelUp, openChoices, choiceHref, choiceText, sourcesHtml } from './build.js';
 
 const TABS = [['sheet', 'Sheet'], ['features', 'Features'], ['spells', 'Spells'], ['gear', 'Gear'], ['notes', 'Notes'], ['build', 'Build']];
@@ -22,9 +22,8 @@ export function summary(ch, d) {
 function rollCheck(label, bonus) {
   const a = R.rollD(20);
   const b = R.rollD(20);
-  const crit = (x) => (x === 20 ? ' crit' : x === 1 ? ' fumble' : '');
-  toast(`<b>${esc(label)}</b> <span class="big${crit(a)}">${a + bonus}</span>
-    <span class="dim">d20 ${a} ${R.signed(bonus)}</span><br><span class="dim">Advantage ${Math.max(a, b) + bonus} · Disadvantage ${Math.min(a, b) + bonus} (2nd d20 ${b})</span>`);
+  rollToast({ label, total: a + bonus, how: `Rolled ${a}, ${R.signed(bonus)}. Second die ${b}.`, d20: true, tone: a === 20 ? ' crit' : a === 1 ? ' fumble' : '',
+    alts: [['Advantage', Math.max(a, b) + bonus], ['Disadvantage', Math.min(a, b) + bonus]] });
 }
 function rollDamage(label, expr) {
   const m = /^(\d*)d(\d+)\s*([+-]\s*\d+)?/.exec(expr.replace(/\s+/g, ''));
@@ -33,8 +32,7 @@ function rollDamage(label, expr) {
   const rolls = Array.from({ length: n }, () => R.rollD(Number(m[2])));
   const add = Number((m[3] || '0').replace(/\s/g, ''));
   const crit = rolls.concat(Array.from({ length: n }, () => R.rollD(Number(m[2]))));
-  toast(`<b>${esc(label)}</b> <span class="big">${rolls.reduce((t, x) => t + x, 0) + add}</span>
-    <span class="dim">${rolls.join('+')}${add ? R.signed(add) : ''}</span><br><span class="dim">Critical Hit: ${crit.reduce((t, x) => t + x, 0) + add}</span>`);
+  rollToast({ label, total: rolls.reduce((t, x) => t + x, 0) + add, how: `Rolled ${rolls.join(' + ')}${add ? `, ${R.signed(add)}` : ''}`, alts: [['Critical Hit', crit.reduce((t, x) => t + x, 0) + add]] });
 }
 
 /* ---------- list ---------- */
@@ -44,6 +42,15 @@ async function confirmDelete(ch) {
   if (!await ask({ title: `Delete ${ch.name}?`, text: `${account() ? 'It is deleted from your account and all your devices. ' : ''}This cannot be undone. Export the character first if you want a copy.`, ok: 'Delete character', danger: true })) return false;
   C.deleteChar(ch.id);
   return true;
+}
+
+const share = (hp, max) => Math.max(0, Math.min(1, max ? hp / max : 0));
+// One character in a list: name, build and current Hit Points. extra: a button after the link
+export function charCard(ch, extra = '') {
+  const d = C.derive(ch, get);
+  const hp = ch.hp.cur ?? d.hpMax;
+  return `<div class="pc"><a href="#/char/${esc(ch.id)}"><div class="who"><div class="name">${esc(ch.name)}</div><div class="sub">${esc(summary(ch, d))}</div></div>
+    ${d.total ? `<div class="hp"><span class="sr">Hit Points</span><b>${hp}</b> / ${d.hpMax}<span class="meter"><i style="transform:scaleX(${share(hp, d.hpMax)})"></i></span></div>` : ''}</a>${extra}</div>`;
 }
 
 export function newCharacter() {
@@ -57,9 +64,7 @@ export function renderChars(main) {
     const chars = Object.values(C.getChars()).map(C.normalize).sort(byName);
     main.innerHTML = `<div class="actions"><button type="button" class="btn primary" data-act="new">New character</button>
       <label class="btn file">Import<input type="file" accept=".json,application/json" hidden data-act="import"></label></div>
-      ${chars.length ? chars.map((ch) => `<div class="row"><a href="#/char/${esc(ch.id)}"><div class="name">${esc(ch.name)}</div>
-        <div class="sub">${esc(summary(ch, C.derive(ch, get)))}</div></a>
-        <button type="button" class="rm" data-act="delete" data-v="${esc(ch.id)}" aria-label="Delete ${esc(ch.name)}">${icon('x')}</button></div>`).join('')
+      ${chars.length ? `<div class="chars">${chars.map((ch) => charCard(ch, `<button type="button" class="rm" data-act="delete" data-v="${esc(ch.id)}" aria-label="Delete ${esc(ch.name)}">${icon('x')}</button>`)).join('')}</div>`
         : '<p class="empty">No characters yet. Make one, or import a file you exported before.</p>'}${keptLine()}`;
   };
   main.onclick = async (ev) => {
@@ -282,15 +287,16 @@ function sheetTab(ch, d) {
   const down = hp === 0;
   const open = openChoices(d);
   return `${open.length ? `<div class="box open">${section('choices', `${open.length === 1 ? '1 choice' : `${open.length} choices`} left`, '', `<ul>${open.map((c) => `<li><a href="${choiceHref(ch, c)}">${esc(choiceText(c))}</a></li>`).join('')}</ul>`, open.length <= 2)}</div>` : ''}
-    <section class="box hpbox"><div class="hpnum"><span class="lbl">Hit Points</span><b>${hp}</b> / ${d.hpMax}${ch.hp.temp ? ` <span class="temp">+${ch.hp.temp} temp</span>` : ''}</div>
+    <section class="vital"><div class="vtop">
+      <div class="hpnum"><span class="lbl">Hit Points${hp > 0 && hp <= d.hpMax / 2 ? ', Bloodied' : ''}</span><div class="vval"><b>${hp}</b> / ${d.hpMax}${ch.hp.temp ? `<span class="temp">+${ch.hp.temp} temp</span>` : ''}</div></div>
+      <div class="hd"><span class="lbl">Hit Point Dice</span><div class="vval">${d.hitDice.map((h) => `<button type="button" class="chip" data-act="hd" data-v="${h.die}"${h.used >= h.n ? ' disabled' : ''} aria-label="Spend a d${h.die}, ${h.n - h.used} of ${h.n} left">d${h.die} ${h.n - h.used}/${h.n}</button>`).join('')}</div></div></div>
+      <div class="hpbar"><i data-bar="hp" style="transform:scaleX(${share(hp, d.hpMax)})"></i></div>
       <div class="tools"><input type="number" min="1" inputmode="numeric" placeholder="Amount" data-f="hpN" value="${esc(ui.hpN)}" aria-label="Amount">
       <button type="button" data-act="dmgtake">Damage</button><button type="button" data-act="healtake">Heal</button><button type="button" data-act="temp">Temp</button></div>
-      <div class="hd">Hit Point Dice: ${d.hitDice.map((h) => `<button type="button" class="chip" data-act="hd" data-v="${h.die}"${h.used >= h.n ? ' disabled' : ''}>d${h.die} ${h.n - h.used}/${h.n}</button>`).join(' ')}
-        <span class="dim">tap to spend one</span></div>
-      ${down ? `<div class="death">Death Saves · Successes ${pips(3, ch.death.s, 'data-act="death" data-k="s"', 'Success ')}
-        Failures ${pips(3, ch.death.f, 'data-act="death" data-k="f"', 'Failure ')}</div>` : ''}</section>
-    <div class="actions${d.total < 20 ? ' four' : ''}"><button type="button" class="btn" data-act="short">Short rest</button><button type="button" class="btn" data-act="long">Long rest</button>
-      <button type="button" class="btn" data-act="initiative">Roll initiative</button>${d.total < 20 ? `<a class="btn" href="#/char/${esc(ch.id)}/levelup">Level up</a>` : ''}</div>
+      ${down ? `<div class="death"><span>Death Save successes ${pips(3, ch.death.s, 'data-act="death" data-k="s"', 'Success ')}</span>
+        <span>Failures ${pips(3, ch.death.f, 'data-act="death" data-k="f"', 'Failure ')}</span></div>` : ''}</section>
+    <div class="actions row4"><button type="button" class="btn" data-act="short">Short rest</button><button type="button" class="btn" data-act="long">Long rest</button>
+      <button type="button" class="btn" data-act="initiative" aria-label="Roll initiative and add to Combat">Initiative</button>${d.total < 20 ? `<a class="btn" href="#/char/${esc(ch.id)}/levelup">Level up</a>` : ''}</div>
     <div class="stats">
       <div class="stat"><span class="lbl">AC</span><b>${d.ac}</b><span class="dim">${esc(d.acNote)}</span></div>
       <div class="stat"><span class="lbl">Initiative</span>${rollBtn('Initiative', d.init)}</div>
@@ -300,7 +306,7 @@ function sheetTab(ch, d) {
       <div class="stat"><span class="lbl">Inspiration</span><button type="button" class="pip big${ch.insp ? ' on' : ''}" data-act="insp" aria-label="Heroic Inspiration"></button></div>
     </div>
     ${ch.exhaustion ? `<p class="warn">Exhaustion ${ch.exhaustion}: d20 tests −${2 * ch.exhaustion}, Speed −${5 * ch.exhaustion} ft (not included above).</p>` : ''}
-    <div class="abil">${R.ABILITIES.map((a) => `<div class="ab"><span class="lbl">${ab(a)}</span>
+    <div class="abil">${R.ABILITIES.map((a) => `<div class="ab"><span class="lbl"><span aria-hidden="true">${ab(a)}</span><span class="sr">${a}</span></span>
       ${rollBtn(`${a} check`, d.mods[a])}<span class="score">${d.scores[a]}</span>
       <button type="button" class="sv${d.saves[a].prof ? ' on' : ''}" data-act="roll" data-label="${a} save" data-v="${d.saves[a].bonus}">Save <b>${R.signed(d.saves[a].bonus)}</b></button></div>`).join('')}</div>
     <h3>Skills</h3><div class="skills">${Object.entries(d.skills).map(([s, k]) =>

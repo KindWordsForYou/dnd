@@ -1,6 +1,6 @@
 import { deriveKey, decryptBlob, exportKey, importKey } from './crypto.js';
 import { loadData, store, lsGet, lsSet, lsDel, pushRecent } from './store.js';
-import { renderHome, SECTIONS, CAMPAIGN, groups } from './views/home.js';
+import { renderHome, SECTIONS, CAMPAIGN, ICON_OF, groups } from './views/home.js';
 import { esc, swapTo } from './util.js';
 import { renderList, renderFavorites, renderSearch, renderRecent, renderLists, renderNamedList, renderShared } from './views/list.js';
 import { renderCompare } from './views/compare.js';
@@ -20,22 +20,73 @@ const bar = document.getElementById('bar');
 const titleEl = document.getElementById('title');
 const crumbsEl = document.getElementById('crumbs');
 const menu = document.getElementById('menu');
-const menuBtn = document.getElementById('menubtn');
+const tabbar = document.getElementById('tabbar');
+const wide = window.matchMedia('(min-width: 1060px)');
 
-// The section menu: a panel under the bar on phones, a column beside the page on wide screens (style.css)
-const item = ([n, h]) => `<li><a href="${h}">${n}</a></li>`;
+// Phones: the places used most sit in a bar at the bottom, everything else in a sheet behind "More"
+const TABS = [['Home', '#/', 'home'], ['Search', '#/search', 'search'], ['Characters', '#/chars', 'person'], ['Combat', '#/combat', 'swords']];
+tabbar.innerHTML = TABS.map(([n, h, i]) => `<a href="${h}">${icon(i)}${n}</a>`).join('')
+  + `<button id="menubtn" type="button" aria-expanded="false" aria-controls="menu">${icon('menu')}More</button>`;
+const menuBtn = document.getElementById('menubtn');
+tabbar.addEventListener('click', (ev) => { // the tab of the page already shown goes back to its top
+  if (ev.target.closest('a')?.getAttribute('href') === (location.hash || '#/')) window.scrollTo({ top: 0, behavior: 'smooth' });
+});
+
+// The section menu: that sheet on phones, a column beside the page on wide screens (style.css)
+const item = ([n, h]) => `<li><a href="${h}">${icon(ICON_OF[n] || 'book')}${n}</a></li>`;
 const fillMenu = () => {
-  menu.innerHTML = `<ul>${[['Home', '#/'], ['Search', '#/search'], ['Settings', '#/settings']].map(item).join('')}</ul>`
+  menu.innerHTML = `<div class="grab"><b>All sections</b><button type="button" class="rm" aria-label="Close">${icon('x')}</button></div><ul>${[['Home', '#/'], ['Search', '#/search'], ['Settings', '#/settings']].map(item).join('')}</ul>`
     + groups().map(([title, list]) => `<h2>${title}</h2><ul>${list.map(item).join('')}</ul>`).join('');
 };
-const setMenu = (open) => { menu.hidden = !open; menuBtn.setAttribute('aria-expanded', String(open)); };
-menuBtn.addEventListener('click', () => setMenu(menu.hidden));
-menu.addEventListener('click', (ev) => { if (ev.target.closest('a')) setMenu(false); }); // also when it is the page already shown
-document.addEventListener('click', (ev) => { if (!menu.hidden && !ev.target.closest('#menu, #menubtn')) setMenu(false); });
+const menuOpen = () => document.body.classList.contains('menu-open');
+// instant: opened or closed from the keyboard, which should not wait for a movement
+function setMenu(open, instant = false) {
+  if (open === menuOpen()) return;
+  document.body.classList.toggle('instant', instant);
+  document.body.classList.toggle('menu-open', open);
+  menuBtn.setAttribute('aria-expanded', String(open));
+  main.inert = bar.inert = tabbar.inert = open;
+  menu.style.transform = '';
+  if (open) { menu.scrollTop = 0; menu.querySelector('.rm').focus({ preventScroll: true }); } else if (menu.contains(document.activeElement)) menuBtn.focus({ preventScroll: true });
+}
+menuBtn.addEventListener('click', (ev) => setMenu(true, ev.detail === 0));
+menu.addEventListener('click', (ev) => { if (ev.target.closest('a, .rm')) setMenu(false, ev.detail === 0); }); // also when it is the page already shown
+document.getElementById('scrim').addEventListener('click', () => setMenu(false));
+wide.addEventListener('change', () => setMenu(false, true));
+
+// The sheet follows the finger on its header; a flick or a long pull closes it, anything less springs back.
+let drag = null;
+menu.addEventListener('pointerdown', (ev) => {
+  if (drag || !ev.isPrimary || !ev.target.closest('.grab') || ev.target.closest('.rm') || !menuOpen()) return;
+  const now = new DOMMatrixReadOnly(getComputedStyle(menu).transform).m42; // caught while still moving: go on from there
+  drag = { id: ev.pointerId, from: ev.clientY - now, y: now, last: ev.clientY, t: ev.timeStamp, v: 0 };
+  menu.classList.add('drag');
+  menu.style.transform = `translateY(${now}px)`;
+  menu.setPointerCapture(ev.pointerId);
+});
+menu.addEventListener('pointermove', (ev) => {
+  if (ev.pointerId !== drag?.id) return;
+  const y = ev.clientY - drag.from;
+  drag.y = y > 0 ? y : -Math.sqrt(-y); // above its place it gives way less and less
+  if (ev.timeStamp > drag.t) drag.v = (ev.clientY - drag.last) / (ev.timeStamp - drag.t);
+  Object.assign(drag, { last: ev.clientY, t: ev.timeStamp });
+  menu.style.transform = `translateY(${drag.y}px)`;
+});
+const dropMenu = (ev) => {
+  if (ev.pointerId !== drag?.id) return;
+  const { y, v, t } = drag;
+  const flick = ev.timeStamp - t < 80 ? v : 0; // held still before letting go: no flick
+  drag = null;
+  menu.classList.remove('drag');
+  if (ev.type === 'pointerup' && flick > -0.11 && (y > menu.offsetHeight * 0.35 || (y > 12 && flick > 0.11))) setMenu(false);
+  else menu.style.transform = '';
+};
+menu.addEventListener('pointerup', dropMenu);
+menu.addEventListener('pointercancel', dropMenu);
 document.addEventListener('keydown', (ev) => {
-  if (ev.key === 'Escape' && !menu.hidden) { setMenu(false); menuBtn.focus(); }
+  if (ev.key === 'Escape' && menuOpen()) setMenu(false, true);
   // "/" goes to the page's search box, or to the search page
-  if (ev.key !== '/' || ev.ctrlKey || ev.metaKey || ev.altKey || bar.hidden || document.querySelector('dialog[open]') || ev.target.closest?.('input, select, textarea')) return;
+  if (ev.key !== '/' || ev.ctrlKey || ev.metaKey || ev.altKey || bar.hidden || menuOpen() || document.querySelector('dialog[open]') || ev.target.closest?.('input, select, textarea')) return;
   ev.preventDefault();
   const box = main.querySelector('input[type=search]');
   if (box) box.focus(); else location.hash = '#/search';
@@ -181,6 +232,13 @@ function show(title, crumbs) {
     if (h === here) x.setAttribute('aria-current', 'page'); else x.removeAttribute('aria-current');
     x.classList.toggle('on', h === here || h === under);
   });
+  const tab = /^#\/chars?(\/|$)/.test(here) ? '#/chars' : /^#\/(settings|account)/.test(here) ? '' : ['#/search', '#/combat'].find((h) => h === here) || '#/';
+  tabbar.querySelectorAll('a').forEach((x) => {
+    const on = x.getAttribute('href') === tab;
+    x.classList.toggle('on', on);
+    if (on) x.setAttribute('aria-current', here === tab ? 'page' : 'true'); else x.removeAttribute('aria-current');
+  });
+  menuBtn.classList.toggle('on', !tab);
 }
 
 async function boot() {
