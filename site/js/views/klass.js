@@ -1,5 +1,5 @@
 import { store, visible } from '../store.js';
-import { esc, wrapTables } from '../util.js';
+import { esc, wrapTables, swapTo } from '../util.js';
 import { renderClassSpells } from './list.js';
 import { featureKey } from '../rules.js';
 
@@ -69,13 +69,15 @@ export function renderClass(main, slug, tab, anchor) {
   }
   const subs = (c.subclasses || []).map((id) => store.byId.get(id)).filter((e) => e && visible(e));
   const extras = (c.extras || []).map((id) => store.byId.get(id)).filter(Boolean);
-  const tabs = [['info', 'Info'], ['base', 'Base'], ['table', 'Table']]
-    .concat(subs.map((s) => [slugOf(s.id), s.name]), extras.map((x) => [slugOf(x.id), x.name]));
-  const cur = tabs.some(([k]) => k === tab) ? tab : 'info';
+  const short = (n) => n.replace(`${c.name} `, '').replace(/^Eldritch Invocation Options$/, 'Invocations').replace(/ Options$/, '');
+  const tabs = [['info', 'Overview'], ['base', 'Features'], ['table', 'Table']].concat(extras.map((x) => [slugOf(x.id), short(x.name)]));
+  const cur = tabs.some(([k]) => k === tab) || subs.some((s) => slugOf(s.id) === tab) ? tab : 'info';
   const other = subs.concat(extras).find((e) => slugOf(e.id) === cur);
   const html = other ? other.html : { info: c.info_html, base: c.base_html, table: c.table_html }[cur];
   main.innerHTML = `<div class="detail-head"><h2>${esc(c.name)}</h2>${(other || c).source === 'Unknown' ? '' : `<span class="tag">${esc((other || c).source)}</span>`}</div>
-    <div class="tabs">${tabs.map(([k, n]) => `<a href="#/class/${esc(slug)}/${esc(k)}"${k === cur ? ' class="on"' : ''}>${esc(n)}</a>`).join('')}</div>
+    <div class="tabs">${tabs.map(([k, n]) => `<a href="#/class/${esc(slug)}/${esc(k)}"${k === cur ? ' class="on" aria-current="page"' : ''}>${esc(n)}</a>`).join('')}</div>
+    ${subs.length ? `<label class="subpick">Subclass <select id="sub"><option value="info">${cur === 'info' || tabs.some(([k]) => k === cur) ? `Choose one of ${subs.length}` : `Back to ${esc(c.name)}`}</option>${subs.map((s) =>
+    `<option value="${esc(slugOf(s.id))}"${slugOf(s.id) === cur ? ' selected' : ''}>${esc(s.name)}</option>`).join('')}</select></label>` : ''}
     <div class="content">${html || '<p class="empty">Nothing here.</p>'}</div>`;
   const content = main.querySelector('.content');
   if (cur === 'spell-list') {
@@ -89,6 +91,7 @@ export function renderClass(main, slug, tab, anchor) {
     anchorHeadings(content);
   }
   wrapTables(content);
+  main.querySelector('#sub')?.addEventListener('change', (ev) => swapTo(`#/class/${slug}/${ev.target.value}`));
   main.querySelector('.tabs a.on')?.scrollIntoView({ inline: 'center', block: 'nearest' });
   if (anchor) document.getElementById(`f-${anchor}`)?.scrollIntoView();
   return c.name;

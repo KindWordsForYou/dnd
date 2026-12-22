@@ -1,7 +1,7 @@
 import { store, getEnabledSources, setSourceEnabled, lsGet, lsSet, lsDel } from '../store.js';
 import { esc } from '../util.js';
 import { accountsOn, account } from '../sync.js';
-import { section, rememberSection } from './charui.js';
+import { section, rememberSection, ask, toast } from './charui.js';
 import { keptLine } from './account.js';
 
 // Everything the app keeps on this device, except the password key.
@@ -20,13 +20,13 @@ async function restore(file) {
   try {
     const o = JSON.parse(await file.text());
     if (o?.app !== 'dnd2024' || typeof o.data !== 'object') throw new Error('not a backup');
-    if (!confirm('Replace characters, lists, favorites and settings on this device with the backup?')) return;
+    if (!await ask({ title: 'Restore this backup?', text: 'It replaces the characters, lists, favorites and settings on this device.', ok: 'Restore', danger: true })) return;
     for (const k of BACKUP_KEYS) {
       if (typeof o.data[k] === 'string') { JSON.parse(o.data[k]); lsSet(k, o.data[k]); }
     }
     location.reload();
   } catch {
-    alert('That file is not a backup from this app.');
+    toast('That file is not a backup from this app. Pick a file saved with Back up.');
   }
 }
 

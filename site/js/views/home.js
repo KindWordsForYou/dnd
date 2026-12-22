@@ -1,25 +1,55 @@
-import { setSearch } from './list.js';
+import { quickResults, setSearch } from './list.js';
+import { summary, newCharacter } from './chars.js';
+import { flipStar, byName, get } from './charui.js';
 import { store } from '../store.js';
+import { esc } from '../util.js';
+import * as C from '../character.js';
 
 // The group's own campaign, one rule group per subdivision (built from scraper/campaign.py).
 export const CAMPAIGN = ['Lore', 'Gods', 'Nations', 'Cities', 'Regions'].map((g) => [g, `#/list/rule/${g}`]);
 const hasCampaign = (g) => (store.byType.get('rule') || []).some((e) => e.group === g && e.id.startsWith('campaign/'));
 
-export const SECTIONS = [
-  ['Characters', '#/chars'], ['Classes', '#/list/class'], ['Class Features', '#/list/feature'], ['Species', '#/list/species'], ['Backgrounds', '#/list/background'],
-  ['Feats', '#/list/feat'], ['Spells', '#/list/spell'], ['Items', '#/list/item'], ['Monsters', '#/list/monster'],
-  ['Conditions', '#/list/rule/Conditions'], ['Rules Glossary', '#/list/rule/Glossary'],
-  ['Unearthed Arcana', '#/list/rule/Unearthed Arcana'], ['Favorites', '#/favorites'], ['Lists', '#/lists'],
-  ['Recent', '#/recent'], ['Compare', '#/compare'], ['Combat', '#/combat'], ['Search', '#/search'], ['Settings', '#/settings'],
-];
+const LOOKUP = [['Spells', '#/list/spell'], ['Items', '#/list/item'], ['Monsters', '#/list/monster'],
+  ['Conditions', '#/list/rule/Conditions'], ['Rules Glossary', '#/list/rule/Glossary'], ['Unearthed Arcana', '#/list/rule/Unearthed Arcana']];
+const TABLE = [['Characters', '#/chars'], ['Combat', '#/combat'], ['Favorites', '#/favorites'], ['Lists', '#/lists'], ['Recent', '#/recent'], ['Compare', '#/compare']];
+const OPTIONS = [['Classes', '#/list/class'], ['Class Features', '#/list/feature'], ['Species', '#/list/species'], ['Backgrounds', '#/list/background'], ['Feats', '#/list/feat']];
+export const SECTIONS = [...LOOKUP, ...TABLE, ...OPTIONS, ['Search', '#/search'], ['Settings', '#/settings']];
+
+// Sections by what they are for: [title, [[name, href]]]. Home and the menu show the same groups.
+export const groups = () => [['Look up', LOOKUP], ['At the table', TABLE], ['Campaign', CAMPAIGN.filter(([g]) => hasCampaign(g))], ['Character options', OPTIONS]]
+  .filter(([, list]) => list.length);
+
+const SHOWN = 4; // characters on the home page
+function charsHtml() {
+  const chars = Object.values(C.getChars()).map(C.normalize).sort(byName);
+  const more = chars.length > SHOWN ? `<a href="#/chars">All ${chars.length}</a>` : '';
+  return `<div class="hhead"><h2>Characters</h2>${more}<button type="button" class="chip" id="newchar">New character</button></div>
+    ${chars.length ? `<div class="hchars">${chars.slice(0, SHOWN).map((ch) => `<div class="row"><a href="#/char/${esc(ch.id)}"><div class="name">${esc(ch.name)}</div>
+      <div class="sub">${esc(summary(ch, C.derive(ch, get)))}</div></a></div>`).join('')}</div>`
+    : '<p class="hint">Build a character here and its sheet opens from this page.</p>'}`;
+}
 
 export function renderHome(main) {
-  main.innerHTML = '<form class="hsearch" role="search"><input type="search" placeholder="Search everything" aria-label="Search everything"></form>'
-    + (CAMPAIGN.some(([g]) => hasCampaign(g)) ? '<h2>Campaign</h2><nav class="home">'
-      + CAMPAIGN.filter(([g]) => hasCampaign(g)).map(([n, h]) => `<a href="${h}">${n}</a>`).join('') + '</nav><h2>Rules</h2>' : '')
-    + '<nav class="home">' + SECTIONS.filter(([n]) => n !== 'Search').map(([n, h]) => `<a href="${h}">${n}</a>`).join('') + '</nav>';
-  const go = (q) => { setSearch(q); location.hash = '#/search'; };
-  main.querySelector('input').addEventListener('input', (ev) => go(ev.target.value));
-  main.querySelector('form').addEventListener('submit', (ev) => { ev.preventDefault(); go(ev.target.querySelector('input').value); });
+  main.innerHTML = `<form class="hsearch" role="search"><input type="search" placeholder="Search everything" aria-label="Search everything" autocomplete="off" value="${esc(history.state?.q || '')}"></form>
+    <div id="found" aria-live="polite"></div>
+    <div id="sections">${charsHtml()}${groups().map(([title, list]) => `<h2>${title}</h2><nav class="home" aria-label="${title}">${
+    list.filter(([n]) => n !== 'Characters').map(([n, h]) => `<a href="${h}">${n}</a>`).join('')}</nav>`).join('')}</div>`;
+  const box = main.querySelector('input');
+  const found = main.querySelector('#found');
+  // Results show in place while typing; the text is kept with this page, so coming back from a result finds it again.
+  const draw = () => {
+    const q = box.value.trim();
+    main.querySelector('#sections').hidden = !!q;
+    found.innerHTML = q ? quickResults(q) : '';
+  };
+  box.addEventListener('input', () => { history.replaceState({ ...history.state, q: box.value }, ''); draw(); });
+  main.querySelector('form').addEventListener('submit', (ev) => { ev.preventDefault(); box.blur(); if (box.value.trim()) { setSearch(box.value.trim()); location.hash = '#/search'; } });
+  found.addEventListener('click', (ev) => {
+    const star = ev.target.closest('.star');
+    if (star) flipStar(star);
+    if (ev.target.closest('.allhits')) setSearch(box.value.trim());
+  });
+  main.querySelector('#newchar').addEventListener('click', newCharacter);
+  draw();
   return 'D&D 2024';
 }

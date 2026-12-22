@@ -89,10 +89,13 @@ export function applyFilters(entries, f = {}) {
     tri(f.cursed, e.cursed) &&
     (unset(f.category) || e.category === f.category));
   const byName = (a, b) => a.name.localeCompare(b.name);
+  const rank = (e) => { const i = e.name.toLowerCase().indexOf(q); return i === 0 ? 0 : /[^a-z0-9'’]/i.test(e.name[i - 1] || '') ? 1 : 2; };
   const sorts = {
     za: (a, b) => byName(b, a),
     level: (a, b) => (a.level ?? 0) - (b.level ?? 0) || byName(a, b),
     cr: (a, b) => (a.cr_num ?? 0) - (b.cr_num ?? 0) || byName(a, b),
+    // names that start with the query, then names with a word that does, then the rest
+    best: (a, b) => rank(a) - rank(b) || byName(a, b),
     none: () => 0, // keep the given order (recently viewed)
   };
   return out.sort(sorts[f.sort] || byName);

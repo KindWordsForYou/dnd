@@ -4,7 +4,7 @@ import * as C from '../character.js';
 import { addCombatant } from './combat.js';
 import { keptLine } from './account.js';
 import { account } from '../sync.js';
-import { get, byName, all, link, ab, ORD, ranked, details, icon, removeBtn, toast, ask, redraw, patch, section, setSections, rememberSection } from './charui.js';
+import { get, byName, all, link, ab, ORD, ranked, details, icon, removeBtn, toast, dropUndo, ask, redraw, patch, section, setSections, rememberSection } from './charui.js';
 import { STEPS, buildView, buildClick, buildChange, buildInput, settle, renderLevelUp, openChoices, choiceHref, choiceText, sourcesHtml } from './build.js';
 
 const TABS = [['sheet', 'Sheet'], ['features', 'Features'], ['spells', 'Spells'], ['gear', 'Gear'], ['notes', 'Notes'], ['build', 'Build']];
@@ -39,20 +39,35 @@ function rollDamage(label, expr) {
 
 /* ---------- list ---------- */
 
+// Asks first; true when the character was deleted.
+async function confirmDelete(ch) {
+  if (!await ask({ title: `Delete ${ch.name}?`, text: `${account() ? 'It is deleted from your account and all your devices. ' : ''}This cannot be undone. Export the character first if you want a copy.`, ok: 'Delete character', danger: true })) return false;
+  C.deleteChar(ch.id);
+  return true;
+}
+
+export function newCharacter() {
+  const ch = C.newChar();
+  C.saveChar(ch);
+  location.hash = `#/char/${ch.id}/build`;
+}
+
 export function renderChars(main) {
   const draw = () => {
     const chars = Object.values(C.getChars()).map(C.normalize).sort(byName);
-    main.innerHTML = `<div class="actions"><button type="button" class="btn" data-act="new">New character</button>
+    main.innerHTML = `<div class="actions"><button type="button" class="btn primary" data-act="new">New character</button>
       <label class="btn file">Import<input type="file" accept=".json,application/json" hidden data-act="import"></label></div>
       ${chars.length ? chars.map((ch) => `<div class="row"><a href="#/char/${esc(ch.id)}"><div class="name">${esc(ch.name)}</div>
-        <div class="sub">${esc(summary(ch, C.derive(ch, get)))}</div></a></div>`).join('')
+        <div class="sub">${esc(summary(ch, C.derive(ch, get)))}</div></a>
+        <button type="button" class="rm" data-act="delete" data-v="${esc(ch.id)}" aria-label="Delete ${esc(ch.name)}">${icon('x')}</button></div>`).join('')
         : '<p class="empty">No characters yet. Make one, or import a file you exported before.</p>'}${keptLine()}`;
   };
-  main.onclick = (ev) => {
-    if (ev.target.closest('[data-act="new"]')) {
-      const ch = C.newChar();
-      C.saveChar(ch);
-      location.hash = `#/char/${ch.id}/build`;
+  main.onclick = async (ev) => {
+    if (ev.target.closest('[data-act="new"]')) newCharacter();
+    const del = ev.target.closest('[data-act="delete"]');
+    if (del) {
+      const ch = C.getChar(del.dataset.v);
+      if (!ch || await confirmDelete(ch)) draw();
     }
   };
   main.onchange = async (ev) => {
@@ -102,6 +117,7 @@ export function renderChar(main, id, tab = 'sheet', step = '') {
     rememberSection(ev);
     const t = ev.target.closest('[data-act]');
     if (!t || ['INPUT', 'SELECT', 'TEXTAREA', 'LABEL'].includes(t.tagName)) return;
+    dropUndo();
     const d = C.derive(ch, get);
     const r = await buildClick(ch, d, t) ?? await handle(ch, d, t);
     if (r === 'gone' || r === false) return;
@@ -111,6 +127,7 @@ export function renderChar(main, id, tab = 'sheet', step = '') {
   main.onchange = (ev) => {
     const t = ev.target;
     if (!t.dataset.act && !t.dataset.f && !t.dataset.asi && !t.dataset.pick) return;
+    dropUndo();
     const d = C.derive(ch, get);
     if (!buildChange(ch, d, t) && set(ch, d, t) === false) return;
     save();
@@ -137,10 +154,12 @@ async function handle(ch, d, t) {
   const a = t.dataset.act;
   const v = t.dataset.v;
   const n = Number(v);
+  const before = JSON.stringify(ch);
+  const undo = () => { C.saveChar(C.normalize(JSON.parse(before))); window.dispatchEvent(new CustomEvent('dnd-refresh')); };
   if (a === 'roll') rollCheck(t.dataset.label, n);
   else if (a === 'dmg') rollDamage(t.dataset.label, v);
-  else if (a === 'short') { C.shortRest(ch, d); toast('<b>Short Rest</b> finished. Spend Hit Point Dice if you need healing.'); }
-  else if (a === 'long') { C.longRest(ch, d); toast('<b>Long Rest</b> finished. Hit Points, Hit Point Dice, spell slots and uses restored.'); }
+  else if (a === 'short') { C.shortRest(ch, d); toast('<b>Short Rest</b> finished. Spend Hit Point Dice if you need healing.', undo); }
+  else if (a === 'long') { C.longRest(ch, d); toast('<b>Long Rest</b> finished. Hit Points, Hit Point Dice, spell slots and uses restored.', undo); }
   else if (a === 'hd') {
     const got = await ask({ title: 'Spend a Hit Point Die', text: `Your Constitution modifier (${R.signed(d.mods.Constitution)}) is added to the roll.`, ok: 'Heal',
       fields: [{ name: 'roll', label: `d${n} roll`, type: 'number', min: 1, max: n, roll: n }] });
@@ -181,13 +200,13 @@ async function handle(ch, d, t) {
     return false;
   } else if (a === 'sections') { setSections(v === 'open', t.dataset.k.split(',')); return 'view'; }
   else if (a === 'spelllv') { ui.spellLv = v === 'all' ? null : n; return 'view'; }
-  else if (a === 'rmspell') ch.spells = ch.spells.filter((s) => s.id !== v);
+  else if (a === 'rmspell') { ch.spells = ch.spells.filter((s) => s.id !== v); toast(`Removed <b>${esc(get(v)?.name)}</b>.`, undo); }
   else if (a === 'addspell') {
     // casters other than the Wizard (who prepares from a spellbook) have what they learn prepared
     const room = d.casting.length && !d.casting.some((c) => c.name === 'Wizard') && d.spellCount.prepared < d.casting.reduce((t2, c) => t2 + c.prepared, 0);
     if (!ch.spells.some((s) => s.id === v)) ch.spells.push({ id: v, prep: !!room && get(v)?.level > 0 });
   }
-  else if (a === 'rmitem') ch.items.splice(n, 1);
+  else if (a === 'rmitem') { const [it] = ch.items.splice(n, 1); toast(`Removed <b>${esc(get(it.id)?.name || it.name)}</b>.`, undo); }
   else if (a === 'additem') ch.items.push({ id: v, qty: 1, eq: false, att: false, bonus: R.nameBonus(get(v)?.name) });
   else if (a === 'customitem') {
     const name = (await ask({ title: 'Add your own item', ok: 'Add item', fields: [{ name: 'name', label: 'Item name' }] }))?.name.trim();
@@ -206,8 +225,7 @@ async function handle(ch, d, t) {
     download(`${ch.name.replace(/[^\w-]+/g, '_') || 'character'}.json`, { character: ch });
     return false;
   } else if (a === 'delete') {
-    if (!await ask({ title: `Delete ${ch.name}?`, text: `${account() ? 'It is deleted from your account and all your devices. ' : ''}This cannot be undone. Export the character first if you want a copy.`, ok: 'Delete character', danger: true })) return false;
-    C.deleteChar(ch.id);
+    if (!await confirmDelete(ch)) return false;
     location.hash = '#/chars';
     return 'gone';
   } else return false;
@@ -263,10 +281,7 @@ function sheetTab(ch, d) {
   const hp = ch.hp.cur ?? d.hpMax;
   const down = hp === 0;
   const open = openChoices(d);
-  return `${open.length ? `<section class="box open"><h3>${open.length === 1 ? '1 choice' : `${open.length} choices`} left</h3><ul>${open.map((c) => `<li><a href="${choiceHref(ch, c)}">${esc(choiceText(c))}</a></li>`).join('')}</ul></section>` : ''}
-    <div class="actions">${d.total < 20 ? `<a class="btn" href="#/char/${esc(ch.id)}/levelup">Level up</a>` : ''}
-      <button type="button" class="btn" data-act="short">Short rest</button><button type="button" class="btn" data-act="long">Long rest</button>
-      <button type="button" class="btn" data-act="initiative">Roll initiative</button></div>
+  return `${open.length ? `<div class="box open">${section('choices', `${open.length === 1 ? '1 choice' : `${open.length} choices`} left`, '', `<ul>${open.map((c) => `<li><a href="${choiceHref(ch, c)}">${esc(choiceText(c))}</a></li>`).join('')}</ul>`, open.length <= 2)}</div>` : ''}
     <section class="box hpbox"><div class="hpnum"><span class="lbl">Hit Points</span><b>${hp}</b> / ${d.hpMax}${ch.hp.temp ? ` <span class="temp">+${ch.hp.temp} temp</span>` : ''}</div>
       <div class="tools"><input type="number" min="1" inputmode="numeric" placeholder="Amount" data-f="hpN" value="${esc(ui.hpN)}" aria-label="Amount">
       <button type="button" data-act="dmgtake">Damage</button><button type="button" data-act="healtake">Heal</button><button type="button" data-act="temp">Temp</button></div>
@@ -274,6 +289,8 @@ function sheetTab(ch, d) {
         <span class="dim">tap to spend one</span></div>
       ${down ? `<div class="death">Death Saves · Successes ${pips(3, ch.death.s, 'data-act="death" data-k="s"', 'Success ')}
         Failures ${pips(3, ch.death.f, 'data-act="death" data-k="f"', 'Failure ')}</div>` : ''}</section>
+    <div class="actions${d.total < 20 ? ' four' : ''}"><button type="button" class="btn" data-act="short">Short rest</button><button type="button" class="btn" data-act="long">Long rest</button>
+      <button type="button" class="btn" data-act="initiative">Roll initiative</button>${d.total < 20 ? `<a class="btn" href="#/char/${esc(ch.id)}/levelup">Level up</a>` : ''}</div>
     <div class="stats">
       <div class="stat"><span class="lbl">AC</span><b>${d.ac}</b><span class="dim">${esc(d.acNote)}</span></div>
       <div class="stat"><span class="lbl">Initiative</span>${rollBtn('Initiative', d.init)}</div>
@@ -285,10 +302,10 @@ function sheetTab(ch, d) {
     ${ch.exhaustion ? `<p class="warn">Exhaustion ${ch.exhaustion}: d20 tests −${2 * ch.exhaustion}, Speed −${5 * ch.exhaustion} ft (not included above).</p>` : ''}
     <div class="abil">${R.ABILITIES.map((a) => `<div class="ab"><span class="lbl">${ab(a)}</span>
       ${rollBtn(`${a} check`, d.mods[a])}<span class="score">${d.scores[a]}</span>
-      <span class="sv${d.saves[a].prof ? ' on' : ''}">Save ${rollBtn(`${a} save`, d.saves[a].bonus)}</span></div>`).join('')}</div>
+      <button type="button" class="sv${d.saves[a].prof ? ' on' : ''}" data-act="roll" data-label="${a} save" data-v="${d.saves[a].bonus}">Save <b>${R.signed(d.saves[a].bonus)}</b></button></div>`).join('')}</div>
     <h3>Skills</h3><div class="skills">${Object.entries(d.skills).map(([s, k]) =>
-      `<div class="sk"><span class="pr p${k.prof}" title="${esc(k.src)}"></span>${rollBtn(s, k.bonus)} <span>${esc(s)}${k.prof ? `<span class="sr"> (${['', 'proficient', 'Expertise'][k.prof]})</span>` : ''}</span> <span class="dim">${ab(k.ability)}</span></div>`).join('')}</div>
-    <p class="legend"><span class="pr p1"></span> Proficient <span class="pr p2"></span> Expertise</p>
+      `<button type="button" class="sk" data-act="roll" data-label="${esc(s)}" data-v="${k.bonus}" title="${esc(k.src)}"><span class="pr p${k.prof}"></span><b class="rb">${R.signed(k.bonus)}</b> <span class="skn">${esc(s)}${k.prof ? `<span class="sr"> (${['', 'proficient', 'Expertise'][k.prof]})</span>` : ''}</span> <span class="dim">${ab(k.ability)}</span></button>`).join('')}</div>
+    <p class="legend">Tap a number to roll it. <span class="pr p1"></span> Proficient <span class="pr p2"></span> Expertise</p>
     <dl class="facts">${[['Languages', d.langs], ['Tools', d.tools]].filter(([, l]) => l.length).map(([k, l]) => `<div><dt>${k}</dt><dd>${esc(l.join(', '))}</dd></div>`).join('')}</dl>
     ${section('sources', 'Proficiencies by source', '', sourcesHtml(d) || '<p class="empty">None yet.</p>', false)}
     ${d.attacks.length ? `<h3>Attacks</h3>${d.attacks.map((w) => `<div class="atk"><a href="#/e/${esc(w.id)}">${esc(w.name)}</a>
@@ -364,7 +381,7 @@ function featuresTab(ch, d) {
   const btn = (v, text) => `<button type="button" class="chip" data-act="sections" data-v="${v}" data-k="${esc(secs.map(([k]) => k).join(','))}">${text}</button>`;
   return `<div class="actions end">${btn('open', 'Expand all')}${btn('close', 'Collapse all')}</div>
     ${secs.map((x) => section(...x)).join('')}
-    <p class="hint">To add another option or feature to this list, open its page and use "Character…". Browse them under <a href="#/list/feature">Class Features</a>.</p>`;
+    <p class="hint">To add another option or feature to this list, open its page and use "Add to character". Browse them under <a href="#/list/feature">Class Features</a>.</p>`;
 }
 
 function spellsTab(ch, d) {
@@ -375,7 +392,8 @@ function spellsTab(ch, d) {
   for (const s of spells) (groups[s.e.level] ||= []).push(s);
   return `${d.casting.length ? `<div class="cast">${d.casting.map((c) => `<div><b>${esc(c.name)}</b>${c.ability ? ` ${ab(c.ability)}, save DC <b>${c.dc}</b>, attack ${rollBtn(`${c.name} spell attack`, c.attack)}` : ''}
 </div>`).join('')}</div>
-      <div class="tally">${tally('Cantrips', d.spellCount.cantrips, d.casting.reduce((t, c) => t + c.cantrips, 0))}${tally('Prepared', d.spellCount.prepared, d.casting.reduce((t, c) => t + c.prepared, 0))}</div>` : '<p class="dim">No spellcasting class. Spells from feats or items can still be listed here.</p>'}
+      <div class="tally">${tally('Cantrips', d.spellCount.cantrips, d.casting.reduce((t, c) => t + c.cantrips, 0))}${tally('Prepared', d.spellCount.prepared, d.casting.reduce((t, c) => t + c.prepared, 0))}</div>
+      ${spells.some((s) => s.e.level > 0) ? '<p class="hint">Tick the spells you have prepared.</p>' : ''}` : '<p class="dim">No spellcasting class. Spells from feats or items can still be listed here.</p>'}
     ${d.slots.some(Boolean) || d.pact ? slotsHtml(ch, d) : ''}
     ${Object.keys(groups).sort((a, b) => a - b).map((lv) => `<h3>${lv === '0' ? 'Cantrips' : `${ORD[lv - 1]} level`}</h3>${groups[lv].map((s) => `<div class="line">
       ${lv === '0' ? '' : `<input type="checkbox" data-act="prep" data-v="${esc(s.id)}"${s.prep ? ' checked' : ''} aria-label="${esc(s.e.name)} prepared" title="Prepared">`}

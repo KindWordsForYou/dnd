@@ -1,4 +1,4 @@
-import { store, visible, readJSON, writeJSON } from '../store.js';
+import { store, visible, readJSON, writeJSON, toggleFavorite } from '../store.js';
 import { esc, wrapTables } from '../util.js';
 import * as R from '../rules.js';
 
@@ -17,24 +17,47 @@ export const details = (summaryHtml, body) => `<details><summary>${summaryHtml}<
 const ICONS = {
   check: '<path d="M4 12.5l5 5L20 6.5"/>', x: '<path d="M6 6l12 12M18 6L6 18"/>', down: '<path d="M5 9l7 7 7-7"/>',
   plus: '<path d="M12 5v14M5 12h14"/>', minus: '<path d="M5 12h14"/>', open: '<circle cx="12" cy="12" r="7.5"/>',
+  star: '<path d="M12 3.6l2.6 5.4 5.9.8-4.3 4.1 1.1 5.9L12 17l-5.3 2.8 1.1-5.9L3.5 9.8l5.9-.8z"/>', home: '<path d="M4 11.5L12 4.5l8 7M6.5 10v9.5h11V10"/>',
 };
 export const icon = (n) => `<svg class="ic ic-${n}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[n]}</svg>`;
 export const removeBtn = (act, v, label) => `<button type="button" class="rm" data-act="${act}" data-v="${esc(v)}" aria-label="Remove ${esc(label)}">${icon('x')}</button>`;
 
+export const starBtn = (e, on) => `<button type="button" class="star${on ? ' on' : ''}" data-id="${esc(e.id)}" aria-pressed="${on}" aria-label="Favorite: ${esc(e.name)}">${icon('star')}</button>`;
+export function flipStar(b) {
+  const on = toggleFavorite(b.dataset.id);
+  b.classList.toggle('on', on);
+  b.setAttribute('aria-pressed', String(on));
+  return on;
+}
+
 let toastTimer;
-export function toast(html) {
+let undoFn = null;
+// undo: function that takes the change back; shows an Undo button
+export function toast(html, undo = null) {
   let t = document.getElementById('toast');
   if (!t) {
     t = document.createElement('div');
     t.id = 'toast';
     t.setAttribute('role', 'status');
-    t.addEventListener('click', () => t.classList.remove('show'));
+    t.addEventListener('click', (ev) => {
+      t.classList.remove('show');
+      if (ev.target.closest('.undo')) undoFn?.();
+      undoFn = null;
+    });
     document.body.append(t);
   }
-  t.innerHTML = html;
+  undoFn = undo;
+  t.innerHTML = undo ? `<span>${html}</span><button type="button" class="undo">Undo</button>` : html;
+  t.classList.toggle('hasundo', !!undo);
   t.classList.add('show');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => t.classList.remove('show'), 6000);
+  toastTimer = setTimeout(() => t.classList.remove('show'), undo ? 9000 : 6000);
+}
+// Something else changed since: an older Undo would take that back too.
+export function dropUndo() {
+  if (!undoFn) return;
+  undoFn = null;
+  document.getElementById('toast').classList.remove('show');
 }
 
 // A small form in a dialog. fields: [{name, label, type, min, max, value, options: [[value, label]], roll: die size}]

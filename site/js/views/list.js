@@ -1,7 +1,8 @@
-import { store, visible, getFavorites, toggleFavorite, getRecent, getLists, setList } from '../store.js';
+import { store, visible, getFavorites, getRecent, getLists, setList } from '../store.js';
 import { applyFilters, itemMeta, ITEM_KINDS, RARITIES, ARMOR_CATS, WEAPON_RANGES, WEAPON_CATS, CAST_TIMES, SIZES } from '../filters.js';
-import { esc, featureLine } from '../util.js';
+import { esc, featureLine, swapTo } from '../util.js';
 import { shareHash } from '../share.js';
+import { ask, toast, icon, starBtn, flipStar } from './charui.js';
 
 const TITLES = { spell: 'Spells', item: 'Items', feat: 'Feats', background: 'Backgrounds', species: 'Species', class: 'Classes', rule: 'Rules', monster: 'Monsters', feature: 'Class Features' };
 const GROUP_TITLES = { Glossary: 'Rules Glossary' };
@@ -13,7 +14,7 @@ const state = {}; // filter state per list key, kept while the app stays open
 
 const uniq = (list, f) => [...new Set(list.flatMap((e) => [].concat(f(e) ?? [])))].filter((x) => x !== '' && x != null);
 const sorted = (a) => a.sort((x, y) => String(x).localeCompare(String(y), undefined, { numeric: true }));
-const TRI = ['any', 'yes', 'no'];
+const TRI = [['any', 'Any'], ['yes', 'Yes'], ['no', 'No']];
 
 // Filter panel fields per type: [key, label, options | 'check' | 'tri']
 function fields(type, entries, f = {}) {
@@ -67,16 +68,16 @@ export function subline(e) {
 function row(e, favs, opts = {}) {
   let third = '';
   if (e.type === 'spell') {
-    third = `<span>${esc(e.classes.join(', '))}</span><span>${esc(e.casting_time)}${e.concentration ? ' <b>C</b>' : ''}</span>`;
+    third = `<span>${esc(e.classes.join(', '))}</span><span>${esc(e.casting_time.split(',')[0])}${e.concentration ? ', Concentration' : ''}</span>`;
   } else if (e.type === 'item') {
     third = `<span>${e.source === 'Unknown' ? '' : esc(e.source)}</span><span>${e.attunement ? 'Attunement' : ''}</span>`;
   } else if (e.type === 'monster') {
     third = `<span>AC ${esc(e.ac)} · HP ${esc(e.hp)}</span><span>${esc(e.xp.toLocaleString())} XP</span>`;
   }
   const kind = opts.mixed ? ` <span class="kind">${esc(typeOf(e))}</span>` : '';
-  const rm = opts.remove ? `<button class="rm" data-id="${esc(e.id)}" aria-label="Remove from list">✕</button>` : '';
+  const rm = opts.remove ? `<button class="rm" data-id="${esc(e.id)}" aria-label="Remove ${esc(e.name)} from the list">${icon('x')}</button>` : '';
   return `<div class="row"><a href="#/e/${esc(e.id)}"><div class="name">${esc(e.name)}${kind}</div>${subline(e) ? `<div class="sub">${esc(subline(e))}</div>` : ''}${third ? `<div class="third">${third}</div>` : ''}</a>
-    <button class="star${favs.has(e.id) ? ' on' : ''}" data-id="${esc(e.id)}" aria-label="Favorite">${favs.has(e.id) ? '★' : '☆'}</button>${rm}</div>`;
+    ${starBtn(e, favs.has(e.id))}${rm}</div>`;
 }
 
 function build(main, key, type, all, opts = {}) {
@@ -87,59 +88,95 @@ function build(main, key, type, all, opts = {}) {
   const optHtml = (cur, vals) => `<option value="">Any</option>` + vals.map((v) => `<option${String(cur) === String(v) ? ' selected' : ''}>${esc(v)}</option>`).join('');
   const panelHtml = () => fields(type, all, f).map(([k, label, o]) => {
     if (o === 'check') return `<label class="chk"><input type="checkbox" data-k="${k}"${f[k] ? ' checked' : ''}> ${label}</label>`;
-    if (o === 'tri') return `<label>${label}<select data-k="${k}">${TRI.map((v) => `<option${(f[k] || 'any') === v ? ' selected' : ''}>${v}</option>`).join('')}</select></label>`;
+    if (o === 'tri') return `<label>${label}<select data-k="${k}">${TRI.map(([v, l]) => `<option value="${v}"${(f[k] || 'any') === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label>`;
     return `<label>${label}<select data-k="${k}">${optHtml(f[k] ?? '', o)}</select></label>`;
   }).join('');
-  main.innerHTML = `${opts.header || ''}<div class="tools"><input type="search" id="q" placeholder="${opts.needQuery ? 'Search everything' : 'Search'}" value="${esc(f.q || '')}">
+  const active = () => fields(type, all, f).filter(([k]) => f[k] && f[k] !== 'any');
+  const chipText = ([k, label, o]) => (o === 'check' ? label : o === 'tri' ? `${label}: ${f[k]}` : k === 'level' ? (f[k] === '0' ? 'Cantrips' : `Level ${f[k]}`) : k === 'cr' ? `CR ${f[k]}` : f[k]);
+  const set = (k, v) => {
+    f[k] = v;
+    if (k === 'itemType' || (type === 'feature' && k === 'cls')) { // sub-filters depend on this one: drop stale ones
+      delete f.armorCat; delete f.weaponRange; delete f.weaponCat;
+      if (k === 'cls') delete f.category;
+      return true;
+    }
+    return false;
+  };
+  main.innerHTML = `${opts.header || ''}<div class="toolbar"><div class="tools"><input type="search" id="q" placeholder="${opts.needQuery ? 'Search everything' : 'Search by name'}" aria-label="${opts.needQuery ? 'Search everything' : 'Search by name'}" autocomplete="off" value="${esc(f.q || '')}">
     <select id="sort" aria-label="Sort">${sorts.map(([v, l]) => `<option value="${v}"${f.sort === v ? ' selected' : ''}>${l}</option>`).join('')}</select>
-    ${hasFilters ? '<button type="button" id="ftoggle">Filter</button>' : ''}</div>
-    <div class="panel" id="panel" hidden>${panelHtml()}</div><div class="count" id="count"></div><div id="rows"></div>`;
+    ${hasFilters ? '<button type="button" id="ftoggle" aria-expanded="false" aria-controls="panel"></button>' : ''}</div></div>
+    <div class="panel" id="panel" hidden>${panelHtml()}</div><div class="countline"><span class="count" id="count" role="status"></span><span id="chips"></span></div><div id="rows"></div>`;
   const rows = main.querySelector('#rows');
+  const panel = main.querySelector('#panel');
   const draw = () => {
+    const on = active();
+    const fbtn = main.querySelector('#ftoggle');
+    if (fbtn) { fbtn.textContent = on.length ? `Filters (${on.length})` : 'Filters'; fbtn.classList.toggle('on', on.length > 0); }
+    // what narrows the list stays visible when the panel is closed
+    main.querySelector('#chips').innerHTML = on.map((x) => `<button type="button" class="chip" data-off="${x[0]}" aria-label="Remove filter ${esc(chipText(x))}">${esc(chipText(x))}${icon('x')}</button>`).join('')
+      + (on.length > 1 ? '<button type="button" class="linkbtn" data-clear>Clear all</button>' : '');
     if (opts.needQuery && !(f.q || '').trim()) {
       main.querySelector('#count').textContent = '';
-      rows.innerHTML = '<p class="empty">Type a name to search all sections.</p>';
+      rows.innerHTML = '<p class="empty">Type a name to search spells, items, monsters, rules and everything else.</p>';
       return;
     }
     const list = applyFilters(all, f);
     main.querySelector('#count').textContent = `${list.length} ${list.length === 1 ? 'entry' : 'entries'}`;
     const favs = getFavorites();
-    rows.innerHTML = list.length ? list.map((e) => row(e, favs, opts)).join('') : '<p class="empty">Nothing here.</p>';
+    rows.innerHTML = list.length ? list.map((e) => row(e, favs, opts)).join('')
+      : on.length || f.q ? '<p class="empty">Nothing matches.</p><div class="actions"><button type="button" class="btn" data-clear>Clear search and filters</button></div>'
+        : `<p class="empty">${opts.empty || 'Nothing here.'}</p>`;
   };
+  const clear = () => { for (const [k] of active()) delete f[k]; f.q = ''; main.querySelector('#q').value = ''; panel.innerHTML = panelHtml(); draw(); };
   main.querySelector('#q').addEventListener('input', (ev) => { f.q = ev.target.value; draw(); });
   main.querySelector('#sort').addEventListener('change', (ev) => { f.sort = ev.target.value; draw(); });
-  main.querySelector('#ftoggle')?.addEventListener('click', () => { const p = main.querySelector('#panel'); p.hidden = !p.hidden; });
-  main.querySelector('#panel').addEventListener('change', (ev) => {
+  main.querySelector('#ftoggle')?.addEventListener('click', (ev) => {
+    panel.hidden = !panel.hidden;
+    ev.currentTarget.setAttribute('aria-expanded', String(!panel.hidden));
+    if (!panel.hidden) panel.scrollIntoView({ block: 'nearest' }); // the button sticks to the top of a long list, the panel doesn't
+  });
+  panel.addEventListener('change', (ev) => {
     const k = ev.target.dataset.k;
-    f[k] = ev.target.type === 'checkbox' ? ev.target.checked : ev.target.value;
-    if (k === 'itemType' || (type === 'feature' && k === 'cls')) { // sub-filters depend on this one: drop stale ones, redraw the panel
-      delete f.armorCat; delete f.weaponRange; delete f.weaponCat;
-      if (k === 'cls') delete f.category;
-      ev.currentTarget.innerHTML = panelHtml();
+    if (set(k, ev.target.type === 'checkbox' ? ev.target.checked : ev.target.value)) {
+      panel.innerHTML = panelHtml();
+      panel.querySelector(`[data-k="${k}"]`)?.focus();
     }
     draw();
   });
+  main.querySelector('.countline').addEventListener('click', (ev) => {
+    if (ev.target.closest('[data-clear]')) { for (const [k] of active()) delete f[k]; } else {
+      const k = ev.target.closest('[data-off]')?.dataset.off;
+      if (!k) return;
+      set(k, '');
+    }
+    panel.innerHTML = panelHtml();
+    draw();
+  });
   rows.addEventListener('click', (ev) => {
+    if (ev.target.closest('[data-clear]')) { clear(); return; }
     const r = ev.target.closest('.rm');
     if (r) {
-      opts.remove(r.dataset.id);
+      const before = all;
+      const undo = opts.remove(r.dataset.id);
       all = all.filter((e) => e.id !== r.dataset.id);
       draw();
+      toast(`Removed <b>${esc(store.byId.get(r.dataset.id)?.name)}</b>.`, () => { undo(); all = before; if (rows.isConnected) draw(); });
       return;
     }
     const b = ev.target.closest('.star');
-    if (!b) return;
-    const on = toggleFavorite(b.dataset.id);
-    b.classList.toggle('on', on);
-    b.textContent = on ? '★' : '☆';
-    if (opts.favorites && !on) draw();
+    if (b) flipStar(b); // in Favorites the row stays until the page is left, so a slip can be taken back
   });
   draw();
-  if (opts.focus) {
-    const q = main.querySelector('#q');
-    q.focus();
-    q.setSelectionRange(q.value.length, q.value.length);
-  }
+  if (opts.focus && !f.q) main.querySelector('#q').focus({ preventScroll: true });
+}
+
+// The first hits for the home page's search box
+export function quickResults(q) {
+  const list = applyFilters([...store.byId.values()].filter(visible), { q, sort: 'best' });
+  if (!list.length) return '<p class="empty">Nothing matches that name.</p>';
+  const favs = getFavorites();
+  return list.slice(0, 15).map((e) => row(e, favs, { mixed: true })).join('')
+    + (list.length > 15 ? `<div class="actions more"><a class="btn allhits" href="#/search">All ${list.length} results</a></div>` : '');
 }
 
 export function renderList(main, type, group) {
@@ -148,7 +185,7 @@ export function renderList(main, type, group) {
   let header = '';
   if (type === 'item') { // the wiki's equipment rule pages (weapon properties, armor training, ...) sit above the items
     const rules = (store.byType.get('rule') || []).filter((e) => e.group === 'Equipment' && visible(e));
-    if (rules.length) header = `<p class="links">Rules: ${rules.map((e) => `<a href="#/e/${esc(e.id)}">${esc(e.name)}</a>`).join(' · ')}</p>`;
+    if (rules.length) header = `<details class="rulelinks"><summary>Equipment rules${icon('down')}</summary><ul>${rules.map((e) => `<li><a href="#/e/${esc(e.id)}">${esc(e.name)}</a></li>`).join('')}</ul></details>`;
   }
   if (group === 'Unearthed Arcana' && !all.length) header = '<p class="empty">Playtest material is off. Turn on "Unearthed Arcana" in <a href="#/settings">Settings</a>.</p>';
   build(main, `${type}/${group || ''}`, type, all, { header });
@@ -156,19 +193,19 @@ export function renderList(main, type, group) {
 }
 
 export function setSearch(q) {
-  (state.search ||= { sort: 'az' }).q = q;
+  (state.search ||= { sort: 'best' }).q = q;
 }
 
 export function renderSearch(main) {
   const all = [...store.byId.values()].filter(visible);
-  build(main, 'search', 'search', all, { mixed: true, needQuery: true, focus: true });
+  build(main, 'search', 'search', all, { mixed: true, needQuery: true, focus: true, sorts: [['best', 'Best'], ['az', 'A-Z'], ['za', 'Z-A']] });
   return 'Search';
 }
 
 export function renderRecent(main) {
   const all = getRecent().map((id) => store.byId.get(id)).filter(Boolean);
   delete state.recent; // order changes on every visit
-  build(main, 'recent', 'favorites', all, { mixed: true, sorts: [['none', 'Recent'], ['az', 'A-Z']] });
+  build(main, 'recent', 'favorites', all, { mixed: true, sorts: [['none', 'Recent'], ['az', 'A-Z']], empty: 'Entries you open are listed here.' });
   return 'Recent';
 }
 
@@ -182,11 +219,15 @@ export function renderNamedList(main, name) {
   const header = `<div class="actions"><button type="button" class="btn" id="share">Share link</button>
     <button type="button" class="btn" id="del">Delete list</button></div>`;
   build(main, `list:${name}`, 'favorites', all, {
-    mixed: true, header, remove: (id) => setList(name, (getLists()[name] || []).filter((x) => x !== id)),
+    mixed: true, header, empty: 'This list is empty. Open an entry and use "Add to list".',
+    remove: (id) => { const ids = getLists()[name] || []; setList(name, ids.filter((x) => x !== id)); return () => setList(name, ids); },
   });
   main.querySelector('#share').addEventListener('click', () => copyLink(shareHash(name, getLists()[name] || [])));
   main.querySelector('#del').addEventListener('click', () => {
-    if (confirm(`Delete the list "${name}"?`)) { setList(name, null); location.hash = '#/lists'; }
+    const ids = getLists()[name] || [];
+    setList(name, null);
+    swapTo('#/lists');
+    toast(`Deleted the list <b>${esc(name)}</b>.`, () => { setList(name, ids); if (location.hash === '#/lists') swapTo('#/lists'); });
   });
   return name;
 }
@@ -194,9 +235,9 @@ export function renderNamedList(main, name) {
 async function copyLink(hash) {
   const url = location.href.split('#')[0] + hash;
   if (navigator.share) {
-    try { await navigator.share({ url }); return; } catch { /* cancelled or unsupported: fall through */ }
+    try { await navigator.share({ url }); return; } catch (e) { if (e.name === 'AbortError') return; /* unsupported: copy it instead */ }
   }
-  try { await navigator.clipboard.writeText(url); alert('Link copied.'); } catch { prompt('Copy this link:', url); }
+  try { await navigator.clipboard.writeText(url); toast('Link copied.'); } catch { prompt('Copy this link:', url); }
 }
 
 export function renderShared(main, shared) {
@@ -210,10 +251,10 @@ export function renderShared(main, shared) {
     ${missing ? `<p class="empty">${missing} entr${missing === 1 ? 'y is' : 'ies are'} not in this data.</p>` : ''}`;
   delete state.shared;
   build(main, 'shared', 'favorites', all, { mixed: true, header });
-  main.querySelector('#save').addEventListener('click', () => {
-    const name = prompt('List name', shared.name)?.trim();
+  main.querySelector('#save').addEventListener('click', async () => {
+    const name = (await ask({ title: 'Save this list', ok: 'Save', fields: [{ name: 'name', label: 'List name', value: shared.name }] }))?.name.trim();
     if (!name) return;
-    if (getLists()[name] && !confirm(`Replace your list "${name}"?`)) return;
+    if (getLists()[name] && !await ask({ title: `Replace your list ${name}?`, text: 'You already have a list with this name.', ok: 'Replace', danger: true })) return;
     setList(name, all.map((e) => e.id));
     location.hash = `#/lists/${encodeURIComponent(name)}`;
   });
@@ -223,7 +264,7 @@ export function renderShared(main, shared) {
 export function renderFavorites(main) {
   const favs = getFavorites();
   const all = [...favs].map((id) => store.byId.get(id)).filter(Boolean);
-  build(main, 'favorites', 'favorites', all, { favorites: true, mixed: true });
+  build(main, 'favorites', 'favorites', all, { mixed: true, empty: 'No favorites yet. Tap the star next to any entry to keep it here.' });
   return 'Favorites';
 }
 
@@ -239,8 +280,8 @@ export function renderLists(main) {
   const draw = () => {
     const lists = getLists();
     const names = Object.keys(lists).sort((a, b) => a.localeCompare(b));
-    main.innerHTML = `<form class="tools" id="new"><input id="name" placeholder="New list name" maxlength="100" required>
-      <button type="submit">Add</button></form>
+    main.innerHTML = `<form class="tools" id="new"><input id="name" placeholder="New list name" aria-label="New list name" maxlength="100" autocomplete="off" required>
+      <button type="submit">Add list</button></form>
       ${names.length ? names.map((n) => `<div class="row"><a href="#/lists/${esc(encodeURIComponent(n))}"><div class="name">${esc(n)}</div>
         <div class="sub">${lists[n].length} ${lists[n].length === 1 ? 'entry' : 'entries'}</div></a></div>`).join('')
         : '<p class="empty">No lists yet. Make one here, or add an entry to a list from its page.</p>'}`;

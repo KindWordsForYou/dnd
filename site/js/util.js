@@ -1,6 +1,12 @@
 const ENT = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' };
 export const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ENT[c]);
 
+// Go to another view of the same page (a tab): it takes the place of the current one, so Back leaves the page in one step.
+export function swapTo(href) {
+  history.replaceState(history.state, '', href);
+  window.dispatchEvent(new CustomEvent('dnd-refresh', { detail: { top: true } }));
+}
+
 // Wide wiki tables scroll inside their own box so the page never scrolls sideways.
 export function wrapTables(root) {
   root.querySelectorAll('table').forEach((t) => {
