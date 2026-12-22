@@ -1,6 +1,6 @@
 import { deriveKey, decryptBlob, exportKey, importKey } from './crypto.js';
 import { loadData, store, lsGet, lsSet, lsDel, pushRecent } from './store.js';
-import { renderHome, SECTIONS, CAMPAIGN, ICON_OF, groups } from './views/home.js';
+import { renderHome, SECTIONS, CAMPAIGN, groups } from './views/home.js';
 import { esc, swapTo } from './util.js';
 import { renderList, renderFavorites, renderSearch, renderRecent, renderLists, renderNamedList, renderShared } from './views/list.js';
 import { renderCompare } from './views/compare.js';
@@ -24,16 +24,16 @@ const tabbar = document.getElementById('tabbar');
 const wide = window.matchMedia('(min-width: 1060px)');
 
 // Phones: the places used most sit in a bar at the bottom, everything else in a sheet behind "More"
-const TABS = [['Home', '#/', 'home'], ['Search', '#/search', 'search'], ['Characters', '#/chars', 'person'], ['Combat', '#/combat', 'swords']];
-tabbar.innerHTML = TABS.map(([n, h, i]) => `<a href="${h}">${icon(i)}${n}</a>`).join('')
-  + `<button id="menubtn" type="button" aria-expanded="false" aria-controls="menu">${icon('menu')}More</button>`;
+const TABS = [['Home', '#/'], ['Search', '#/search'], ['Characters', '#/chars'], ['Combat', '#/combat']];
+tabbar.innerHTML = TABS.map(([n, h]) => `<a href="${h}">${n}</a>`).join('')
+  + '<button id="menubtn" type="button" aria-expanded="false" aria-controls="menu">More</button>';
 const menuBtn = document.getElementById('menubtn');
 tabbar.addEventListener('click', (ev) => { // the tab of the page already shown goes back to its top
   if (ev.target.closest('a')?.getAttribute('href') === (location.hash || '#/')) window.scrollTo({ top: 0, behavior: 'smooth' });
 });
 
 // The section menu: that sheet on phones, a column beside the page on wide screens (style.css)
-const item = ([n, h]) => `<li><a href="${h}">${icon(ICON_OF[n] || 'book')}${n}</a></li>`;
+const item = ([n, h]) => `<li><a href="${h}">${n}</a></li>`;
 const fillMenu = () => {
   menu.innerHTML = `<div class="grab"><b>All sections</b><button type="button" class="rm" aria-label="Close">${icon('x')}</button></div><ul>${[['Home', '#/'], ['Search', '#/search'], ['Settings', '#/settings']].map(item).join('')}</ul>`
     + groups().map(([title, list]) => `<h2>${title}</h2><ul>${list.map(item).join('')}</ul>`).join('');

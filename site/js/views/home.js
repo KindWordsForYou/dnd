@@ -1,6 +1,6 @@
 import { quickResults, setSearch } from './list.js';
 import { charCard, newCharacter } from './chars.js';
-import { flipStar, byName, icon } from './charui.js';
+import { flipStar, byName } from './charui.js';
 import { store } from '../store.js';
 import { esc } from '../util.js';
 import * as C from '../character.js';
@@ -13,9 +13,6 @@ const LOOKUP = [['Spells', '#/list/spell'], ['Items', '#/list/item'], ['Monsters
   ['Conditions', '#/list/rule/Conditions'], ['Rules Glossary', '#/list/rule/Glossary'], ['Unearthed Arcana', '#/list/rule/Unearthed Arcana']];
 const TABLE = [['Characters', '#/chars'], ['Combat', '#/combat'], ['Favorites', '#/favorites'], ['Lists', '#/lists'], ['Recent', '#/recent'], ['Compare', '#/compare']];
 const OPTIONS = [['Classes', '#/list/class'], ['Class Features', '#/list/feature'], ['Species', '#/list/species'], ['Backgrounds', '#/list/background'], ['Feats', '#/list/feat']];
-export const ICON_OF = { Home: 'home', Search: 'search', Settings: 'sliders', Spells: 'spark', Items: 'bag', Monsters: 'skull', Conditions: 'pulse', 'Rules Glossary': 'book', 'Unearthed Arcana': 'flask',
-  Characters: 'person', Combat: 'swords', Favorites: 'star', Lists: 'list', Recent: 'clock', Compare: 'columns', Classes: 'shield', 'Class Features': 'layers', Species: 'leaf', Backgrounds: 'scroll', Feats: 'medal',
-  Lore: 'scroll', Gods: 'sun', Nations: 'flag', Cities: 'tower', Regions: 'map' };
 export const SECTIONS = [...LOOKUP, ...TABLE, ...OPTIONS, ['Search', '#/search'], ['Settings', '#/settings']];
 
 // Sections by what they are for: [title, [[name, href]]]. Home and the menu show the same groups.
@@ -26,7 +23,7 @@ const SHOWN = 4; // characters on the home page
 function charsHtml() {
   const chars = Object.values(C.getChars()).map(C.normalize).sort(byName);
   const more = chars.length > SHOWN ? `<a href="#/chars">All ${chars.length}</a>` : '';
-  return `<div class="hhead"><h2>Characters</h2>${more}<button type="button" class="chip" id="newchar">${icon('plus')}New character</button></div>
+  return `<div class="hhead"><h2>Characters</h2>${more}<button type="button" class="chip" id="newchar">New character</button></div>
     ${chars.length ? `<div class="chars">${chars.slice(0, SHOWN).map((ch) => charCard(ch)).join('')}</div>`
     : '<p class="hint">Build a character here and its sheet opens from this page.</p>'}`;
 }
@@ -35,7 +32,7 @@ export function renderHome(main) {
   main.innerHTML = `<form class="hsearch" role="search"><input type="search" placeholder="Search everything" aria-label="Search everything" autocomplete="off" value="${esc(history.state?.q || '')}"></form>
     <div id="found" aria-live="polite"></div>
     <div id="sections">${charsHtml()}${groups().map(([title, list]) => `<h2>${title}</h2><nav class="home" aria-label="${title}">${
-    list.filter(([n]) => n !== 'Characters').map(([n, h]) => `<a href="${h}">${icon(ICON_OF[n] || 'book')}${n}</a>`).join('')}</nav>`).join('')}</div>`;
+    list.filter(([n]) => n !== 'Characters').map(([n, h]) => `<a href="${h}">${n}</a>`).join('')}</nav>`).join('')}</div>`;
   const box = main.querySelector('input');
   const found = main.querySelector('#found');
   // Results show in place while typing; the text is kept with this page, so coming back from a result finds it again.

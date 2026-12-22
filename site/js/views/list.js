@@ -118,7 +118,7 @@ function build(main, key, type, all, opts = {}) {
   const draw = () => {
     const on = active();
     const fbtn = main.querySelector('#ftoggle');
-    if (fbtn) { fbtn.innerHTML = `${icon('filter')}${on.length ? `Filters (${on.length})` : 'Filters'}`; fbtn.classList.toggle('on', on.length > 0); }
+    if (fbtn) { fbtn.textContent = on.length ? `Filters (${on.length})` : 'Filters'; fbtn.classList.toggle('on', on.length > 0); }
     // what narrows the list stays visible when the panel is closed
     main.querySelector('#chips').innerHTML = on.map((x) => `<button type="button" class="chip" data-off="${x[0]}" aria-label="Remove filter ${esc(chipText(x))}">${esc(chipText(x))}${icon('x')}</button>`).join('')
       + (on.length > 1 ? '<button type="button" class="linkbtn" data-clear>Clear all</button>' : '');

@@ -2,7 +2,7 @@
 // GitHub Pages lets browsers reuse files for 10 minutes, so the app's own files are always checked with the server
 // (cache: 'no-cache'; an unchanged file costs only a short "not modified" answer).
 // data.enc is cached encrypted, exactly as served; nothing decrypted is ever stored here.
-const CACHE = 'dnd-v7';
+const CACHE = 'dnd-v8';
 const SHELL = ['./', 'index.html', 'css/style.css', 'icon.svg', 'manifest.webmanifest', 'data.enc', 'js/app.js', 'js/crypto.js',
   'js/store.js', 'js/util.js', 'js/filters.js', 'js/share.js', 'js/encounter.js', 'js/views/home.js', 'js/views/list.js',
   'js/views/detail.js', 'js/views/klass.js', 'js/views/settings.js', 'js/views/compare.js', 'js/views/combat.js',
