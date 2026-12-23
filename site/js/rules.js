@@ -607,4 +607,6 @@ export function weaponOf(e) {
 // "+1 Shield" / "+2 Longsword" -> 1 / 2: the default magic bonus of an item
 export const nameBonus = (name) => Number(/^\+(\d)\b/.exec(name || '')?.[1]) || 0;
 
+export const itemBonus = (e) => e?.bonus || nameBonus(e?.name); // homebrew says it outright
+
 export const rollD = (sides, rnd = Math.random) => 1 + Math.floor(rnd() * sides);

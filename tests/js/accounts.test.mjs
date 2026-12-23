@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { server, ORIGIN } from './d1.mjs';
 import { LIMITS } from '../../server/worker.js';
-import { plan, merge, merge3 } from '../../site/js/sync.js';
+import { plan, merge, merge3, trusted } from '../../site/js/sync.js';
 
 const K1 = 'a'.repeat(64);
 const K2 = 'b'.repeat(64);
@@ -172,4 +172,29 @@ test('an edit made while a sync is on its way is not lost', () => {
   const sent = [{ id: 'c/a', base: 0, body: 'old' }];
   const m = merge({ 'c/a': 'newer' }, { seq: 0, docs: {} }, sent, { seq: 1, saved: { 'c/a': 1 }, docs: [] }, () => 'n');
   assert.deepEqual(plan(m.local, m.st), [{ id: 'c/a', base: 1, body: 'newer' }]);
+});
+
+test('journal, homebrew and encounters sync like characters', async () => {
+  const s = server();
+  const t = await join(s);
+  const phone = device(s, t, { 'j/a': '{"id":"a","title":"Session 1","text":"x"}', 'b/a': '{"id":"a","name":"Frost Bow"}', 'n/a': '{"id":"a","name":"Ambush"}' });
+  const tablet = device(s, t);
+  await phone.sync(); await tablet.sync();
+  assert.deepEqual(tablet.local, phone.local);
+  delete tablet.local['n/a'];
+  phone.local['j/a'] = '{"id":"a","title":"Session 1","text":"phone"}';
+  tablet.local['j/a'] = '{"id":"a","title":"Session 1","text":"tablet"}';
+  await phone.sync(); await tablet.sync(); await phone.sync();
+  assert.deepEqual([tablet.copies, 'n/a' in phone.local, phone.local], [['Session 1 (copy)'], false, tablet.local]);
+});
+
+test('cleared storage and older sync state never look like deletions', () => {
+  const docs = { 'c/a': { rev: 1, base: 'A' }, 'j/a': { rev: 2, base: 'J' }, lists: { rev: 1, base: '{}' } };
+  const st = { v: 2, seq: 5, docs };
+  assert.equal(trusted(st, ['c', 'j', 'b', 'n']), st);
+  assert.deepEqual(trusted(st, ['c', 'b', 'n']), { v: 2, seq: 0, docs: { 'c/a': docs['c/a'], lists: docs.lists } });
+  // saved by the version before: the journal was received but not kept
+  const old = trusted({ seq: 5, docs }, ['c', 'j']);
+  assert.deepEqual(old, { v: 2, seq: 0, docs: { 'c/a': docs['c/a'], lists: docs.lists } });
+  assert.deepEqual(plan({ 'c/a': 'A', lists: '{}' }, old), []);
 });

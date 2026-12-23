@@ -1,5 +1,6 @@
 import { readJSON, writeJSON } from './store.js';
 import * as R from './rules.js';
+import { attunementMax } from './play.js';
 
 // Characters live in localStorage only ('dnd.chars': {id: character}). The stored character holds choices
 // (base scores, levels with their Hit Point rolls, feats with their ability increases, ...); derive() computes the sheet.
@@ -36,6 +37,7 @@ export function newChar(name = 'New character') {
     coins: { cp: 0, sp: 0, ep: 0, gp: 0, pp: 0 },
     extras: [], // other entry ids picked for this character (Invocations, Metamagic, ...)
     ac: { misc: 0, override: null }, speedMisc: 0, hpAdj: 0, insp: false, death: { s: 0, f: 0 }, exhaustion: 0, notes: '',
+    conds: [], conc: null, // conditions by name; the spell concentrated on: {id, name}
   };
 }
 export const normalize = (ch) => ({ ...newChar(ch.name), picks: null, start: null, ...ch }); // null: saved before these existed, see adoptHandPicks and adoptGear
@@ -652,6 +654,17 @@ export function derive(ch, get) {
   };
   const known = ch.spells.map((s) => ({ prep: s.prep, level: get(s.id)?.level }));
   out.spellCount = { cantrips: known.filter((s) => s.level === 0).length, prepared: known.filter((s) => s.prep && s.level > 0).length };
+  // Exhaustion: every d20 roll and the Speed go down. Passive Perception isn't rolled and stays.
+  out.exh = 2 * (ch.exhaustion || 0);
+  out.checks = Object.fromEntries(R.ABILITIES.map((a) => [a, mods[a] - out.exh]));
+  if (out.exh) {
+    for (const x of Object.values(skills).concat(Object.values(saves))) x.bonus -= out.exh;
+    for (const w of attacks) w.hit -= out.exh;
+    for (const c of casting) if (c.attack != null) c.attack -= out.exh;
+    out.init -= out.exh;
+    out.speed = Math.max(0, out.speed - 5 * ch.exhaustion);
+  }
+  out.attuneMax = attunementMax(gained.map((f) => f.html));
   out.choices = collectChoices(ch, out);
   return out;
 }
@@ -717,6 +730,7 @@ export function longRest(ch, d) {
   ch.used = {};
   ch.death = { s: 0, f: 0 };
   ch.exhaustion = Math.max(0, (ch.exhaustion || 0) - 1);
+  ch.conc = null; // sleeping ends it
   return ch;
 }
 
@@ -730,16 +744,33 @@ export function spendHitDie(ch, d, die, roll) {
   return heal;
 }
 
-// Damage goes to Temporary Hit Points first.
+// Damage goes to Temporary Hit Points first. At 0 Hit Points it costs Death Saves instead: one, or all three when it is
+// as much as the maximum. Returns {fell: dropped to 0, fails: failed Death Saves}.
 export function damage(ch, d, n) {
   const cur = ch.hp.cur ?? d.hpMax;
   const fromTemp = Math.min(ch.hp.temp || 0, n);
+  const rest = n - fromTemp;
   ch.hp.temp = (ch.hp.temp || 0) - fromTemp;
-  ch.hp.cur = Math.max(0, cur - (n - fromTemp));
+  ch.hp.cur = Math.max(0, cur - rest);
+  const over = rest - cur; // what is left after reaching 0
+  const before = ch.death.f;
+  if (over >= d.hpMax && rest > 0) ch.death = { ...ch.death, f: 3 };
+  else if (!cur && rest > 0) ch.death = { s: ch.death.s >= 3 ? 0 : ch.death.s, f: Math.min(3, ch.death.f + 1) }; // no longer Stable
+  return { fell: cur > 0 && ch.hp.cur === 0, fails: ch.death.f - before };
 }
 export function heal(ch, d, n) {
   ch.hp.cur = Math.min(d.hpMax, (ch.hp.cur ?? d.hpMax) + n);
   if (ch.hp.cur > 0) ch.death = { s: 0, f: 0 };
+}
+
+// A Death Saving Throw: the die and what gets added to it. Returns 'up' | 'success' | 'failure' | 'failures' | 'stable' | 'dead'.
+export function deathSave(ch, die, bonus = 0) {
+  if (die === 20) { ch.hp.cur = 1; ch.death = { s: 0, f: 0 }; return 'up'; }
+  const good = die !== 1 && die + bonus >= 10;
+  ch.death = good ? { ...ch.death, s: Math.min(3, ch.death.s + 1) } : { ...ch.death, f: Math.min(3, ch.death.f + (die === 1 ? 2 : 1)) };
+  if (ch.death.f >= 3) return 'dead';
+  if (ch.death.s >= 3) return 'stable';
+  return good ? 'success' : die === 1 ? 'failures' : 'failure';
 }
 
 // Ability score increase choices for a feat: valid when it spends exactly what the feat gives.

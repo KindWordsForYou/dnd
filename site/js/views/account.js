@@ -10,7 +10,7 @@ const ERRORS = {
   name: 'Names need 2 to 30 characters.',
   group: 'The group password has changed. Lock the app in Settings, unlock it with the new one, then sign in.',
   full: 'The server is full.',
-  big: 'One character is too big to save. Try shortening its notes.',
+  big: 'One character or journal entry is too big to save. Try shortening its text.',
   storage: 'This browser is out of storage space.',
   session: 'You\'ve been signed out. Sign in again to keep syncing.',
 };
@@ -37,13 +37,13 @@ export function renderAccount(main) {
     const acc = account();
     if (acc && status.state !== 'expired') {
       main.innerHTML = `<div class="set"><h2>${esc(acc.name)}</h2>${keptLine()}
-        <p>Your characters, lists and favorites sync to every device you sign in on.</p>
+        <p>Your characters, journal, homebrew, encounters, lists and favorites sync to every device you sign in on.</p>
         <div class="actions"><button type="button" class="btn" data-a="sync">Sync now</button><button type="button" class="btn" data-a="out">Sign out</button></div>
         <h2>Manage account</h2><div class="actions"><button type="button" class="btn" data-a="pw">Change password</button><button type="button" class="btn" data-a="del">Delete account</button></div></div>`;
       return;
     }
     main.innerHTML = `<form class="account"><h2>${create ? 'Create account' : 'Sign in'}</h2>
-      <p>${create ? 'Syncs your characters, lists and favorites between devices, including what\'s already on this one.' : acc ? esc(errorText('session')) : 'Sync your characters, lists and favorites between devices.'}</p>
+      <p>${create ? 'Syncs your characters, journal, homebrew, encounters, lists and favorites between devices, including what\'s already on this one.' : acc ? esc(errorText('session')) : 'Sync your characters, journal, homebrew, encounters, lists and favorites between devices, and play in a party.'}</p>
       <label class="field">Name<input name="username" autocomplete="username" maxlength="30" required value="${esc(acc?.name || '')}"></label>
       <label class="field">Password<input name="password" type="password" autocomplete="${create ? 'new-password' : 'current-password'}" minlength="${create ? 8 : 1}" maxlength="80" required></label>
       ${create ? '<p class="hint">At least 8 characters. There\'s no email reset, so if you forget it, ask whoever runs this site.</p>' : ''}

@@ -22,3 +22,27 @@ CREATE TABLE IF NOT EXISTS docs (
   body TEXT,                       -- JSON; NULL = deleted
   PRIMARY KEY (user_id, id)
 ) WITHOUT ROWID;
+-- Parties: a DM and the players who joined with the code.
+CREATE TABLE IF NOT EXISTS parties (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  dm INTEGER NOT NULL,             -- user id
+  code TEXT NOT NULL UNIQUE,
+  rev INTEGER NOT NULL DEFAULT 1,  -- counts changes; a document's rev is the one that wrote it
+  created INTEGER NOT NULL
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS members (
+  user_id INTEGER NOT NULL,
+  party_id TEXT NOT NULL,
+  PRIMARY KEY (user_id, party_id)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS members_party ON members (party_id);
+CREATE TABLE IF NOT EXISTS party_docs (
+  party_id TEXT NOT NULL,
+  id TEXT NOT NULL,                -- 'char/<id>', 'brew/<id>', 'page/<id>' (DM only until shown) or 'combat'
+  user_id INTEGER NOT NULL,        -- who wrote it
+  shown INTEGER NOT NULL,          -- 0: only the DM gets it
+  rev INTEGER NOT NULL,
+  body TEXT NOT NULL,              -- JSON
+  PRIMARY KEY (party_id, id)
+) WITHOUT ROWID;

@@ -307,7 +307,7 @@ input[type=checkbox], input[type=radio] { flex: none; width: 1.25rem; height: 1.
 .stat { min-width: 0; padding: .4rem .3rem; text-align: center; box-shadow: 1px 1px 0 var(--hair); }
 .stat b, .stat .rb { font: 700 1.35rem/1.25 var(--body); --num: lining-nums tabular-nums; }
 .stat .dim { display: block; font-size: .85rem; line-height: 1.1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.abil { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.abil { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 8px; }
 @media (min-width: 560px) { .abil, .stats { grid-template-columns: repeat(6, 1fr); } }
 .ab { display: grid; padding: .55rem .5rem .5rem; background: var(--beige); text-align: center; }
 .ab .rb { min-height: 2.2rem; padding: 0; background: none; box-shadow: none; font: 700 1.55rem/1.1 var(--body);  }
@@ -397,15 +397,64 @@ details::details-content { opacity: 0; }
 .combat .tools input[type=number] { flex: none; width: 4.6rem; }
 .combat #addrow { margin-top: 12px; }
 .combat .row { gap: .5rem; }
-.row.init { margin: 0 -8px; padding: .4rem 8px; scroll-margin: 5rem 0 10rem; }
+.row.init { padding: .4rem 0; }
 .row.init .name { flex: 1; }
-.row.init .name a { display: block; margin: 0; padding: .3rem 0; }
+.row.init .name a { margin: 0; padding: .3rem 0; }
 .row.init input { width: 3.4rem; min-height: 2.5rem; padding-inline: .3rem; text-align: center; }
 .row.init > input { border-color: transparent; background: none; font: 700 1.35rem/1 var(--body); color: var(--deep); }
-.row.init .rm { margin-right: -.4rem; }
-.row.init.down .name, .row.init.down .name a { color: var(--muted); text-decoration: line-through; }
-.row.init.cur { border-color: transparent; border-radius: var(--r); background: var(--gold); box-shadow: inset 0 0 0 2px var(--accent); }
 .combat .total { margin: .9rem 0; font-size: 1.1rem; }
+
+.cwrap { border-bottom: 1px solid var(--line); scroll-margin: 5rem 0 10rem; }
+.cwrap .row { border: 0; }
+.cwrap.cur { margin: 0 -8px; padding: 0 8px; border-color: transparent; border-radius: var(--r); background: var(--gold); box-shadow: inset 0 0 0 2px var(--accent); }
+.row.init .who { flex: 1; min-width: 0; min-height: 2.6rem; padding: .2rem 0; border: 0; background: none; color: inherit; text-align: left; }
+.row.init div.who { display: flex; flex-direction: column; justify-content: center; }
+.row.init .who .name, .row.init .who .sub { display: flex; }
+.row.init .who .sub b { color: var(--accent); }
+.row.init.down .name { color: var(--muted); text-decoration: line-through; }
+.row.init .ini { flex: none; width: 2.4rem; font: 700 1.35rem/1 var(--body); color: var(--deep); text-align: center; }
+.hpof { flex: none; white-space: nowrap; color: var(--muted); --num: lining-nums tabular-nums; }
+.combat label.hpof { gap: .2rem; }
+.hpof b { font-size: 1.2rem; color: var(--ink); }
+.cpanel { padding: .2rem 0 .9rem; }
+.combat .hptools { display: grid; grid-template-columns: 1.15fr repeat(auto-fit, minmax(0, 1fr)); grid-auto-flow: column; }
+.combat .hptools input[type=number] { width: 100%; }
+.cpanel .atk { padding: .5rem 0; }
+.cpanel > details { margin-bottom: .7rem; }
+.cpanel .atk > b { flex: 1 1 8rem; }
+.cpanel .atk .dim { flex-basis: auto; }
+.msaves { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: .6rem 0; }
+.live { margin-bottom: .6rem; }
+.conds { margin-bottom: .6rem; }
+.conds .chip { min-height: 2.1rem; padding-inline: .6rem; font-size: .95rem; }
+.conc { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .6rem; margin: .4rem 0; }
+.exh { margin-bottom: .6rem; display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+.castbox { margin: .3rem 0 .6rem; }
+.castbox p { margin: 0 0 .5rem; }
+.castbox .actions { margin: 0; }
+.castbox .dim { margin: .6rem 0 0; }
+.over { color: var(--accent); }
+
+/* dice, journal, homebrew, party */
+.past > b { flex: none; min-width: 2.4rem; font-size: 1.3rem; text-align: right; --num: lining-nums tabular-nums; }
+.past > span:nth-child(2) { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.past > span:last-child { flex: none; font-size: .85rem; }
+.tools button.on:hover { background: var(--deep) !important; }
+.write textarea { width: 100%; }
+.write fieldset { margin: .7rem 0; padding: 0; border: 0; }
+.write legend { padding: 0; margin-bottom: .3rem; }
+.write fieldset .chk { min-height: 2.2rem; margin-right: .6rem; color: var(--ink); }
+.write .numbers { grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr)); }
+.write .numbers select, .write .numbers input { width: 100%; }
+#linkhits { margin-bottom: .4rem; }
+.pmember { gap: 1rem; padding: .55rem 0; }
+.pmember .nums { display: flex; gap: .9rem; text-align: center; --num: lining-nums tabular-nums; }
+.pmember .nums b { font-size: 1.2rem; }
+.pmember .lbl { font-size: .8rem; }
+.pmember .temp { color: var(--ok); }
+.share { display: flex; min-height: 2.5rem; }
+.pad { padding: .7rem 14px; }
+.code { letter-spacing: .12em; --num: lining-nums tabular-nums; }
 
 /* sticky action at the end of a page, above the tab bar */
 .foot { position: sticky; bottom: calc(var(--tabs-h) + var(--safe-b)); z-index: 4; display: flex; flex-wrap: wrap; align-items: center; gap: .3rem 1rem; margin: 1.6rem -16px -40px; padding: .6rem 16px; background: var(--sunk); box-shadow: 0 -1px 0 var(--line); }

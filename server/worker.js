@@ -3,7 +3,8 @@
 // because the free plan allows 10 ms of CPU per request. Signing in and signing up also need proof of the group password.
 // Every call is a POST with a JSON body. Settings: DB (D1), GROUP_PROOF (secret), ORIGIN (the site's origin).
 
-export const LIMITS = { users: 60, rows: 300, bodyChars: 100_000, changes: 20, requestChars: 2_200_000, fails: 10, lockMs: 15 * 60_000, sessionMs: 365 * 86_400_000 };
+export const LIMITS = { users: 60, rows: 1000, bodyChars: 100_000, changes: 20, requestChars: 2_200_000, fails: 10, lockMs: 15 * 60_000, sessionMs: 365 * 86_400_000,
+  parties: 10, members: 16, partyDocs: 400 };
 
 class Fail extends Error { constructor(status, code) { super(code); this.status = status; } }
 
@@ -11,7 +12,9 @@ const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart
 const sha = async (s) => hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)));
 const random = () => hex(crypto.getRandomValues(new Uint8Array(32)));
 const isKey = (k) => typeof k === 'string' && /^[0-9a-f]{64}$/.test(k);
-const DOC_ID = /^(?:c\/[\w-]{1,40}|lists|favs)$/;
+const DOC_ID = /^(?:[cjbn]\/[\w-]{1,40}|lists|favs)$/; // characters, journal, homebrew, encounters
+const PARTY_DOC = /^(?:(char|brew|page)\/[\w-]{1,40}|combat)$/;
+const PARTY_BODY = { char: 4_000, brew: 100_000, page: 110_000, combat: 20_000 };
 
 function names(raw) {
   const name = typeof raw === 'string' ? raw.normalize('NFC').trim().replace(/\s+/g, ' ') : '';
@@ -111,10 +114,127 @@ const userCalls = {
 
   async remove(db, user, body, now) {
     await checkKey(db, user, body.key, now);
-    await db.batch(['DELETE FROM docs WHERE user_id = ?', 'DELETE FROM sessions WHERE user_id = ?', 'DELETE FROM users WHERE id = ?'].map((q) => db.prepare(q).bind(user.id)));
+    const own = 'IN (SELECT id FROM parties WHERE dm = ?)';
+    await db.batch(['UPDATE parties SET rev = rev + 1 WHERE id IN (SELECT party_id FROM members WHERE user_id = ?)',
+      `DELETE FROM party_docs WHERE party_id ${own}`, `DELETE FROM members WHERE party_id ${own}`, 'DELETE FROM parties WHERE dm = ?', // parties they run end
+      'DELETE FROM party_docs WHERE user_id = ?', 'DELETE FROM members WHERE user_id = ?',
+      'DELETE FROM docs WHERE user_id = ?', 'DELETE FROM sessions WHERE user_id = ?', 'DELETE FROM users WHERE id = ?'].map((q) => db.prepare(q).bind(user.id)));
     return {};
   },
+
+  /* ---------- parties ---------- */
+
+  async parties(db, user) {
+    const { results } = await db.prepare('SELECT parties.id, parties.name, parties.dm FROM members JOIN parties ON parties.id = members.party_id WHERE members.user_id = ? ORDER BY parties.created').bind(user.id).all();
+    return { parties: results.map((p) => ({ id: p.id, name: p.name, dm: p.dm === user.id })) };
+  },
+
+  async partynew(db, user, body, now) {
+    const { name } = names(body.name);
+    await roomForParty(db, user);
+    const id = random().slice(0, 16);
+    await db.batch([
+      db.prepare('INSERT INTO parties (id, name, dm, code, created) VALUES (?, ?, ?, ?, ?)').bind(id, name, user.id, newCode(), now),
+      db.prepare('INSERT INTO members (user_id, party_id) VALUES (?, ?)').bind(user.id, id),
+    ]);
+    return { id };
+  },
+
+  async partyjoin(db, user, body) {
+    const code = String(body.code ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+    const p = await db.prepare('SELECT id FROM parties WHERE code = ?').bind(code).first();
+    if (!p) throw new Fail(404, 'code');
+    if (await db.prepare('SELECT 1 AS x FROM members WHERE user_id = ? AND party_id = ?').bind(user.id, p.id).first()) return { id: p.id };
+    await roomForParty(db, user);
+    if ((await db.prepare('SELECT COUNT(*) AS n FROM members WHERE party_id = ?').bind(p.id).first()).n >= LIMITS.members) throw new Fail(403, 'full');
+    await db.batch([
+      db.prepare('INSERT INTO members (user_id, party_id) VALUES (?, ?) ON CONFLICT DO NOTHING').bind(user.id, p.id),
+      db.prepare('UPDATE parties SET rev = rev + 1 WHERE id = ?').bind(p.id),
+    ]);
+    return { id: p.id };
+  },
+
+  // Leaves the party; the DM leaving ends it. {user: name}: the DM removes that player, and the code changes so they can't rejoin.
+  async partyleave(db, user, body) {
+    const p = await partyOf(db, user, body.party);
+    const dm = p.dm === user.id;
+    if (dm && body.user == null) {
+      await db.batch(['DELETE FROM party_docs WHERE party_id = ?', 'DELETE FROM members WHERE party_id = ?', 'DELETE FROM parties WHERE id = ?'].map((q) => db.prepare(q).bind(p.id)));
+      return {};
+    }
+    let who = user.id;
+    if (body.user != null) {
+      if (!dm) throw new Fail(403, 'dm');
+      who = (await db.prepare('SELECT id FROM users WHERE name_key = ?').bind(names(body.user).key).first())?.id;
+      if (!who || who === user.id) throw new Fail(400, 'name');
+    }
+    await db.batch([
+      db.prepare('DELETE FROM party_docs WHERE party_id = ? AND user_id = ?').bind(p.id, who),
+      db.prepare('DELETE FROM members WHERE party_id = ? AND user_id = ?').bind(p.id, who),
+      db.prepare('UPDATE parties SET rev = rev + 1, code = ? WHERE id = ?').bind(who === user.id ? p.code : newCode(), p.id),
+    ]);
+    return {};
+  },
+
+  // {party, since, docs: [{id, body, shown}]}: writes what this user may write (body null: delete), then answers with what changed.
+  // `ids` lists everything they may see, so whatever is missing from it is gone. Players never hear of pages that aren't shown.
+  async party(db, user, body) {
+    const p = await partyOf(db, user, body.party);
+    const dm = p.dm === user.id;
+    const docs = Array.isArray(body.docs) ? body.docs : [];
+    if (docs.length > LIMITS.changes) throw new Fail(400, 'changes');
+    for (const x of docs) {
+      const kind = PARTY_DOC.exec(x?.id) && (/^\w+/.exec(x.id)[0]);
+      if (!kind || !(x.body === null || typeof x.body === 'string')) throw new Fail(400, 'doc');
+      if (x.body && x.body.length > PARTY_BODY[kind]) throw new Fail(413, 'big');
+    }
+    let { rev } = p;
+    const refused = [];
+    if (docs.length) {
+      const have = new Map((await db.prepare('SELECT id, user_id FROM party_docs WHERE party_id = ?').bind(p.id).all()).results.map((x) => [x.id, x.user_id]));
+      const write = [];
+      for (const x of docs) {
+        const dmOnly = /^(?:page|combat)\b/.test(x.id);
+        const owner = have.get(x.id);
+        // everyone writes their own characters and homebrew; the DM may also take those out of the party
+        const may = dmOnly ? dm : owner === undefined || owner === user.id || (dm && x.body === null);
+        if (!may || (x.body !== null && owner === undefined && have.size >= LIMITS.partyDocs)) { refused.push(x.id); continue; }
+        if (x.body === null) { write.push(db.prepare('DELETE FROM party_docs WHERE party_id = ? AND id = ?').bind(p.id, x.id)); have.delete(x.id); continue; }
+        have.set(x.id, user.id);
+        write.push(db.prepare(`INSERT INTO party_docs (party_id, id, user_id, shown, rev, body) VALUES (?, ?, ?, ?, (SELECT rev FROM parties WHERE id = ?), ?)
+          ON CONFLICT (party_id, id) DO UPDATE SET shown = excluded.shown, rev = excluded.rev, body = excluded.body WHERE party_docs.user_id = excluded.user_id`)
+          .bind(p.id, x.id, user.id, dmOnly && x.id !== 'combat' && !x.shown ? 0 : 1, p.id, x.body));
+      }
+      if (write.length) await db.batch([db.prepare('UPDATE parties SET rev = rev + 1 WHERE id = ?').bind(p.id), ...write]);
+      rev = 0; // read it below, in one go with the documents
+    }
+    const since = Number(body.since) || 0;
+    if (rev && rev === since) return { rev, same: true };
+    const see = 'party_id = ? AND (shown = 1 OR ?)';
+    const [head, ids, changed, members] = await db.batch([
+      db.prepare('SELECT rev, name, code, dm FROM parties WHERE id = ?').bind(p.id),
+      db.prepare(`SELECT id FROM party_docs WHERE ${see}`).bind(p.id, dm ? 1 : 0),
+      db.prepare(`SELECT party_docs.id, party_docs.shown, party_docs.rev, party_docs.body, users.name AS user FROM party_docs JOIN users ON users.id = party_docs.user_id WHERE ${see} AND party_docs.rev > ?`).bind(p.id, dm ? 1 : 0, since),
+      db.prepare('SELECT users.id, users.name FROM members JOIN users ON users.id = members.user_id WHERE members.party_id = ? ORDER BY users.name_key').bind(p.id),
+    ]);
+    const now = head.results[0];
+    if (!now) throw new Fail(404, 'party');
+    return { rev: now.rev, refused, ids: ids.results.map((x) => x.id), docs: changed.results,
+      party: { id: p.id, name: now.name, code: now.code, dm, members: members.results.map((m) => ({ name: m.name, dm: m.id === now.dm })) } };
+  },
 };
+
+// A party this user belongs to. Not a member and no such party look the same.
+async function partyOf(db, user, id) {
+  const p = typeof id === 'string' && await db.prepare('SELECT parties.* FROM parties JOIN members ON members.party_id = parties.id WHERE parties.id = ? AND members.user_id = ?').bind(id, user.id).first();
+  if (!p) throw new Fail(404, 'party');
+  return p;
+}
+async function roomForParty(db, user) {
+  if ((await db.prepare('SELECT COUNT(*) AS n FROM members WHERE user_id = ?').bind(user.id).first()).n >= LIMITS.parties) throw new Fail(403, 'full');
+}
+// 8 letters and digits that can't be mistaken for each other
+const newCode = () => [...crypto.getRandomValues(new Uint8Array(8))].map((b) => 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'[b % 31]).join('');
 
 async function handle(req, env, now) {
   if (req.method !== 'POST') throw new Fail(405, 'method');

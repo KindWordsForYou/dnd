@@ -5,13 +5,13 @@ import { store } from '../store.js';
 import { esc } from '../util.js';
 import * as C from '../character.js';
 
-// The group's own campaign, one rule group per subdivision (built from scraper/campaign.py).
-export const CAMPAIGN = ['Lore', 'Gods', 'Nations', 'Cities', 'Regions'].map((g) => [g, `#/list/rule/${g}`]);
+// The group's own campaign, one rule group per subdivision (built from scraper/campaign.py, plus the DM's pages from party.js).
+export const CAMPAIGN = ['Lore', 'Gods', 'Nations', 'Cities', 'Regions', 'People'].map((g) => [g, `#/list/rule/${g}`]);
 const hasCampaign = (g) => (store.byType.get('rule') || []).some((e) => e.group === g && e.id.startsWith('campaign/'));
 
 const LOOKUP = [['Spells', '#/list/spell'], ['Items', '#/list/item'], ['Monsters', '#/list/monster'],
   ['Conditions', '#/list/rule/Conditions'], ['Rules Glossary', '#/list/rule/Glossary'], ['Unearthed Arcana', '#/list/rule/Unearthed Arcana']];
-const TABLE = [['Characters', '#/chars'], ['Combat', '#/combat'], ['Favorites', '#/favorites'], ['Lists', '#/lists'], ['Recent', '#/recent'], ['Compare', '#/compare']];
+const TABLE = [['Characters', '#/chars'], ['Combat', '#/combat'], ['Party', '#/party'], ['Dice', '#/dice'], ['Journal', '#/journal'], ['Homebrew', '#/brew'], ['Favorites', '#/favorites'], ['Lists', '#/lists'], ['Recent', '#/recent'], ['Compare', '#/compare']];
 const OPTIONS = [['Classes', '#/list/class'], ['Class Features', '#/list/feature'], ['Species', '#/list/species'], ['Backgrounds', '#/list/background'], ['Feats', '#/list/feat']];
 export const SECTIONS = [...LOOKUP, ...TABLE, ...OPTIONS, ['Search', '#/search'], ['Settings', '#/settings']];
 

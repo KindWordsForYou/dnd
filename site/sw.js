@@ -2,11 +2,12 @@
 // GitHub Pages lets browsers reuse files for 10 minutes, so the app's own files are always checked with the server
 // (cache: 'no-cache'; an unchanged file costs only a short "not modified" answer).
 // data.enc is cached encrypted, exactly as served; nothing decrypted is ever stored here.
-const CACHE = 'dnd-v8';
+const CACHE = 'dnd-v9';
 const SHELL = ['./', 'index.html', 'css/style.css', 'icon.svg', 'manifest.webmanifest', 'data.enc', 'js/app.js', 'js/crypto.js',
   'js/store.js', 'js/util.js', 'js/filters.js', 'js/share.js', 'js/encounter.js', 'js/views/home.js', 'js/views/list.js',
   'js/views/detail.js', 'js/views/klass.js', 'js/views/settings.js', 'js/views/compare.js', 'js/views/combat.js',
-  'js/config.js', 'js/sync.js', 'js/views/account.js', 'js/rules.js', 'js/features.js', 'js/character.js', 'js/views/chars.js', 'js/views/charui.js', 'js/views/build.js'];
+  'js/config.js', 'js/sync.js', 'js/views/account.js', 'js/rules.js', 'js/features.js', 'js/character.js', 'js/views/chars.js', 'js/views/charui.js', 'js/views/build.js',
+  'js/dice.js', 'js/play.js', 'js/text.js', 'js/brew.js', 'js/journal.js', 'js/party.js', 'js/views/playui.js', 'js/views/dice.js', 'js/views/journal.js', 'js/views/brew.js', 'js/views/party.js'];
 
 self.addEventListener('install', (ev) => {
   ev.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL.map((u) => new Request(u, { cache: 'no-cache' })))).catch(() => {}).then(() => self.skipWaiting()));

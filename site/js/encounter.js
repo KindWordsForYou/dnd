@@ -11,6 +11,11 @@ export function budgets(size, level) {
   return { low, moderate, high };
 }
 
+// For characters of different levels: their shares added up
+export function budgetsFor(levels) {
+  return levels.map((l) => budgets(1, l)).reduce((t, b) => ({ low: t.low + b.low, moderate: t.moderate + b.moderate, high: t.high + b.high }), { low: 0, moderate: 0, high: 0 });
+}
+
 export function difficulty(xp, b) {
   if (!xp) return '';
   return xp <= b.low ? 'Low' : xp <= b.moderate ? 'Moderate' : xp <= b.high ? 'High' : 'Above High';

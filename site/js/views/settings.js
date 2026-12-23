@@ -5,7 +5,7 @@ import { section, rememberSection, ask, toast } from './charui.js';
 import { keptLine } from './account.js';
 
 // Everything the app keeps on this device, except the password key.
-const BACKUP_KEYS = ['dnd.chars', 'dnd.lists', 'dnd.favs', 'dnd.recent', 'dnd.compare', 'dnd.combat', 'dnd.sources'];
+const BACKUP_KEYS = ['dnd.chars', 'dnd.lists', 'dnd.favs', 'dnd.recent', 'dnd.compare', 'dnd.combat', 'dnd.sources', 'dnd.journal', 'dnd.brew', 'dnd.encounters'];
 
 function backup() {
   const data = Object.fromEntries(BACKUP_KEYS.map((k) => [k, lsGet(k)]).filter(([, v]) => v != null));
@@ -20,7 +20,7 @@ async function restore(file) {
   try {
     const o = JSON.parse(await file.text());
     if (o?.app !== 'dnd2024' || typeof o.data !== 'object') throw new Error('not a backup');
-    if (!await ask({ title: 'Restore this backup?', text: 'This overwrites the characters, lists, favorites and settings on this device.', ok: 'Restore', danger: true })) return;
+    if (!await ask({ title: 'Restore this backup?', text: 'This overwrites the characters, journal, homebrew, encounters, lists, favorites and settings on this device.', ok: 'Restore', danger: true })) return;
     for (const k of BACKUP_KEYS) {
       if (typeof o.data[k] === 'string') { JSON.parse(o.data[k]); lsSet(k, o.data[k]); }
     }
@@ -37,7 +37,7 @@ export function renderSettings(main) {
   const boxes = (list) => list.map((s) => `<label><input type="checkbox" data-s="${esc(s.name)}"${on.has(s.name) ? ' checked' : ''}> ${esc(s.name)}</label>`).join('') || '<p class="empty">None.</p>';
   main.innerHTML = `<div class="char set">${groups.map(([k, title, list]) => section(`set/${k}`, title, tally(list), boxes(list), false)).join('')}
     ${accountsOn() ? section('set/account', 'Account', account()?.name || 'Not signed in', keptLine(), false) : ''}
-    ${section('set/data', 'Backup', '', `<p class="dim">Saves your characters, lists, favorites and settings to a file.</p>
+    ${section('set/data', 'Backup', '', `<p class="dim">Saves your characters, journal, homebrew, encounters, lists, favorites and settings to a file.</p>
       <div class="actions"><button class="btn" id="backup" type="button">Back up</button>
       <label class="btn file">Restore<input type="file" id="restore" accept=".json,application/json" hidden></label></div>`, false)}
     ${section('set/access', 'Lock', '', '<p class="dim">Asks for the group password again. Your characters stay.</p><div class="actions"><button class="btn" id="lock" type="button">Lock this device</button></div>', false)}</div>`;

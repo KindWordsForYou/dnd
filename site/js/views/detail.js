@@ -2,7 +2,9 @@ import { store, getFavorites, getLists, toggleInList, setList, getCompare, toggl
 import { esc, meta, wrapTables } from '../util.js';
 import { addToEncounter } from './combat.js';
 import { getChars, saveChar, normalize } from '../character.js';
-import { nameBonus } from '../rules.js';
+import { itemBonus } from '../rules.js';
+import { journal, heading, byDate, dateText } from '../journal.js';
+import { findEntry, isDM } from '../party.js';
 import { starBtn, flipStar, toast } from './charui.js';
 
 const FOR_CHAR = { spell: 'spells', item: 'items', feat: 'feats', feature: 'extras' }; // entry type -> character field
@@ -56,10 +58,17 @@ function toggleChar(e, id, on) {
   const ch = normalize(getChars()[id]);
   const f = FOR_CHAR[e.type];
   if (f === 'extras') ch.extras = on ? [...new Set(ch.extras.concat(e.id))] : ch.extras.filter((x) => x !== e.id);
-  else if (f === 'items') ch.items.push({ id: e.id, qty: 1, eq: false, att: false, bonus: nameBonus(e.name) });
+  else if (f === 'items') ch.items.push({ id: e.id, qty: 1, eq: false, att: false, bonus: itemBonus(e), ...(e.brew ? { name: e.name } : {}) });
   else if (on) ch[f].push(f === 'spells' ? { id: e.id, prep: false } : { id: e.id, lvl: 0, src: 'Other', asi: {} });
   else ch[f] = ch[f].filter((x) => x.id !== e.id || (f === 'feats' && x.src !== 'Other'));
   saveChar(ch);
+}
+
+// Journal entries that mention this one, by [[link]] or, for the campaign, by name
+function mentions(e) {
+  const name = e.name.replace(/^The /, '');
+  const hits = Object.values(journal.all()).filter((j) => [...String(j.text).matchAll(/\[\[([^\]|]+)/g)].some((m) => findEntry(m[1].trim())?.id === e.id) || (e.id.startsWith('campaign/') && name.length > 2 && String(j.text).includes(name))).sort(byDate);
+  return hits.length ? `<h3>In your journal</h3>${hits.map((j) => `<div class="line"><span><a href="#/journal/${esc(j.id)}">${esc(heading(j))}</a> <span class="dim">${esc(dateText(j.date))}</span></span></div>`).join('')}` : '';
 }
 
 export function renderDetail(main, e) {
@@ -72,8 +81,9 @@ export function renderDetail(main, e) {
   main.innerHTML = `<div class="detail-head"><h2>${esc(e.name)}</h2>${starBtn(e, getFavorites().has(e.id))}</div>
     <div class="metaline">${esc(m)}${e.source === 'Unknown' ? '' : ` <span class="tag">${esc(e.source)}</span>`}</div>
     ${e.href ? `<p class="links"><a href="${esc(e.href)}">Open in the ${esc(e.classes[0])} page</a></p>` : ''}
+    ${e.brew && !e.by ? `<p class="links"><a href="#/brew/${esc(e.brew)}">Edit this homebrew</a></p>` : e.page && isDM() ? `<p class="links"><a href="#/party/page/${esc(e.page)}">Edit this page</a></p>` : ''}
     ${actions(e)}
-    <div class="content t-${e.type}">${e.html || ''}</div>`;
+    <div class="content t-${e.type}">${e.html || ''}</div>${mentions(e)}`;
   const star = main.querySelector('.star');
   star.addEventListener('click', () => flipStar(star));
   const panel = main.querySelector('#lpanel');

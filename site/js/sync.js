@@ -1,11 +1,15 @@
 import { lsGet, lsSet, lsDel, readJSON, onWrite } from './store.js';
 import { ACCOUNTS_URL } from './config.js';
 
-// Accounts: characters, lists and favorites are copied to the accounts server and to the user's other devices.
+// Accounts: characters, journal, homebrew, saved encounters, lists and favorites are copied to the accounts server and to the user's other devices.
 // The device keeps working from localStorage; syncing compares it with what was last synced, so nothing has to mark changes.
-// 'dnd.account': {name, token}. 'dnd.sync': {seq, docs: {id: {rev, base}}}, base: the text last synced, null for a deleted document.
+// 'dnd.account': {name, token}. 'dnd.sync': {v, seq, docs: {id: {rev, base}}}, base: the text last synced, null for a deleted document.
 
 const CHARS = 'dnd.chars';
+// Stores of {id: object}: each object is a document of its own, '<letter>/<id>'
+const MAPS = { c: CHARS, j: 'dnd.journal', b: 'dnd.brew', n: 'dnd.encounters' };
+const VERSION = 2; // of the sync state
+const mapOf = (id) => (id[1] === '/' ? MAPS[id[0]] : undefined);
 const SHARED = { lists: 'dnd.lists', favs: 'dnd.favs' };
 const MAX_DOCS = 20; // per request, as the server allows
 const MAX_CHARS = 1_000_000;
@@ -17,7 +21,7 @@ const MAX_BODY = 100_000; // one document
 export function plan(local, st) {
   const out = [];
   for (const [id, body] of Object.entries(local)) if (st.docs[id]?.base !== body) out.push({ id, base: st.docs[id]?.rev || 0, body });
-  for (const [id, k] of Object.entries(st.docs)) if (k.base != null && !(id in local) && id.startsWith('c/')) out.push({ id, base: k.rev, body: null });
+  for (const [id, k] of Object.entries(st.docs)) if (k.base != null && !(id in local) && mapOf(id)) out.push({ id, base: k.rev, body: null });
   return out;
 }
 
@@ -46,7 +50,7 @@ export function merge3(base, mine, theirs) {
 }
 
 // Puts a server answer into the local documents: {local, st, changed, copies}. sent: what this request sent.
-// A character where both sides changed the same thing is kept twice: the server's under its id, the local one as a copy.
+// A character (or journal entry, ...) where both sides changed the same thing is kept twice: the server's under its id, the local one as a copy.
 export function merge(local, st, sent, res, newId) {
   const out = { ...local };
   const docs = { ...st.docs };
@@ -59,18 +63,28 @@ export function merge(local, st, sent, res, newId) {
     docs[x.id] = { rev: x.rev, base: x.body };
     if (x.body === null) { if (!edited) delete out[x.id]; continue; } // deleted there but changed here: it comes back
     if (edited && cur !== x.body) {
-      if (!x.id.startsWith('c/')) { out[x.id] = join(x.id, cur, x.body); continue; }
+      if (!mapOf(x.id)) { out[x.id] = join(x.id, cur, x.body); continue; }
       const ch = JSON.parse(cur);
       try { out[x.id] = JSON.stringify(merge3(base ? JSON.parse(base) : {}, ch, JSON.parse(x.body))); continue; } catch { /* both kept, below */ }
       ch.id = newId();
-      ch.name = `${ch.name} (copy)`;
-      out[`c/${ch.id}`] = JSON.stringify(ch);
-      copies.push(ch.name);
+      const label = 'title' in ch ? 'title' : 'name'; // journal entries have a title
+      ch[label] = `${ch[label] || 'Untitled'} (copy)`;
+      out[`${x.id[0]}/${ch.id}`] = JSON.stringify(ch);
+      copies.push(ch[label]);
     }
     out[x.id] = x.body;
   }
   const changed = Object.keys({ ...local, ...out }).some((k) => local[k] !== out[k]);
-  return { local: out, st: { seq: res.seq, docs }, changed, copies };
+  return { local: out, st: { v: VERSION, seq: res.seq, docs }, changed, copies };
+}
+
+// The sync state to go on from. have: the stores this device holds, by letter.
+// - A store that is gone was cleared by the browser, not emptied by the user: its documents are fetched again.
+// - State from before the journal, homebrew and encounters existed may count some of them as seen that the app then ignored.
+export function trusted(st, have) {
+  const drop = (id) => mapOf(id) && (!have.includes(id[0]) || (st.v !== VERSION && id[0] !== 'c'));
+  const lost = st.v !== VERSION || Object.entries(st.docs).some(([id, k]) => k.base != null && drop(id));
+  return lost ? { v: VERSION, seq: 0, docs: Object.fromEntries(Object.entries(st.docs).filter(([id]) => !drop(id))) } : st;
 }
 
 /* ---------- this device ---------- */
@@ -82,20 +96,20 @@ const readState = () => readJSON('dnd.sync', { seq: 0, docs: {} });
 
 function readLocal() {
   const out = {};
-  for (const [id, ch] of Object.entries(readJSON(CHARS, {}))) out[`c/${id}`] = JSON.stringify(ch);
+  for (const [letter, key] of Object.entries(MAPS)) for (const [id, o] of Object.entries(readJSON(key, {}))) out[`${letter}/${id}`] = JSON.stringify(o);
   for (const [id, k] of Object.entries(SHARED)) if (lsGet(k)) out[id] = lsGet(k);
   return out;
 }
 // False when the browser did not keep it (storage full): then the sync must not count as done, or the missing
 // characters would look deleted next time.
 function writeLocal(local) {
-  const chars = Object.fromEntries(Object.entries(local).filter(([id]) => id.startsWith('c/')).map(([id, b]) => [id.slice(2), JSON.parse(b)]));
-  const all = [[CHARS, JSON.stringify(chars)], ...Object.entries(SHARED).filter(([id]) => local[id]).map(([id, k]) => [k, local[id]])];
+  const maps = Object.entries(MAPS).map(([letter, key]) => [key, JSON.stringify(Object.fromEntries(Object.entries(local).filter(([id]) => id.startsWith(`${letter}/`)).map(([id, b]) => [id.slice(2), JSON.parse(b)])))]);
+  const all = [...maps, ...Object.entries(SHARED).filter(([id]) => local[id]).map(([id, k]) => [k, local[id]])];
   return all.every(([k, v]) => { lsSet(k, v); return lsGet(k) === v; });
 }
 
 export class ApiError extends Error { constructor(code, status2) { super(code); this.status = status2; } }
-async function call(what, body, token) {
+export async function call(what, body, token) {
   let res;
   try {
     res = await fetch(`${ACCOUNTS_URL}/${what}`, { method: 'POST', body: JSON.stringify(body), signal: AbortSignal.timeout(20_000),
@@ -110,7 +124,7 @@ const tell = (type, detail) => window.dispatchEvent(new CustomEvent(type, { deta
 const setStatus = (state, error = '') => { Object.assign(status, { state, error }); if (state === 'idle') status.at = Date.now(); tell('dnd-sync-status'); };
 
 // Something is being typed or decided on screen: changes from other devices wait, they would redraw the page under it.
-const inUse = () => !!document.querySelector('dialog[open]') || /\/levelup$/.test(location.hash)
+export const inUse = () => !!document.querySelector('dialog[open], [data-draft]') || /\/levelup$/.test(location.hash)
   || !!document.activeElement?.matches('textarea, select, input:not([type=checkbox], [type=radio], [type=file])');
 
 let timer = 0; let running = null; let again = false;
@@ -134,8 +148,7 @@ async function round() {
   let big = false;
   try {
     for (let i = 0; i < 40; i++) {
-      let st = readState();
-      if (lsGet(CHARS) === null && Object.keys(st.docs).length) st = { seq: 0, docs: {} }; // storage was cleared, that is not a deletion
+      const st = trusted(readState(), Object.keys(MAPS).filter((k) => lsGet(MAPS[k]) !== null));
       const all = plan(readLocal(), st);
       const todo = all.filter((x) => !(x.body?.length > MAX_BODY)); // one huge character must not hold up the others
       big = todo.length < all.length;
@@ -185,12 +198,14 @@ export async function signIn(name, password, create) {
   if (account()?.name !== r.name) lsDel('dnd.sync'); // the same user signing in again keeps their sync state
   lsSet('dnd.account', JSON.stringify({ name: r.name, token: r.token }));
   setStatus('idle');
+  tell('dnd-account');
   return sync();
 }
 function forget(alsoData) {
-  for (const k of ['dnd.account', 'dnd.sync', ...(alsoData ? [CHARS, ...Object.values(SHARED)] : [])]) lsDel(k);
+  for (const k of ['dnd.account', 'dnd.sync', 'dnd.party', ...(alsoData ? [...Object.values(MAPS), ...Object.values(SHARED)] : [])]) lsDel(k);
   setStatus('idle');
   status.at = 0;
+  tell('dnd-account');
 }
 // Characters leave the device only when the account has them all; true when they did.
 export async function signOut() {
@@ -212,7 +227,7 @@ export async function deleteAccount(password) {
 
 export function startSync() {
   if (!accountsOn()) return;
-  onWrite((k) => { if (k === CHARS || Object.values(SHARED).includes(k)) later(3000); });
+  onWrite((k) => { if ([...Object.values(MAPS), ...Object.values(SHARED)].includes(k)) later(3000); });
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' || unsynced()) sync(); });
   window.addEventListener('online', sync);
   setInterval(() => { if (document.visibilityState === 'visible') sync(); }, 60_000); // several devices open at the table

@@ -13,6 +13,12 @@ import { renderChars, renderChar } from './views/chars.js';
 import { getChar } from './character.js';
 import { renderAccount } from './views/account.js';
 import { startSync } from './sync.js';
+import { startParty, refreshEntries } from './party.js';
+import { renderDice } from './views/dice.js';
+import { renderJournal } from './views/journal.js';
+import { renderBrew } from './views/brew.js';
+import { renderParty } from './views/party.js';
+import { journal, heading } from './journal.js';
 import { toast, icon } from './views/charui.js';
 
 const main = document.getElementById('app');
@@ -121,7 +127,8 @@ function trail(a, b, rest) {
     return c ? [['Classes', '#/list/class'], [c.name, `#/class/${slug}/info`]] : [['Classes', '#/list/class']];
   };
   if (a === 'class') return home.concat(classCrumb(b).slice(0, rest[0] && rest[0] !== 'info' ? 2 : 1));
-  if (a === 'lists' && b) return home.concat([section('#/lists')]);
+  if (['lists', 'brew', 'party'].includes(a) && b) return home.concat([section(`#/${a}`)]);
+  if (a === 'journal' && b) return home.concat([section('#/journal')], rest[0] === 'edit' && journal.get(b) ? [[heading(journal.get(b)), `#/journal/${b}`]] : []);
   if (a === 'char') {
     const ch = getChar(b);
     return home.concat([CHARS], ch && rest[0] === 'levelup' ? [[ch.name, `#/char/${b}`]] : []);
@@ -200,6 +207,10 @@ function route() {
   else if (a === 'lists') title = b ? renderNamedList(main, [b, ...rest].join('/')) : renderLists(main);
   else if (a === 'compare') title = renderCompare(main);
   else if (a === 'combat') title = renderCombat(main);
+  else if (a === 'dice') title = renderDice(main);
+  else if (a === 'journal') title = renderJournal(main, b, rest[0]);
+  else if (a === 'brew') title = renderBrew(main, b, rest[0]);
+  else if (a === 'party') title = renderParty(main, b, rest[0]);
   else if (a === 'chars') title = renderChars(main);
   else if (a === 'char') title = renderChar(main, b, rest[0], rest[1]);
   else if (a === 'class') {
@@ -213,8 +224,20 @@ function route() {
     else if (e && e.type === 'subclass') { swapTo(`#/class/${b}/${rest[0]}`); return; }
     else title = renderDetail(main, e);
   } else main.innerHTML = '<p class="empty">Page not found.</p>';
+  if (title === null) return; // the view moved on to another page
   show(title, a ? trail(a, b, rest) : []);
   window.scrollTo(0, y);
+}
+
+// Marks the current page in the section menu, or the section it belongs to
+function markMenu() {
+  const here = decodeURIComponent(location.hash || '#/');
+  const under = [...crumbsEl.querySelectorAll('a')].map((x) => x.getAttribute('href')).filter((h) => h !== '#/' && menu.querySelector(`a[href="${CSS.escape(h)}"]`)).at(-1);
+  menu.querySelectorAll('a').forEach((x) => {
+    const h = x.getAttribute('href');
+    if (h === here) x.setAttribute('aria-current', 'page'); else x.removeAttribute('aria-current');
+    x.classList.toggle('on', h === here || h === under);
+  });
 }
 
 function show(title, crumbs) {
@@ -226,12 +249,7 @@ function show(title, crumbs) {
   setMenu(false);
   crumbsEl.innerHTML = crumbs.map(([n, h]) => `<a href="${h}">${n === 'Home' ? `${icon('home')}<span class="sr">Home</span>` : esc(n)}</a>`).join('<span class="sep" aria-hidden="true">›</span>');
   const here = decodeURIComponent(location.hash || '#/');
-  const under = crumbs.map(([, h]) => h).filter((h) => h !== '#/' && menu.querySelector(`a[href="${CSS.escape(h)}"]`)).at(-1);
-  menu.querySelectorAll('a').forEach((x) => {
-    const h = x.getAttribute('href');
-    if (h === here) x.setAttribute('aria-current', 'page'); else x.removeAttribute('aria-current');
-    x.classList.toggle('on', h === here || h === under);
-  });
+  markMenu();
   const tab = /^#\/chars?(\/|$)/.test(here) ? '#/chars' : /^#\/(settings|account)/.test(here) ? '' : ['#/search', '#/combat'].find((h) => h === here) || '#/';
   tabbar.querySelectorAll('a').forEach((x) => {
     const on = x.getAttribute('href') === tab;
@@ -269,11 +287,16 @@ async function boot() {
   });
   // characters or lists arrived from another device: show them, at the same place on the page
   window.addEventListener('dnd-synced', (ev) => {
-    if (/^#\/(chars?|lists|favorites)(\/|$)/.test(location.hash)) {
+    refreshEntries(); // homebrew may have changed
+    if (/^#\/(chars?|lists|favorites|journal|brew|combat|party)(\/|$)/.test(location.hash)) {
       route();
     }
     if (ev.detail.copies.length) toast(`Edited on two devices, kept both versions: <b>${ev.detail.copies.map(esc).join(', ')}</b>.`);
   });
+  // the same for what others in the party did
+  window.addEventListener('dnd-party', () => { if (/^#\/(party|combat|list|brew)(\/|$)|^#\/e\/(campaign|brew)\//.test(location.hash)) route(); });
+  window.addEventListener('dnd-entries', () => { fillMenu(); markMenu(); });
+  startParty(); // before the first page: homebrew and the DM's pages are entries too
   route();
   startSync();
 }

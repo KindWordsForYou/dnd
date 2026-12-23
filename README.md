@@ -50,7 +50,7 @@ node --test "tests/js/*.test.mjs"
 
 ### Accounts (optional, free)
 
-With accounts, characters, lists and favorites follow their owner to every device. They need a Cloudflare account on the
+With accounts, characters, the journal, homebrew, saved encounters, lists and favorites follow their owner to every device. They need a Cloudflare account on the
 Workers Free plan (no payment card). Over the free limits Cloudflare refuses requests until midnight UTC and never bills;
 the app keeps working from the device until then.
 
@@ -64,6 +64,16 @@ token the site is built without accounts. Creating an account and signing in nee
 Forgotten password: in the dashboard, open Storage & databases > D1 > dnd-accounts > Console and run
 `UPDATE users SET hash = '', locked_until = 0 WHERE name_key = 'their name in lower case'`. The next sign-in with that name
 sets the new password, so let them do it right away.
+
+#### Parties
+
+A party is a DM and the players who join with its code (Party in the menu). Players choose which characters to share; the
+DM can show the turn order and hand out pages. The server never sends a page to players until the DM shows it. Pages from
+`campaign/aphios.md` are different: they are part of `data.enc`, so everyone with the group password can read them. Write
+anything secret as a party page instead.
+
+Phones ask the server for changes every 4 to 6 seconds while Combat is open, every 10 on the Party page and every minute
+otherwise. Six phones in a four-hour fight make about 20,000 requests; the free plan allows 100,000 a day.
 
 The salt is derived from the password, so phones keep their stored key across rebuilds.
 Changing `DATA_PASSWORD` makes every phone ask for the new password once.

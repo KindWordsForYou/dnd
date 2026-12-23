@@ -365,8 +365,7 @@ function detailsStep(ch, d) {
       <label>Max Hit Points<input type="number" data-f="hpAdj" value="${ch.hpAdj || 0}"></label>
       <label>Armor Class<input type="number" data-f="ac.misc" value="${ch.ac.misc || 0}"></label>
       <label>Set Armor Class<input type="number" data-f="ac.override" value="${ch.ac.override || ''}" placeholder="auto"></label>
-      <label>Speed (ft)<input type="number" step="5" data-f="speedMisc" value="${ch.speedMisc || 0}"></label>
-      <label>Exhaustion<input type="number" min="0" max="6" data-f="exhaustion" value="${ch.exhaustion || 0}"></label></div>
+      <label>Speed (ft)<input type="number" step="5" data-f="speedMisc" value="${ch.speedMisc || 0}"></label></div>
     <h3>Custom limited uses</h3>${ch.res.map((r) => `<div class="line"><span>${esc(r.name)}, ${plural(r.max, 'use')}</span>${removeBtn('rmres', r.name, r.name)}</div>`).join('')}
     <div class="actions"><button type="button" class="chip" data-act="addres">Add a limited use</button></div>
     <h3>This character</h3>${keptLine()}
