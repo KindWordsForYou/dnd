@@ -2,7 +2,6 @@ import { esc } from '../util.js';
 import * as R from '../rules.js';
 import * as C from '../character.js';
 import * as P from '../play.js';
-import { diceIn } from '../dice.js';
 import { journal, byDate, heading, dateText } from '../journal.js';
 import { shareChar, isShared, tellInitiative } from '../party.js';
 import { addCombatant } from './combat.js';
@@ -148,9 +147,9 @@ async function handle(ch, d, t) {
   const n = Number(v);
   const before = JSON.stringify(ch);
   const undo = () => { C.saveChar(C.normalize(JSON.parse(before))); window.dispatchEvent(new CustomEvent('dnd-refresh')); };
-  if (a === 'roll') { rollCheck(t.dataset.label, n, t.dataset.kind ? P.rollNotes(ch.conds, t.dataset.kind, t.dataset.ab) : []); return false; }
+  if (a === 'roll') { rollCheck(t.dataset.label, n, t.dataset.kind ? P.rollNotes(ch.conds, t.dataset.kind, t.dataset.ab).concat(t.dataset.kind === 'initiative' ? d.initNotes : []) : [], Number(t.dataset.crit) || 20); return false; }
   if (a === 'dmg') { rollDamage(t.dataset.label, v, t.dataset.alt); return false; }
-  if (a === 'cast') return cast(ch, d, get(v), undo);
+  if (a === 'cast') return cast(ch, d, get(v), undo, ownSpell(d, t.dataset.k));
   if (a === 'castdone') { ui.cast = null; return 'view'; }
   if (a === 'cond') {
     ch.conds = toggled(ch.conds, v);
@@ -207,7 +206,7 @@ async function handle(ch, d, t) {
     ch.death[k] = ch.death[k] >= i + 1 ? i : i + 1;
   } else if (a === 'insp') ch.insp = !ch.insp;
   else if (a === 'initiative') {
-    const notes = P.rollNotes(ch.conds, 'initiative');
+    const notes = P.rollNotes(ch.conds, 'initiative').concat(d.initNotes);
     const roll = rollCheck('Initiative', d.init, notes);
     addCombatant(ch, roll);
     tellInitiative(ch.id, roll);
@@ -290,7 +289,7 @@ function download(name, obj) {
 
 const pips = (n, used, attrs, labels = '') => Array.from({ length: n }, (_, i) =>
   `<button type="button" class="pip${i < used ? ' on' : ''}" ${attrs} data-i="${i}" aria-label="${labels}${i + 1}"></button>`).join('');
-const rollBtn = (label, bonus, kind = '') => `<button type="button" class="rb" data-act="roll" data-label="${esc(label)}" data-v="${bonus}"${kind ? ` data-kind="${kind}"` : ''}>${R.signed(bonus)}</button>`;
+const rollBtn = (label, bonus, kind = '', crit = 0) => `<button type="button" class="rb" data-act="roll" data-label="${esc(label)}" data-v="${bonus}"${kind ? ` data-kind="${kind}"` : ''}${crit ? ` data-crit="${crit}"` : ''}>${R.signed(bonus)}</button>`;
 const damageBtn = (label, dice, text, alt = 'crit') => `<button type="button" class="rb" data-act="dmg" data-label="${esc(label)}" data-v="${esc(dice)}" data-alt="${alt}">${esc(text)}</button>`;
 
 function sheetTab(ch, d) {
@@ -331,15 +330,15 @@ function sheetTab(ch, d) {
     <dl class="facts">${[['Languages', d.langs], ['Tools', d.tools]].filter(([, l]) => l.length).map(([k, l]) => `<div><dt>${k}</dt><dd>${esc(l.join(', '))}</dd></div>`).join('')}</dl>
     ${section('sources', 'Proficiencies by source', '', sourcesHtml(d) || '<p class="empty">None yet.</p>', false)}
     ${d.attacks.length ? `<h3>Attacks</h3>${d.attacks.map((w) => `<div class="atk"><a href="#/e/${esc(w.id)}">${esc(w.name)}</a>
-      ${rollBtn(`${w.name} attack`, w.hit, 'attack')} ${damageBtn(`${w.name} damage`, diceIn(w.dmg), w.dmg)}
-      <span class="dim">${esc([w.mastery && `Mastery: ${w.mastery}`, w.props].filter(Boolean).join('; '))}</span></div>`).join('')}` : ''}
+      ${rollBtn(`${w.name} attack`, w.hit, 'attack', w.crit)} ${w.ways.length > 1 ? `<div class="ways">${w.ways.map((x) => `<span><span class="dim">${esc(x.label)}</span> ${damageBtn(`${w.name} damage, ${x.label.toLowerCase()}`, x.roll, x.dmg)}</span>`).join('')}</div>` : damageBtn(`${w.name} damage`, w.ways[0].roll, w.dmg)}
+      <span class="dim">${esc([w.mastery && `Mastery: ${w.mastery}`, w.props, ...w.notes].filter(Boolean).join('; '))}</span></div>`).join('')}` : ''}
     ${resourcesHtml(d)}
     ${d.slots.some(Boolean) || d.pact ? `<h3>Spell slots <a class="small" href="#/char/${esc(ch.id)}/spells">Open spells</a></h3>${slotsHtml(ch, d)}` : ''}`;
 }
 
 function resourcesHtml(d) {
   if (!d.resources.length) return '';
-  return `<h3>Limited uses</h3>${d.resources.map((r) => `<div class="res"><span>${esc(r.name)}</span>
+  return `<h3>Limited uses</h3>${d.resources.map((r) => `<div class="res"><span>${esc(r.name)}${r.die ? ` <span class="dim">${esc(r.die)}</span>` : ''}</span>
     ${r.pool ? `<span><b>${r.max - r.used}</b> / ${r.max} <button type="button" class="chip" data-act="usepool" data-v="${esc(r.name)}">Spend</button></span>`
     : `<span>${pips(r.max, r.used, `data-act="use" data-v="${esc(r.name)}"`, `${esc(r.name)} use `)}</span>`}
     <span class="dim">${C.RESET_LABEL[r.reset] || ''}${r.custom ? removeBtn('rmres', r.name, r.name) : ''}</span></div>`).join('')}`;
@@ -353,6 +352,7 @@ function slotsHtml(ch, d) {
 
 const count = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
+const pickNames = (g) => (g.kind === 'spell' ? g.sel.map((id) => get(id)?.name) : g.sel);
 // Class features first, then subclass, class options, feats, species and background; each part by level.
 function featuresTab(ch, d) {
   const secs = []; // [key, title, note, body, open by default]
@@ -361,7 +361,7 @@ function featuresTab(ch, d) {
   const row = (c, f) => {
     // what was chosen for this feature: "Expertise  Stealth, Perception"
     const mine = d.grants.concat(d.opts, d.counted).filter((g) => g.fkey === f.key && g.cls === c.id && !['option', 'many'].includes(g.kind));
-    const picked = [...new Set(mine.flatMap((g) => g.sel || []))];
+    const picked = [...new Set(mine.flatMap((g) => pickNames(g) || []))];
     return details(`<span class="lv">${f.level}</span><span>${esc(f.name)}${picked.length ? ` <span class="dim">${esc(picked.join(', '))}</span>` : ''}</span>`, `${chosenHtml(mine)}${f.html}<p><a href="#/e/${esc(f.id)}">Open feature</a></p>`);
   };
   const chosenHtml = (list) => list.flatMap((g) => (g.kind === 'one' || g.kind === 'style' ? g.options.filter((o) => o.html && g.sel.includes(o.name)) : []))
@@ -387,14 +387,14 @@ function featuresTab(ch, d) {
   }
   if (d.feats.length) {
     secs.push(['feats', 'Feats', count(d.feats.length, 'feat'), d.feats.map((f) => {
-      const got = [f.src, ...Object.entries(f.asi || {}).filter(([, v]) => v).map(([a, v]) => `${ab(a)} +${v}`), ...d.grants.concat(d.opts).filter((g) => g.feat === f.i && !g.fixed).flatMap((g) => g.sel)].filter(Boolean).join(', ');
+      const got = [f.src, ...Object.entries(f.asi || {}).filter(([, v]) => v).map(([a, v]) => `${ab(a)} +${v}`), ...d.grants.concat(d.opts).filter((g) => g.feat === f.i && !g.fixed).flatMap(pickNames)].filter(Boolean).join(', ');
       return details(`<span>${esc(f.e?.name || f.id)} <span class="dim">${esc(got)}</span></span>`, `${f.e?.html || ''}${open(f.e, 'Open feat')}`);
     }).join(''), true]);
   }
   if (d.species) {
     const size = d.opts.find((g) => g.key === `${d.species.id}|size`)?.sel[0];
     secs.push(['species', `${esc(d.species.name)}`, 'Species', `<p class="dim">${esc([d.sp.type, size || d.sp.size, `Speed ${d.speed} ft`].filter(Boolean).join(', '))}</p>
-      ${d.sp.traits.map((t) => { const mine = d.grants.concat(d.opts).filter((g) => g.group === 'Species' && g.trait === t.name); const got = mine.flatMap((g) => g.sel); return details(`<span>${esc(t.name)}${got.length ? ` <span class="dim">${esc(got.join(', '))}</span>` : ''}</span>`, `${chosenHtml(mine)}<p>${t.html}</p>`); }).join('')}${open(d.species, `Open ${d.species.name}`)}`, false]);
+      ${d.sp.traits.map((t) => { const mine = d.grants.concat(d.opts).filter((g) => g.group === 'Species' && g.trait === t.name); const got = mine.flatMap(pickNames); return details(`<span>${esc(t.name)}${got.length ? ` <span class="dim">${esc(got.join(', '))}</span>` : ''}</span>`, `${chosenHtml(mine)}<p>${t.html}</p>`); }).join('')}${open(d.species, `Open ${d.species.name}`)}`, false]);
   }
   if (d.bg) {
     const b = d.bgInfo;
@@ -409,18 +409,27 @@ function featuresTab(ch, d) {
 function spellsTab(ch, d) {
   const maxLvl = maxSlot(d);
   const tally = (label, have, need) => (need ? `<span class="${have < need ? 'short' : have > need ? 'over' : ''}">${label} <b>${have}</b> of ${need}</span>` : '');
-  const spells = ch.spells.map((s) => ({ ...s, e: get(s.id) })).filter((s) => s.e);
+  const spells = ch.spells.map((s) => ({ ...s, e: get(s.id) })).filter((s) => s.e && !d.covered.has(s.id));
   const groups = {};
-  for (const s of spells) (groups[s.e.level] ||= []).push(s);
+  for (const s of d.ownSpells.map((x) => ({ ...x, own: true })).concat(spells)) (groups[s.e.level] ||= []).push(s);
+  const line = (s) => `${esc(s.e.name)} <span class="dim">${esc([s.own && s.feat, s.e.casting_time.split(',')[0], s.e.range, s.e.concentration && 'Concentration', s.ritualOnly ? 'only as a Ritual' : s.e.ritual && 'Ritual'].filter(Boolean).join(', '))}</span>`;
+  const fromFeats = [...new Map(d.ownSpells.concat(d.anySpells).filter((s) => s.ability && !(s.cls && d.casting.some((c) => c.ability === s.ability))).map((s) => [`${s.feat} ${s.ability}`, s])).values()];
+  const todo = openChoices(d).filter((c) => c.kind === 'spell' || (c.kind === 'one' && /\bSpells\b/.test(c.label))); // Circle of the Land Spells
   return `${d.casting.length ? `<div class="cast">${d.casting.map((c) => `<div><b>${esc(c.name)}</b>${c.ability ? ` ${ab(c.ability)}, save DC <b>${c.dc}</b>, attack ${rollBtn(`${c.name} spell attack`, c.attack, 'attack')}` : ''}
 </div>`).join('')}</div>
       <div class="tally">${tally('Cantrips', d.spellCount.cantrips, d.casting.reduce((t, c) => t + c.cantrips, 0))}${tally('Prepared', d.spellCount.prepared, d.casting.reduce((t, c) => t + c.prepared, 0))}</div>
-      ${spells.some((s) => s.e.level > 0) ? '<p class="hint">Tick your prepared spells to cast them.</p>' : ''}` : '<p class="dim">No spellcasting class, but you can add spells from feats or items.</p>'}
+      ${spells.some((s) => s.e.level > 0) ? '<p class="hint">Tick your prepared spells to cast them.</p>' : ''}` : '<p class="dim">No spellcasting class, but you can add spells from items and other sources.</p>'}
+    ${fromFeats.length ? `<div class="cast">${fromFeats.map((c) => `<div><b>${esc(c.feat)}</b> ${ab(c.ability)}, save DC <b>${c.dc}</b>, attack ${rollBtn(`${c.feat} spell attack`, c.attack, 'attack')}</div>`).join('')}</div>` : ''}
+    ${todo.map((c) => `<p class="todo"><a href="${choiceHref(ch, c)}">Choose ${esc(c.label)}</a></p>`).join('')}
     ${d.slots.some(Boolean) || d.pact ? slotsHtml(ch, d) : ''}
     ${Object.keys(groups).sort((a, b) => a - b).map((lv) => `<h3>${lv === '0' ? 'Cantrips' : `${ORD[lv - 1]} level`}</h3>${groups[lv].map((s) => `<div class="line">
-      ${lv === '0' ? '' : `<input type="checkbox" data-act="prep" data-v="${esc(s.id)}"${s.prep ? ' checked' : ''} aria-label="${esc(s.e.name)} prepared" title="Prepared">`}
-      ${details(`${esc(s.e.name)} <span class="dim">${esc([s.e.casting_time.split(',')[0], s.e.range, s.e.concentration && 'Concentration', s.e.ritual && 'Ritual'].filter(Boolean).join(', '))}</span>`,
-    `${s.e.html}<p>${link(s.e, 'Open spell')}</p>`)}${s.prep || !s.e.level || s.e.ritual ? `<button type="button" class="chip" data-act="cast" data-v="${esc(s.id)}" aria-label="Cast ${esc(s.e.name)}">Cast</button>` : ''}${removeBtn('rmspell', s.id, s.e.name)}</div>${ui.cast?.id === s.id ? castHtml(ch, d, s.e) : ''}`).join('')}`).join('')}
+      ${lv === '0' || s.own ? '' : `<input type="checkbox" data-act="prep" data-v="${esc(s.id)}"${s.prep ? ' checked' : ''} aria-label="${esc(s.e.name)} prepared" title="Prepared">`}
+      ${details(line(s),
+    `${s.e.html}<p>${link(s.e, 'Open spell')}</p>`)}${s.own || s.prep || !s.e.level || s.e.ritual ? `<button type="button" class="chip" data-act="cast" data-v="${esc(s.id)}"${s.own ? ` data-k="${esc(s.key)}"` : ''} aria-label="Cast ${esc(s.e.name)}">Cast</button>` : ''}${s.own ? '' : removeBtn('rmspell', s.id, s.e.name)}</div>${ui.cast?.id === s.id && ui.cast.own === (s.own ? s.key : undefined) ? castHtml(ch, d, s.e) : ''}`).join('')}`).join('')}
+    ${d.anySpells.map((a) => { // Genie Magic, Divine Intervention: any spell of a list, chosen when it is cast
+    const left = a.max - (ch.used[a.use] || 0);
+    return section(a.key, esc(a.feat), left > 0 ? `${a.lists.join(' or ')} spell${a.lo < a.hi ? ` up to level ${a.hi}` : `, level ${a.hi}`}` : 'Used, back after a Long Rest', all('spell').filter((e) => e.level >= a.lo && e.level <= a.hi && (a.casting === 'Action' ? /^Action\b/ : /^(?!Reaction)/).test(e.casting_time) && a.lists.some((l) => e.classes.includes(l))).sort((x, y) => x.level - y.level).map((e) => `<div class="line">${details(`${line({ e })}${a.lo < a.hi ? ` <span class="dim">level ${e.level}</span>` : ''}`, `${e.html}<p>${link(e, 'Open spell')}</p>`)}<button type="button" class="chip" data-act="cast" data-v="${esc(e.id)}" data-k="${esc(a.key)}" aria-label="Cast ${esc(e.name)}"${left > 0 ? '' : ' disabled'}>Cast</button></div>${ui.cast?.id === e.id && ui.cast.own === a.key ? castHtml(ch, d, e) : ''}`).join(''), false);
+  }).join('')}
     <h3>Add spells</h3>${d.casting.length ? `<div class="seg wrap" role="group" aria-label="Spell level">${Array.from({ length: maxLvl + 1 }, (_, i) => `<button type="button" data-act="spelllv" data-v="${i}" aria-pressed="${ui.spellLv === i}">${i ? ORD[i - 1] : 'Cantrips'}</button>`).join('')}
         <button type="button" data-act="spelllv" data-v="all" aria-pressed="${ui.spellLv == null}">All spells</button></div>` : ''}
     <input type="search" class="psearch" placeholder="Search spells…" data-act="spellq" value="${esc(ui.spellQ)}" aria-label="Search spells" autocomplete="off">
@@ -428,8 +437,10 @@ function spellsTab(ch, d) {
 }
 
 // Pays for the spell and leaves its rolls under it
-async function cast(ch, d, e, undo) {
-  const ways = P.castOptions(ch, d, e);
+const ownSpell = (d, key) => d.ownSpells.concat(d.anySpells).find((s) => s.key === key);
+async function cast(ch, d, e, undo, own) { // own: the feat or trait it comes from
+  const ways = P.castOptions(ch, d, e, own);
+  if (own && !ways.length && (own.any || own.slots === false)) { toast(`No uses of <b>${esc(own.feat)}</b> left.`); return false; }
   const old = e.concentration && ch.conc ? `You stop concentrating on ${ch.conc.name}.` : '';
   let how = '';
   if (ways.length || old) {
@@ -437,15 +448,16 @@ async function cast(ch, d, e, undo) {
     if (!got) return false;
     how = got.how;
   }
-  const slot = P.castSpell(ch, d, e, how);
-  ui.cast = { id: e.id, slot, how };
-  if (how || e.concentration) toast(`Cast <b>${esc(e.name)}</b>${/^[sp]/.test(how) ? ` with a level ${slot} slot` : ''}.${e.concentration ? ' You\'re concentrating on it.' : ''}`, () => { ui.cast = null; undo(); });
+  const slot = P.castSpell(ch, d, e, how, own);
+  ui.cast = { id: e.id, slot, how, own: own?.key };
+  if (how || e.concentration) toast(`Cast <b>${esc(e.name)}</b>${/^[spm]/.test(how) ? ` with a level ${slot} slot` : ''}.${e.concentration ? ' You\'re concentrating on it.' : ''}`, () => { ui.cast = null; undo(); });
   return true;
 }
 
 // What the spell just cast has to roll
 function castHtml(ch, d, e) {
-  const c = P.castingFor(d, e);
+  const own = ownSpell(d, ui.cast.own);
+  const c = own ? (own.ability ? own : null) : P.castingFor(d, e);
   const r = P.spellRolls(e, { slot: ui.cast.slot, level: d.total, mod: c ? d.mods[c.ability] : 0 });
   const KIND = { heal: 'healing', temp: 'Temporary Hit Points', damage: 'damage' };
   const text = (p) => `${p.dice} ${p.kind === 'damage' ? p.type || 'damage' : KIND[p.kind]}`;
@@ -463,10 +475,11 @@ function spellResults(ch, d) {
   if (!q && ui.spellLv == null) return `<p class="hint">${d.casting.length ? 'Pick a level or search all spells.' : 'Search by name.'}</p>`;
   const mine = new Set(d.classes.map((c) => c.name).concat(d.casting.flatMap((c) => c.lists)));
   const have = new Set(ch.spells.map((s) => s.id));
+  const always = new Set(d.ownSpells.filter((s) => s.cls && s.slots).map((s) => s.id));
   const hits = ranked(all('spell'), q).filter((e) => ui.spellLv == null || (e.level === ui.spellLv && e.classes.some((c) => mine.has(c))));
   const list = ui.spellLv == null ? hits.slice(0, 25) : hits;
   return list.map((e) => `<div class="line"><span>${link(e)} <span class="dim">${esc([ui.spellLv == null && (e.level ? `${ORD[e.level - 1]} level` : 'Cantrip'), e.school, ui.spellLv == null ? e.classes.join(', ') : e.concentration && 'Concentration'].filter(Boolean).join(', '))}</span></span>
-    ${have.has(e.id) ? '<span class="dim">Added</span>' : `<button type="button" class="chip" data-act="addspell" data-v="${esc(e.id)}" aria-label="Add ${esc(e.name)}">Add</button>`}</div>`).join('')
+    ${always.has(e.id) ? '<span class="dim">Always prepared</span>' : have.has(e.id) ? '<span class="dim">Added</span>' : `<button type="button" class="chip" data-act="addspell" data-v="${esc(e.id)}" aria-label="Add ${esc(e.name)}">Add</button>`}</div>`).join('')
     + (hits.length > list.length ? `<p class="hint">${hits.length - list.length} more. Keep typing to narrow it down.</p>` : '') || '<p class="empty">No matches.</p>';
 }
 

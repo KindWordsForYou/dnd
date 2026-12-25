@@ -85,10 +85,20 @@ export function spellRolls(e, { slot = e.level, level = 1, mod = 0 } = {}) {
 // The class whose spellcasting this spell uses, or null (a spell from a feat or an item)
 export const castingFor = (d, e) => d.casting.find((c) => c.ability && c.lists.some((l) => e.classes?.includes(l))) || d.casting.find((c) => c.ability) || null;
 
-// Ways to pay for a spell: [[value, label]]. value: 's<level>' slot, 'p' Pact slot, 'r' ritual, 'n' nothing
-export function castOptions(ch, d, e) {
+// Ways to pay for a spell: [[value, label]]. value: 'f' the feat's own casting, 's<level>' slot, 'p' Pact slot, 'r' ritual, 'n' nothing
+// 'm' the extra slot of Potent Dragonmark, 'c' limited uses (own.cost).
+// own: the feat's or trait's spell (derive().ownSpells, anySpells) when it is cast as that
+export const MARK_SLOT = 'Dragonmark slot';
+export function castOptions(ch, d, e, own = null) {
   if (!e.level) return [];
   const out = [];
+  const free = own?.use ? own.max - (ch.used[own.use] || 0) : 0;
+  if (own?.use ? free > 0 : own?.free) out.push(['f', `No slot, from ${own.by || own.feat}${!own.use ? '' : own.max > 1 ? ` (${free} left)` : ` (once per ${own.free === 'short' ? 'Short or Long' : 'Long'} Rest)`}`]);
+  const paid = own?.cost && d.resources?.find((r) => r.name === own.cost.res);
+  if (paid && paid.max - (ch.used[paid.name] || 0) >= own.cost.n) out.push(['c', `${own.cost.n} ${own.cost.n === 1 ? paid.name.replace(/s$/, '') : paid.name} (${paid.max - (ch.used[paid.name] || 0)} left)`]);
+  if (own?.ritualOnly) out.push(['r', 'Ritual, no slot (10 minutes longer)']);
+  if (own?.any || own?.slots === false) return out;
+  if (own?.mark && d.markSlot >= e.level && !ch.used[MARK_SLOT]) out.push(['m', `Dragonmark slot, level ${d.markSlot}`]);
   d.slots.forEach((n, i) => {
     const left = n - Math.min(n, ch.slotsUsed[i] || 0);
     if (i + 1 >= e.level && left > 0) out.push([`s${i + 1}`, `Level ${i + 1} slot (${left} left)`]);
@@ -100,11 +110,14 @@ export function castOptions(ch, d, e) {
 }
 
 // Casts it: uses the slot, starts concentration. Returns the slot level.
-export function castSpell(ch, d, e, how) {
+export function castSpell(ch, d, e, how, own = null) {
   let slot = e.level;
   const s = /^s(\d)$/.exec(how || '');
   if (s) { slot = Number(s[1]); ch.slotsUsed[slot - 1] = Math.min(d.slots[slot - 1], (ch.slotsUsed[slot - 1] || 0) + 1); }
   else if (how === 'p') { slot = d.pact.lvl; ch.pactUsed = Math.min(d.pact.n, ch.pactUsed + 1); }
+  else if (how === 'c') ch.used[own.cost.res] = (ch.used[own.cost.res] || 0) + own.cost.n;
+  else if (how === 'm') { slot = d.markSlot; ch.used[MARK_SLOT] = 1; }
+  else if (how === 'f') { slot = own?.up || slot; if (own?.use) ch.used[own.use] = Math.min(own.max, (ch.used[own.use] || 0) + 1); }
   if (e.concentration) ch.conc = { id: e.id, name: e.name };
   return slot;
 }

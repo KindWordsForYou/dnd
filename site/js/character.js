@@ -1,6 +1,8 @@
 import { readJSON, writeJSON } from './store.js';
 import * as R from './rules.js';
-import { attunementMax } from './play.js';
+import * as F from './feats.js';
+import * as S from './subclass.js';
+import { attunementMax, castingFor, MARK_SLOT } from './play.js';
 
 // Characters live in localStorage only ('dnd.chars': {id: character}). The stored character holds choices
 // (base scores, levels with their Hit Point rolls, feats with their ability increases, ...); derive() computes the sheet.
@@ -28,7 +30,7 @@ export function newChar(name = 'New character') {
     feats: [], // {id, lvl: character level taken (0 = origin/other), src, asi: {ability: n}}
     skills: {}, // skill -> 1 proficient, 2 expertise, set by hand (background and class skills are added in derive)
     classSkills: [], // skills picked from the first class's list
-    picks: {}, // other choices (skills, tools, languages, options, weapon masteries): grant key -> names; a feat's own are in feat.picks
+    picks: {}, // other choices (skills, tools, languages, options, weapon masteries): grant key -> names; a feat's own are in feat.picks (spells by id)
     saves: {}, // extra saving throw proficiencies (ability -> 1)
     hp: { cur: null, temp: 0 }, hdUsed: {}, slotsUsed: Array(9).fill(0), pactUsed: 0, used: {}, res: [],
     spells: [], // {id, prep}
@@ -112,8 +114,8 @@ function collectGrants(ch, get, { species, bg, bgInfo, classes, feats, firstInfo
   // options the feature offers; what is picked counts like text of its own
   const offer = (choices, o, own) => {
     for (const c of choices) {
-      const g = { ...o, kind: 'one', n: c.n, options: c.options.map((x) => ({ ...x, why: null })), what: c.what, trait: o.label, label: c.what ? `${o.label}: ${c.what}` : o.label, key: `${o.key}|${c.id}` };
-      g.sel = stored(g).filter((s) => g.options.some((x) => x.name === s)).slice(0, g.n);
+      const g = { ...o, kind: 'one', given: c.given, n: c.n, options: c.options.map((x) => ({ ...x, why: null })), what: c.what, trait: o.label, label: c.what ? `${o.label}: ${c.what}` : o.label, key: `${o.key}|${c.id}` };
+      g.sel = g.given ? [g.given] : stored(g).filter((s) => g.options.some((x) => x.name === s)).slice(0, g.n);
       opts.push(g);
       for (const s of g.sel) { const x = g.options.find((y) => y.name === s); if (x.html) add(x.html, { ...o, label: s, key: `${g.key}|${s}` }, own); }
     }
@@ -135,7 +137,22 @@ function collectGrants(ch, get, { species, bg, bgInfo, classes, feats, firstInfo
     const o = { key: `feat${f.i}`, feat: f.i, label: f.e.name, src: f.e.name, group: 'Feat', note: f.src, at: f.lvl ? [f.lvl] : [] };
     add(f.e.html, o);
     offer(R.featureChoices(f.e.html), o);
+    // "Magic Initiate (Cleric)": the background has picked the list
+    const set = f.src === 'Background' && /\((\w+)\)/.exec(bgInfo?.featName || '')?.[1];
+    offer(F.featSpells(f.e).choices.map((c) => (c.id === 'list' && c.options.some((x) => x.name === set) ? { ...c, given: set } : c)), o);
+    if (/use the mastery property of one kind of [\w ]*weapon of your choice/.test(R.plain(f.e.html))) {
+      const g = { ...o, kind: 'mastery', key: `${o.key}|mastery`, n: 1, options: [], label: `${f.e.name}: weapon` };
+      opts.push({ ...g, sel: stored(g).slice(0, 1) });
+    }
   });
+  const givers = feats.filter((f) => f.e).map((f) => ({ ...f, base: `feat${f.i}` }));
+  for (const t of species ? R.speciesInfo(species).traits : []) {
+    // a lineage: the text and the option taken; options written out in the text don't all count
+    const pick = t.choices.find((c) => c.id === 'pick');
+    const sel = pick && opts.find((g) => g.key === `${species.id}|${t.name}|pick`)?.sel[0];
+    const html = `${pick && !/\btable\b/.test(R.plain(t.html)) ? `<p>${t.html}</p>` : t.full}${pick?.options.find((x) => x.name === sel)?.html || ''}`;
+    if (html.includes('#/e/spell/')) givers.push({ species: true, base: `${species.id}|${t.name}`, e: { name: t.name, html } });
+  }
 
   const count = new Map();
   ch.levels.forEach((l, i) => {
@@ -167,6 +184,22 @@ function collectGrants(ch, get, { species, bg, bgInfo, classes, feats, firstInfo
       opts.push(g);
     }
   });
+
+  // spells from class and subclass features, and from class options such as Eldritch Invocations
+  const reached = (c, lv) => { let n = 0; return ch.levels.findIndex((l) => l.c === c.id && ++n === lv) + 1; }; // the character level of a class level
+  for (const c of classes) {
+    for (const [list, id, page] of [[c.info?.features || [], c.id, c.e?.base_html], [c.subInfo?.features || [], c.sub?.id, c.sub?.html]]) {
+      for (const f of list) {
+        if (f.level > c.level) continue;
+        const base = `${id}|${f.level}|${f.key}`;
+        const mine = opts.filter((g) => g.key.startsWith(`${base}|`));
+        const html = S.spellText(f, page, R.featureChoices(f.html), mine.flatMap((g) => g.sel), (name) => get(`cleric/${name.toLowerCase()}-domain`)?.html);
+        if (html) givers.push({ base, e: S.entryFor(f.name.replace(/\.$/, ''), html), cls: c, clsLevel: c.level, fkey: f.key, at: (lv) => reached(c, lv || f.level) });
+      }
+    }
+    for (const x of ch.extras.map(get)) if (x?.cls === c.id && /#\/e\/spell\/|cantrips/.test(x.html)) givers.push({ base: x.id, e: S.entryFor(x.name, x.html), cls: c, clsLevel: c.level, fkey: null, at: () => reached(c, Math.max(1, Math.min(c.level, x.level || 1))) });
+  }
+  spellPicks(ch, get, { givers, classes, opts, stored });
 
   // proficiency first, then Expertise, which needs it
   const prof = new Map(); // skill -> where it comes from
@@ -227,7 +260,98 @@ function collectGrants(ch, get, { species, bg, bgInfo, classes, feats, firstInfo
     g.left = g.n - g.sel.length;
     g.done = g.left <= 0;
   }
-  return { grants, opts, prof, exp, saves, saveProf, tools: [...tools.keys()], langs: [...langs.keys()] };
+  return { grants, opts, givers, prof, exp, saves, saveProf, tools: [...tools.keys()], langs: [...langs.keys()] };
+}
+
+// The spells feats and species traits let you pick, added to opts as kind 'spell'; sel holds spell ids.
+// givers: [{base: key of its choices, e: {name, html}, i: feat index, species: true for a trait, or cls, clsLevel, fkey, at: class level -> character level}]
+// wait: what has to be chosen first; F.spellFits says which spells are on offer.
+function spellPicks(ch, get, { givers, classes, opts, stored }) {
+  const chosen = (f, id) => opts.find((g) => g.key === `${f.base}|${id}`)?.sel[0];
+  // taking such a feat again needs a different list or school
+  const again = opts.filter((g) => g.feat != null && ['spell list', 'school of magic'].includes(g.what));
+  for (const g of again) {
+    const others = again.filter((y) => y !== g && y.what === g.what && ch.feats[y.feat].id === ch.feats[g.feat].id);
+    // of two with the same pick, the first keeps it
+    for (const x of g.options) if (!g.given && others.some((y) => y.sel[0] === x.name && (y.given || g.sel[0] !== x.name || y.feat < g.feat))) x.why = 'chosen for the other one';
+  }
+  const push = (f, id, p, o) => {
+    const g = { ...p, ...(f.species ? { group: 'Species' } : f.cls ? { group: 'Class', cls: f.cls.id, fkey: f.fkey } : { feat: f.i, group: 'Feat', note: f.src }), kind: 'spell', key: `${f.base}|${id}`, giver: f.base, src: f.e.name, trait: f.e.name, options: [], wait: '', ...o };
+    g.label = `${f.e.name}: ${g.max > 0 && !g.min ? `cantrips or spells up to level ${g.max}` : p.max === 0 ? `cantrip${g.n > 1 ? 's' : ''}` : `level ${p.max} ${p.min < p.max ? 'or lower ' : ''}${p.ritual ? 'Ritual ' : ''}spell${g.n > 1 ? 's' : ''}`}`;
+    g.sel = stored(g).filter((x) => F.spellFits(g, get(x))).slice(0, g.n);
+    if (!g.sel.length && g.def && get(g.def)) g.sel = [g.def];
+    opts.push(g);
+  };
+  for (const f of givers) {
+    const sp = F.featSpells(f.e);
+    sp.picks.forEach((p, i) => {
+      if (p.clsLevel > (f.clsLevel || 0)) return; // Mystic Arcanum at Warlock 13, 15 and 17
+      const others = sp.other ? givers.filter((x) => x.e.name === sp.other).map((x) => chosen(x, 'list')).filter(Boolean) : [];
+      const list = chosen(f, 'list');
+      const school = chosen(f, 'school');
+      push(f, `spell${i}`, p, { n: p.n === 'pb' ? R.profBonus(ch.levels.length) : p.n,
+        max: p.max === 'top' ? R.slotRow(f.cls.row).reduce((t, n, j) => (n ? j + 1 : t), 0) : p.max, // the levels of the class's own slots
+        lists: p.from === 'list' ? [list] : p.from === 'other' ? others : p.own ? classes.map((c) => c.name) : p.lists,
+        schools: p.from === 'school' ? [school] : p.schools,
+        wait: p.from === 'list' && !list ? 'the spell list' : p.from === 'school' && !school ? 'the school of magic' : p.from === 'other' && !others.length ? `the spell list of ${sp.other}` : '',
+        // "whenever your Proficiency Bonus increases": one more at those levels
+        at: f.cls ? [f.at(p.clsLevel)] : f.lvl ? [f.lvl, ...(p.n === 'pb' ? [5, 9, 13, 17].filter((l) => l > f.lvl && l <= ch.levels.length) : [])] : [] });
+    });
+  }
+  // "If you already know it, you learn a different one": from the class or another feat or trait
+  for (const f of givers) {
+    for (const x of F.featSpells(f.e).fixed) {
+      if (!x.instead) continue;
+      const known = ch.spells.some((s) => s.id === x.id) || opts.some((g) => g.kind === 'spell' && g.giver !== f.base && g.sel.includes(x.id))
+        || givers.some((y) => y !== f && F.featSpells(y.e).fixed.some((z) => z.id === x.id && ch.levels.length >= (z.level || 0) && (y.clsLevel || 0) >= (z.clsLevel || 0)));
+      if (known) push(f, 'instead', { n: 1, min: 0, max: 0, lists: x.instead.lists, schools: null, ritual: false, ids: [], free: null }, { not: x.id, hint: `You already know ${get(x.id)?.name}, so pick another cantrip.`, at: f.cls ? [f.at()] : f.lvl ? [f.lvl] : [] });
+    }
+  }
+}
+
+// Spells from feats, species traits and class features, always prepared and not counted as a class's:
+// {spells: [{key, id, e, feat: name of the feat, trait or feature, ability, dc, attack, free, use, max, up, mark}], any: [the same without a spell, with levels and lists]}
+// cls: from a class feature; slots: false when only its own way of casting works; cost: {res, n} limited uses it spends
+// use: the limited use that pays for casting it without a slot, max: how many; up: the slot level that counts as. top: the highest spell slot level
+function spellsFrom(get, { givers, opts, total, pb, mods, top, casting }) {
+  const spells = [];
+  const any = [];
+  for (const f of givers) {
+    const sp = F.featSpells(f.e);
+    const cast = (from) => { const ability = from.cls ? sp.ability || casting.find((c) => c.name === from.cls.name)?.ability || null : F.spellAbility(from, givers, opts); return { feat: f.e.name, ability, dc: ability ? 8 + pb + mods[ability] : null, attack: ability ? pb + mods[ability] : null }; };
+    const mine = opts.filter((g) => g.kind === 'spell' && g.giver === f.base);
+    const give = (id, x, from = f) => {
+      const e = get(id);
+      const key = `${f.cls ? f.cls.id : f.base}|${id}`;
+      if (!e) return;
+      const free = e.level ? x.free : null;
+      const column = f.cls && free ? parseInt(f.cls.row[f.e.name], 10) || 0 : 0; // Favored Enemy: its number stands in the class table
+      const pay = { free, by: f.e.name, use: !['short', 'long'].includes(free) ? null : column || sp.shared ? f.e.name : `${e.name} (${f.e.name})`,
+        max: column || (x.times === 'pb' ? pb : x.times ? Math.max(1, mods[x.times]) : 1), cost: x.cost || null };
+      const had = spells.find((y) => y.key === key);
+      if (had) { // the same class gives it twice: prepared from the table, free from a feature
+        if (f.cls && !had.free && free) Object.assign(had, { ...pay, cost: had.cost });
+        if (f.cls && !had.cost && pay.cost) had.cost = pay.cost;
+        if (x.slots !== false) Object.assign(had, { slots: true, ritualOnly: false });
+        return;
+      }
+      spells.push({ key, id, e, ...cast(from), ...pay, cls: !!f.cls, table: !!x.clsLevel && f.cls?.id, slots: x.slots !== false, ritualOnly: !!x.ritual, up: x.up || 0, mark: f.e.category === 'Dragonmark' || from !== f });
+    };
+    for (const x of sp.fixed) if (total >= (x.level || 0) && pb >= (x.pb || 0) && top >= (x.slot || 0) && (f.clsLevel || 0) >= (x.clsLevel || 0) && !(x.instead && mine.some((g) => g.not === x.id))) give(x.id, x);
+    for (const g of mine) g.sel.forEach((id) => give(id, g));
+    if (sp.usesMarks) for (const x of givers) if (x !== f) F.featSpells(x.e).marks.forEach((id) => give(id, { free: null }, x));
+    if (sp.any) any.push({ key: `${f.base}|any`, any: true, cls: !!f.cls, ...cast(f), ...sp.any, use: `${f.e.name}: any spell`, max: 1, up: sp.any.ups.reduce((t, [lv, slot]) => (total >= lv ? slot : t), sp.any.lo === sp.any.hi ? sp.any.lo : 0) });
+  }
+  // Natural Recovery, Mind Magic: another way to cast the spells of the subclass's table
+  for (const f of givers) {
+    const x = F.featSpells(f.e).shares;
+    for (const s of x ? spells : []) {
+      if (s.table !== f.cls?.id || !s.e.level || (x.school && s.e.school !== x.school)) continue;
+      if (x.cost) s.cost ||= x.cost;
+      else if (!s.free) Object.assign(s, { free: 'long', by: f.e.name, use: `${f.e.name}: free spell`, max: 1 });
+    }
+  }
+  return { spells, any };
 }
 
 // Proficiencies bundled by where they come from: [{group, name, skills, exp, tools, langs, saves, armor, weapons, grants}]
@@ -371,7 +495,7 @@ function collectChoices(ch, d) {
   for (const [slot, name, info] of [['class', d.classes[0]?.name, d.classes[0]?.info], ['background', d.bg?.name, d.bgInfo]]) {
     if (info?.kits.length) out.push(kitChoice(ch, d, slot, name, info.kits));
   }
-  for (const g of d.opts) if (g.kind === 'one') out.push({ ...g, step: g.group === 'Species' ? 'species' : g.group === 'Class' ? 'class' : featStep(ch.feats[g.feat]) });
+  for (const g of d.opts) if (['one', 'spell', 'mastery'].includes(g.kind) && !g.given) out.push({ ...g, step: g.group === 'Species' ? 'species' : g.group === 'Class' ? 'class' : featStep(ch.feats[g.feat]) });
   if (d.casting.length) {
     const need = (k) => d.casting.reduce((t, c) => t + c[k], 0);
     const less = (kind, label, n, have) => { if (n) out.push({ kind, key: kind, step: 'spells', at: [], label, n, have, done: have >= n }); };
@@ -516,13 +640,17 @@ export function derive(ch, get) {
 
   const bgInfo = bg ? R.backgroundInfo(bg) : null;
   const firstInfo = classes[0]?.info || null;
-  const { grants, opts, prof, exp, saves: granted, saveProf, tools, langs } = collectGrants(ch, get, { species, bg, bgInfo, classes, feats, firstInfo });
+  const { grants, opts, givers, prof, exp, saves: granted, saveProf, tools, langs } = collectGrants(ch, get, { species, bg, bgInfo, classes, feats, firstInfo });
   const effects = opts.flatMap((g) => g.options.filter((o) => o.html && g.sel.includes(o.name)).map((o) => ({ name: o.name, cls: g.cls, ...R.optionEffects(o.html) })));
+  // the options taken for class features, each as an entry of its own
+  const taken = opts.filter((g) => g.kind === 'one' && g.cls).flatMap((g) => g.options.filter((o) => o.html && g.sel.includes(o.name)).map((o) => S.entryFor(o.name, o.html)));
   const counted = classes.filter((c) => c.info).flatMap((c) => countedChoices(ch, c, get));
-  const masteries = new Set(counted.filter((g) => g.kind === 'mastery').flatMap((g) => g.sel));
+  const masteries = new Set(counted.concat(opts).filter((g) => g.kind === 'mastery').flatMap((g) => g.sel));
 
 
-  const saves = Object.fromEntries(R.ABILITIES.map((a) => [a, { prof: saveProf.has(a), bonus: mods[a] + (saveProf.has(a) ? pb : 0) }]));
+  const always = gained.map((f) => ({ f, ...S.featureBonuses(f) }));
+  const aura = always.reduce((t, x) => t + (x.saves ? Math.max(1, mods[x.saves]) : 0), 0); // Aura of Protection
+  const saves = Object.fromEntries(R.ABILITIES.map((a) => [a, { prof: saveProf.has(a), bonus: mods[a] + (saveProf.has(a) ? pb : 0) + aura }]));
 
   const jack = has(/^Jack of All Trades/i);
   const skills = Object.fromEntries(Object.entries(R.SKILLS).map(([s, a]) => {
@@ -562,12 +690,13 @@ export function derive(ch, get) {
     if (!own) continue;
     const row = c.info?.caster ? c.row : c.subRow;
     const text = gained.filter((f) => f.cls === c && /Spellcasting|Pact Magic/.test(f.name)).map((f) => f.html).join(' ');
-    const ability = R.abilitiesIn(/(\w+) is (?:your|the) spellcasting ability/i.exec(R.plain(text))?.[1])[0] || null;
+    const ability = R.abilitiesIn(/(\w+) is (?:your|the) spellcasting ability/i.exec(R.plain(text))?.[1])[0]
+      || (own === c.subInfo ? R.abilitiesIn(/(\w+) is (?:your|the) spellcasting ability/i.exec(R.plain(c.sub?.html))?.[1])[0] : null) || null; // on its own part of the page
     // spell lists: the class's own, plus any named in its Spellcasting text ("your Wizard spells")
     const lists = [...new Set([c.name, ...[...R.plain(text).matchAll(/\b([A-Z][a-z]+) spell(?:s|\b)/g)].map((m) => m[1])])];
     const more = effects.filter((x) => x.cls === c.id && x.cantrips); // Thaumaturge, Blessed Warrior
     casting.push({ name: c.name, lists: [...new Set([...lists, ...more.map((x) => x.cantrips.list)])], ability, dc: ability ? 8 + pb + mods[ability] : null, attack: ability ? pb + mods[ability] : null,
-      cantrips: (parseInt(row.Cantrips, 10) || 0) + more.reduce((t, x) => t + x.cantrips.n, 0), prepared: parseInt(row['Prepared Spells'] || row['Spells Known'], 10) || 0 });
+      cantrips: (parseInt(row.Cantrips, 10) || ('Cantrips' in row ? 0 : S.cantripsKnown(text, c.level))) + more.reduce((t, x) => t + x.cantrips.n, 0), prepared: parseInt(row['Prepared Spells'] || row['Spells Known'], 10) || 0 });
   }
 
   // Armor Class: equipped armor and shield, else the best Unarmored Defense, plus other bonuses
@@ -577,19 +706,25 @@ export function derive(ch, get) {
     if (!it.eq || !it.e) continue;
     const a = R.armorOf(it.e);
     if (a?.shield) shield = Math.max(shield, a.shield + (it.bonus || 0));
-    else if (a) armor = { ...a, bonus: it.bonus || 0, name: it.e.name };
+    else if (a) armor = { ...a, bonus: it.bonus || 0, name: it.e.name, heavy: /Heavy/.test(it.e.item_type) };
   }
   let ac;
   let acNote;
+  const fx = F.allEffects(feats);
   if (armor) {
     ac = armor.base + armor.bonus + (armor.dex ? (armor.maxDex == null ? mods.Dexterity : Math.min(armor.maxDex, mods.Dexterity)) : 0);
     acNote = armor.name;
+    if (fx.armored) { ac += fx.armored.v; acNote += `, ${fx.armored.name}`; }
   } else {
     ac = 10 + mods.Dexterity;
     acNote = 'Unarmored';
     for (const f of gained) {
-      const ab = R.unarmoredDefense(f.html);
+      const ab = !(shield && S.featureBonuses(f).noShield) && R.unarmoredDefense(f.html);
       if (ab && 10 + ab.reduce((t, a) => t + mods[a], 0) > ac) { ac = 10 + ab.reduce((t, a) => t + mods[a], 0); acNote = f.name; }
+    }
+    for (const f of feats) { // Infernal Bulwark: the ability it raised, without a Shield
+      const a = f.e && !shield && F.featEffects(f.e).bareArmor && Object.keys(f.asi || {}).find((x) => f.asi[x]);
+      if (a && 10 + mods.Dexterity + mods[a] > ac) { ac = 10 + mods.Dexterity + mods[a]; acNote = f.e.name; }
     }
   }
   ac += shield + (ch.ac.misc || 0);
@@ -599,9 +734,21 @@ export function derive(ch, get) {
     const w = R.weaponOf(it.e);
     const ab = w.ranged ? 'Dexterity' : w.finesse && mods.Dexterity > mods.Strength ? 'Dexterity' : 'Strength';
     const m = mods[ab] + (it.bonus || 0);
-    return { name: it.e.name, id: it.e.id, ability: ab, hit: m + pb, dmg: `${w.dice}${m ? R.signed(m) : ''} ${w.type}`.trim(), props: w.props,
-      mastery: masteries.has(it.e.name) ? w.mastery : '' };
+    const { hit, ways, notes } = F.weaponAttack(w, it.e.name, { m, pb, fx });
+    return { name: it.e.name, id: it.e.id, ability: ab, hit, dmg: ways[0].dmg, ways, notes, props: w.props, mastery: masteries.has(it.e.name) ? w.mastery : '' };
   });
+  const later = gained.map((f) => f.html).join(' ');
+  for (const o of taken) { // Armorer: the armor model's weapon, with Intelligence if that is better
+    const w = S.modelWeapon(o.html, later);
+    if (!w) continue;
+    const ab = ['Intelligence', w.ranged ? 'Dexterity' : 'Strength'].sort((a, b) => mods[b] - mods[a])[0];
+    const { hit, ways, notes } = F.weaponAttack(w, w.name, { m: mods[ab] + w.bonus, pb, fx });
+    attacks.push({ name: w.name, id: gained.find((f) => f.key === 'armor-model')?.id, ability: ab, hit, dmg: ways[0].dmg, ways, notes, props: w.props, mastery: '' });
+  }
+  const fist = F.unarmedAttack({ mods, pb, fx, martial: classes.map((c) => c.row['Martial Arts']).find(Boolean) });
+  if (fist) attacks.push({ name: 'Unarmed Strike', id: 'glossary/unarmed-strike', dmg: fist.ways[0].dmg, props: '', mastery: '', ...fist });
+  const crit = always.filter((x) => x.crit).sort((x, y) => x.crit - y.crit)[0]; // Improved Critical
+  if (crit) for (const w of attacks) { w.crit = crit.crit; w.notes = w.notes.concat(`${crit.f.name}: Critical Hit on ${crit.crit} to 20`); }
 
   // limited-use features: class table columns, "(Two Uses)" features, Bardic Inspiration, Lay On Hands, then custom ones
   const resources = [];
@@ -628,7 +775,33 @@ export function derive(ch, get) {
       resources.push({ name: 'Lay On Hands', max: 5 * c.level, reset: 'long', pool: true });
     }
   }
-  for (const r of ch.res) resources.push({ ...r, custom: true });
+  const { spells: ownSpells, any: anySpells } = spellsFrom(get, { givers, opts, total, pb, mods, casting, top: Math.max(pact?.lvl || 0, slots.reduce((t, n, i) => (n ? i + 1 : t), 0)) });
+  for (const s of ownSpells.concat(anySpells)) if (s.use && !resources.some((r) => r.name === s.use)) resources.push({ name: s.use, max: s.max, reset: s.free });
+  // Potent Dragonmark: one more slot, only for the mark's spells
+  const markSlot = total && givers.some((f) => F.featSpells(f.e).markSlot) ? Math.min(5, Math.ceil(total / 2)) : 0;
+  if (markSlot) resources.push({ name: MARK_SLOT, max: 1, reset: 'short' });
+  // limited uses in the text of class and subclass features and of the options taken for them
+  const optional = (f) => R.featureChoices(f.html).some((c) => c.options.some((o) => o.html)); // its text describes options not taken too
+  const skipped = opts.filter((g) => g.kind === 'one' && g.cls).flatMap((g) => g.options.filter((o) => o.html && !g.sel.includes(o.name)).map((o) => o.name));
+  const martial = classes.map((c) => c.row['Martial Arts']).find(Boolean);
+  for (const f of gained) {
+    const gone = S.replacedFeature(f); // Death Coil instead of Lay On Hands
+    const at = gone ? resources.findIndex((r) => r.name.toLowerCase() === gone.toLowerCase()) : -1;
+    if (at >= 0) resources.splice(at, 1);
+    const pool = S.dicePool(f, f.cls.level, mods, martial && R.plain(martial).toLowerCase().replace(/^1(?=d)/, ''));
+    const same = pool && resources.find((r) => r.name === pool.name);
+    if (!pool) continue;
+    if (same) pool.name = `${pool.name} (${f.cls.name})`; // the dice of two subclasses are separate
+    resources.push({ ...pool, pool: pool.max > 10 });
+  }
+  if (has(/^Greater Portent$/)) for (const r of resources) if (r.name === 'Portent') r.max = 3;
+  for (const f of gained.filter((x) => !optional(x)).map((x) => S.withoutOptions(x, skipped)).concat(taken)) {
+    if (resources.some((r) => r.name === f.name && !r.die)) continue; // from the class table
+    for (const u of S.featureUses(f)) {
+      if (!resources.some((r) => r.name === u.name)) resources.push({ name: u.name, max: u.max === 'pb' ? pb : u.max === 1 ? 1 : Math.max(1, u.times * mods[u.max]), reset: u.reset });
+    }
+  }
+  for (const r of ch.res) if (!resources.some((x) => x.name === r.name)) resources.push({ ...r, custom: true });
   for (const r of resources) r.used = Math.min(r.max, ch.used[r.name] || 0);
 
   // choices left for later at level up: feats owed by a class level, subclasses not picked
@@ -644,15 +817,23 @@ export function derive(ch, get) {
   const subPending = classes.filter((c) => c.info && c.level >= c.info.subclassLevel && !c.sub).map((c) => c.name);
 
   const sp = species ? R.speciesInfo(species) : null;
+  // Speed: feats, traits and class features, some only without (Heavy) armor; the Monk's grows in the class table
+  const worn = { armor: !!armor, heavy: !!armor?.heavy, shield: shield > 0 };
+  const faster = feats.reduce((t, f) => t + (f.e ? F.featEffects(f.e).speed || 0 : 0), 0)
+    + (sp?.traits || []).reduce((t, x) => t + F.speedBonus(x.html, worn), 0)
+    + gained.reduce((t, f) => { const n = F.speedBonus(f.html, worn); return t + (n && parseInt(/^\+(\d+) ft/.exec(f.cls.row[f.name])?.[1], 10) || n); }, 0)
+    + taken.reduce((t, o) => t + S.optionSpeed(o), 0);
   const alert = feats.some((f) => /Initiative Proficiency/.test(f.e?.html || ''));
   const out = {
     grants, opts, counted, tools, langs, sources: profSources(ch, { species, bg, bgInfo, classes, feats, grants, opts, first: classes[0], saveOf: granted }),
     total, classes, scores, mods, pb, saves, skills, feats, gained, bg, bgInfo, species, sp,
-    hpMax, hpBase, hpBonuses, hitDice, slots, pact, casting, ac, acNote, attacks, resources, items, pending, subPending,
-    init: mods.Dexterity + (alert ? pb : 0), speed: Math.max(sp?.speed || 30, ...effects.map((x) => x.speed)) + (ch.speedMisc || 0),
+    hpMax, hpBase, hpBonuses, hitDice, slots, pact, casting, ownSpells, anySpells, markSlot, ac, acNote, attacks, resources, items, pending, subPending,
+    init: mods.Dexterity + (alert ? pb : 0) + always.reduce((t, x) => t + (x.initiative ? mods[x.initiative] : 0), 0), initNotes: always.filter((x) => x.initAdvantage).map((x) => `${x.f.name}: Advantage`), speed: Math.max(sp?.speed || 30, ...effects.map((x) => x.speed)) + faster + (ch.speedMisc || 0),
     passive: 10 + skills.Perception.bonus,
   };
-  const known = ch.spells.map((s) => ({ prep: s.prep, level: get(s.id)?.level }));
+  // a spell added by hand that a feature gives as well shows and counts once, unless the two use different abilities
+  out.covered = new Set(ch.spells.map((s) => s.id).filter((id) => ownSpells.some((s) => s.id === id && s.slots && (s.cls || !casting.length || s.ability === castingFor(out, s.e)?.ability))));
+  const known = ch.spells.filter((s) => !out.covered.has(s.id)).map((s) => ({ prep: s.prep, level: get(s.id)?.level }));
   out.spellCount = { cantrips: known.filter((s) => s.level === 0).length, prepared: known.filter((s) => s.prep && s.level > 0).length };
   // Exhaustion: every d20 roll and the Speed go down. Passive Perception isn't rolled and stays.
   out.exh = 2 * (ch.exhaustion || 0);
@@ -660,7 +841,7 @@ export function derive(ch, get) {
   if (out.exh) {
     for (const x of Object.values(skills).concat(Object.values(saves))) x.bonus -= out.exh;
     for (const w of attacks) w.hit -= out.exh;
-    for (const c of casting) if (c.attack != null) c.attack -= out.exh;
+    for (const c of casting.concat(ownSpells, anySpells)) if (c.attack != null) c.attack -= out.exh;
     out.init -= out.exh;
     out.speed = Math.max(0, out.speed - 5 * ch.exhaustion);
   }

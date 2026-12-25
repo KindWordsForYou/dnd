@@ -121,8 +121,8 @@ export function fields(html) {
 const NUM = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6 };
 export const wordNum = (w) => NUM[String(w).toLowerCase()] || Number(w) || 1;
 
-const straight = (s) => s.replace(/[‘’]/g, "'"); // the wiki writes both Thieves' Tools and Thieves’ Tools
-const sentences = (text) => straight(text).split(/(?<=\.:?)\s+/);
+export const straight = (s) => s.replace(/[‘’]/g, "'"); // the wiki writes both Thieves' Tools and Thieves’ Tools
+export const sentences = (text) => straight(text).split(/(?<=\.:?)\s+/);
 // names found in text, longest first so "Pan Flute" is not also a "Flute"; in the order of the list
 function namesIn(text, names) {
   let t = straight(text);
@@ -251,7 +251,7 @@ const LEAD = /<(p|li)>\s*<strong>([\s\S]*?)<\/strong>\s*(?:<br\s*\/?>)?([\s\S]*?
 export const leads = (html) => [...String(html ?? '').matchAll(LEAD)].map((m) => ({ name: straight(plain(m[2])).replace(/\.$/, ''), html: `<p>${m[3].replace(/^\s*\./, '').trim()}</p>` }));
 
 // table rows with their cell html: {head: [text], rows: [[html]]}
-function rowsOf(t) {
+export function rowsOf(t) {
   const rows = [...t.matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/g)].map(([, r]) => [...r.matchAll(/<t[hd][^>]*>([\s\S]*?)<\/t[hd]>/g)].map(([, c]) => c.trim()));
   return { head: (rows[0] || []).map(plain), rows: rows.slice(1).filter((r) => r.length === rows[0].length) };
 }
@@ -274,19 +274,26 @@ export function featureChoices(html, page = html) {
   const text = plain(html);
   const passing = /^(?:When|Whenever|While)\b|each of your turns, you can change/.test(text); // a type picked in play, not once
   for (const s of sentences(text)) {
-    const ab = /((?:(?:Strength|Dexterity|Constitution|Intelligence|Wisdom|Charisma)(?:, or | or |, )?){2,}) (?:is your spellcasting ability\b[^(]*|modifier )\(choose/.exec(s);
+    const ab = /((?:(?:Strength|Dexterity|Constitution|Intelligence|Wisdom|Charisma)(?:, or | or |, )?){2,}) (?:is your spellcasting ability\b[^(]*|modifier )\(cho(?:ose|sen)/.exec(s);
     if (ab) add('ability', /modifier/.test(ab[0]) ? 'ability' : 'spellcasting ability', abilitiesIn(ab[1]));
     const types = namesIn(s, DAMAGE_TYPES);
     const dmg = /^choose (one) of (?:the following damage |those |these )types|^When you gain this feat, choose|Resistance to (one|two) of the following damage types|\(choose when you (?:select|gain) this feat\)/i.exec(s);
     if (dmg && types.length > 1 && !passing) add('damage', 'damage type', types, wordNum(dmg[1] || dmg[2] || 'one'));
     const named = /^Choose one of the [A-Z][\w ]*: ([A-Z][^.]*)\.$/.exec(s);
-    if (named) add('named', null, named[1].split(/, or |, | or /));
+    if (named) { // with the rest of its row, when a table explains them
+      const t = rowsOf(/<table[\s\S]*?<\/table>/.exec(html)?.[0] || '');
+      add('named', null, named[1].split(/, or |, | or /).map((name) => { const r = t.rows.find((x) => plain(x[0]) === name); return r ? { name, html: r.slice(1).map((c, i) => `<p><strong>${t.head[i + 1]}:</strong> ${c}</p>`).join('') } : { name }; }));
+    }
+    const domain = /^Select one of the following Cleric domains: ([^.]+)\./.exec(s);
+    if (domain) add('domain', 'Cleric domain', domain[1].split(/, or |, | or /));
+    // parts of the feature under headings of their own: "Arid Land", "Dreadnaught."
+    if (/choose one type of land:|choose one of the following armor models:/.test(s)) add('pick', null, sections(html).map((x) => ({ name: x.title.replace(/\.$/, ''), html: x.html })));
     const table = /^Choose (?:a|the) (?:lineage|legacy|ancestry|kind of dragon) from the ([\w' ]+?) table/i.exec(s);
     if (table) {
       const t = tableNamed(page, table[1]) || tableNamed(String(page).replace(/’/g, "'"), table[1]);
       add('pick', null, (t?.rows || []).map(([name, ...rest]) => ({ name: straight(plain(name)), html: rest.map((c, i) => `<p><strong>${t.head[i + 1]}:</strong> ${c}</p>`).join('') })));
     }
-    if (/other column of your choice/i.test(s)) {
+    if (/other column of your choice|column matching the rune/i.test(s)) {
       const t = rowsOf(/<table[\s\S]*?<\/table>/.exec(html)?.[0] || '');
       add('column', null, t.head.map((h, i) => ({ name: /^Spells \((?!All)(.+)\)$/.exec(h)?.[1], html: t.rows.map((r) => `<p><strong>${t.head[0]} ${plain(r[0])}:</strong> ${r[i]}</p>`).join('') })).filter((o) => o.name));
     }
@@ -517,6 +524,7 @@ export function speciesInfo(e) {
     const t = traits[i];
     const upTo = (from, to) => s.slice(from, to).split(/<h[1-4][ >]/)[0];
     t.choices = featureChoices(`<p>${t.html}</p>${upTo(t.end, traits[i + 1]?.start ?? s.length)}`, s);
+    t.full = `<p>${t.html}</p>${upTo(t.end, traits[i + 1]?.start ?? s.length)}`; // with the paragraphs that follow it
     if (!t.choices.some((c) => c.id === 'pick') && /\bchoose one of the following options/i.test(plain(t.html))) {
       const rest = upTo(t.end, s.length);
       t.choices = featureChoices(`<p>${t.html}</p>${rest}`, s);

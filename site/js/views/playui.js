@@ -18,12 +18,12 @@ export function show(r) {
   rollToast({ ...r, how: esc(r.how) });
 }
 
-const tone = (die) => (die === 20 ? ' crit' : die === 1 ? ' fumble' : '');
-// d20 + bonus, with the second die shown for Advantage / Disadvantage. notes: what conditions do to it
-export function rollCheck(label, bonus, notes = []) {
+const tone = (die, crit = 20) => (die >= crit ? ' crit' : die === 1 ? ' fumble' : '');
+// d20 + bonus, with the second die shown for Advantage / Disadvantage. notes: what conditions do to it; crit: the lowest roll that is a Critical Hit
+export function rollCheck(label, bonus, notes = [], crit = 20) {
   const a = rollD(20);
   const b = rollD(20);
-  show({ label, total: a + bonus, how: [`Rolled ${a}, ${signed(bonus)}. Second die ${b}.`, ...notes].join(' '), d20: true, tone: tone(a),
+  show({ label, total: a + bonus, how: [`Rolled ${a}, ${signed(bonus)}. Second die ${b}.`, ...notes].join(' '), d20: true, tone: tone(a, crit),
     alts: [['Advantage', Math.max(a, b) + bonus], ['Disadvantage', Math.min(a, b) + bonus]] });
   return a + bonus;
 }

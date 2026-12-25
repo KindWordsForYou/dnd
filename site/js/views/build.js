@@ -1,6 +1,7 @@
 import { esc } from '../util.js';
 import * as R from '../rules.js';
 import * as C from '../character.js';
+import { spellFits } from '../feats.js';
 import { get, all, byName, link, ab, ORD, icon, details, removeBtn, toast, ask, redraw } from './charui.js';
 import { store, visible } from '../store.js';
 import { keptLine } from './account.js';
@@ -12,6 +13,7 @@ const ui = { at: '', fold: new Map(), peek: {}, q: {}, change: new Set(), lu: nu
 const pickers = new Map(); // picker key -> () => rows html, for live search without a full redraw
 
 const SKILL_KINDS = ['prof', 'exp', 'both', 'up', 'tool', 'lang', 'save'];
+const FEAT_KINDS = ['feat', 'one', 'spell', 'mastery']; // a feat and what it asks for
 const key = (s) => s.replace(/"/g, '');
 const stepHref = (ch, s) => `#/char/${esc(ch.id)}/build/${s}`;
 export const choiceHref = (ch, c) => (c.step === 'spells' ? `#/char/${esc(ch.id)}/spells` : stepHref(ch, c.step));
@@ -102,6 +104,24 @@ function oneBlock(c, d) {
     const full = c.n > 1 && c.left <= 0;
     const rows = c.options.map((o) => { const on = c.sel.includes(o.name); const early = o.level > c.clsLevel; return { id: o.name, name: o.name, on, off: !on && (early || full), why: !on && early ? `needs ${c.src} level ${o.level}` : '', body: () => o.html }; });
     return `${c.n > 1 ? `<p class="hint">${c.sel.length} of ${c.n} chosen.${full ? ' Remove one to pick another.' : ''}</p>` : ''}${picker(c.key, c.n > 1 ? rows.sort((a, b) => b.on - a.on || !!a.why - !!b.why || byName(a, b)) : rows, { multi: c.n > 1 })}`;
+  });
+}
+
+// Spells from a feat. A spell the character has already can still be taken, with a warning.
+function spellBlock(c, ch, d) {
+  const names = c.sel.map((id) => get(id)?.name);
+  return block(c, picksText({ ...c, sel: names }), () => {
+    if (c.wait) return `<p class="hint">Choose ${esc(c.wait)} first.</p>`;
+    const full = c.n > 1 && c.left <= 0;
+    const known = (id) => (ch.spells.some((s) => s.id === id) ? 'already on your spell list' : d.ownSpells.find((s) => s.id === id)?.feat);
+    const rows = all('spell').filter((e) => spellFits(c, e)).map((e) => {
+      const on = c.sel.includes(e.id);
+      const had = !on && known(e.id);
+      return { id: e.id, name: e.name, on, off: !on && full, why: !had ? '' : /^already/.test(had) ? had : `you have it from ${had}`,
+        sub: [c.min < c.max && `Level ${e.level}`, e.school, e.casting_time.split(',')[0], e.concentration && 'Concentration', e.ritual && 'Ritual'].filter(Boolean).join(', '), body: () => e.html };
+    }).sort((a, b) => b.on - a.on || byName(a, b));
+    const hint = c.hint || (c.def ? 'You can swap it after a Long Rest.' : '');
+    return `${hint ? `<p class="hint">${esc(hint)}</p>` : ''}${c.n > 1 ? `<p class="hint">${c.sel.length} of ${c.n} chosen.${full ? ' Remove one to pick another.' : ''}</p>` : ''}${picker(c.key, rows, { placeholder: 'Search spells', multi: c.n > 1 })}`;
   });
 }
 
@@ -204,6 +224,7 @@ function choiceHtml(c, ch, d) {
   if (SKILL_KINDS.includes(c.kind)) return grantBlock(c, d);
   if (c.kind === 'one' || c.kind === 'many') return oneBlock(c, d);
   if (c.kind === 'mastery') return masteryBlock(c, d);
+  if (c.kind === 'spell') return spellBlock(c, ch, d);
   if (c.kind === 'feat') return featBlock(c, ch, d);
   if (c.kind === 'subclass') return subclassBlock(c, ch, d);
   if (c.kind === 'option') return optionBlock(c, ch);
@@ -260,7 +281,7 @@ function backgroundStep(ch, d) {
   return `<div class="chosen"><h3>${link(d.bg)}</h3><button type="button" class="chip" data-act="change" data-v="background">Change</button></div>
     ${facts([['Skills', esc(b.skills.join(', '))], ['Tool', esc(d.sources.find((s) => s.group === 'Background')?.tools.join(', ') || b.tool)], ['Feat', esc(b.featName)], ['Equipment', esc(b.equipment)]])}
     ${block(asi, placed || 'Place 3 points', () => asiSteppers('bg', from, ch.bgAsi, 3, d))}
-    ${d.choices.filter((c) => ['feat', 'one'].includes(c.kind) && c.step === 'background').map((c) => choiceHtml(c, ch, d)).join('')}`;
+    ${d.choices.filter((c) => FEAT_KINDS.includes(c.kind) && c.step === 'background').map((c) => choiceHtml(c, ch, d)).join('')}`;
 }
 
 function speciesStep(ch, d) {
@@ -354,7 +375,7 @@ function equipmentStep(ch, d) {
 }
 
 function detailsStep(ch, d) {
-  const extra = d.choices.filter((c) => ['feat', 'one'].includes(c.kind) && c.step === 'details');
+  const extra = d.choices.filter((c) => FEAT_KINDS.includes(c.kind) && c.step === 'details');
   return `<label class="field">Character name<input data-f="name" value="${esc(ch.name)}" maxlength="80" autocomplete="off"></label>
     <label class="field">Player<input data-f="player" value="${esc(ch.player)}" maxlength="80" autocomplete="off"></label>
     <h3>Extra feats</h3><p class="hint">For feats from your DM or an item.</p>
@@ -415,7 +436,7 @@ function landed(ch, k) {
   ui.fold.delete(key(k));
   ui.jump = k;
 }
-const optionOf = (d, k) => d.opts.concat(d.counted).find((g) => g.key === k && ['one', 'many'].includes(g.kind));
+const optionOf = (d, k) => d.opts.concat(d.counted).find((g) => g.key === k && ['one', 'many', 'spell'].includes(g.kind));
 function choose(ch, d, k, v) {
   const swap = (old, f) => { if (old?.id === v) return; if (old) ch.feats[ch.feats.indexOf(old)] = f; else ch.feats.push(f); };
   if (k === 'class') { if (d.classes[0]?.id !== v) C.setFirstClass(ch, v, get); }
@@ -526,7 +547,7 @@ export function settle(main) {
 
 /* ---------- level up ---------- */
 
-const RANK = { subclass: 0, feat: 1, one: 1.5, prof: 2, both: 2, up: 2, tool: 2, lang: 2, save: 2, exp: 3, mastery: 4, option: 5, many: 5 };
+const RANK = { subclass: 0, feat: 1, one: 1.5, spell: 1.7, prof: 2, both: 2, up: 2, tool: 2, lang: 2, save: 2, exp: 3, mastery: 4, option: 5, many: 5 };
 
 // The level is taken on a draft copy, so every choice shows its real effect; the character changes when it is confirmed.
 export function renderLevelUp(main, ch, head) {
