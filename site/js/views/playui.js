@@ -3,6 +3,7 @@ import { esc } from '../util.js';
 import { signed, rollD } from '../rules.js';
 import { rollDice } from '../dice.js';
 import { CONDITIONS, conditionId, concentrationDC } from '../play.js';
+import { tellRoll } from '../party.js';
 import { rollToast, ask } from './charui.js';
 
 // Rolls and conditions, shared by the character sheet, combat and the dice page.
@@ -13,8 +14,12 @@ const ROLLS = 'dnd.rolls'; // the last rolls on this device: [{at, label, total,
 const KEEP = 40;
 export const rolls = () => readJSON(ROLLS, []);
 export const clearRolls = () => writeJSON(ROLLS, []);
-export function show(r) {
-  writeJSON(ROLLS, [{ at: Date.now(), label: r.label, total: r.total, how: [r.how, ...r.alts.map(([k, v]) => `${k} ${v}`)].join(' · ') }, ...rolls()].slice(0, KEEP));
+// char: whose roll it is; the DM sees it if that character is shared
+export function show(r, char = /^#\/char\/([\w-]+)/.exec(location.hash)?.[1]) {
+  const now = { at: Date.now(), label: r.label, total: r.total, how: [r.how, ...r.alts.map(([k, v]) => `${k} ${v}`)].join(' · ') };
+  writeJSON(ROLLS, [now, ...rolls()].slice(0, KEEP));
+  tellRoll(char, now);
+  window.dispatchEvent(new CustomEvent('dnd-roll'));
   rollToast({ ...r, how: esc(r.how) });
 }
 
@@ -53,7 +58,7 @@ export const conditionChips = (conds, attrs) => `<div class="checks conds">${CON
 export const toggled = (conds, c) => (conds.includes(c) ? conds.filter((x) => x !== c) : conds.concat(c));
 
 // After damage: the Constitution save to keep a spell going. True when concentration is lost.
-export async function concentrationLost({ who, spell, damage, bonus, advantage = false }) {
+export async function concentrationLost({ who, spell, damage, bonus, advantage = false, char }) {
   const dc = concentrationDC(damage);
   const ways = [['roll', `Roll it (${signed(bonus)})`], ['adv', `Roll with Advantage (${signed(bonus)})`]];
   const got = await ask({ title: `Still concentrating on ${spell}?`, text: `${who} took ${damage} damage and makes a DC ${dc} Constitution save.`, ok: 'Continue',
@@ -63,6 +68,6 @@ export async function concentrationLost({ who, spell, damage, bonus, advantage =
   const dice = [rollD(20), ...(got.how === 'adv' ? [rollD(20)] : [])];
   const die = Math.max(...dice);
   const lost = die + bonus < dc;
-  show({ label: `Concentration on ${spell}: ${lost ? 'lost' : 'kept'}`, total: die + bonus, how: `Rolled ${dice.join(' and ')}, ${signed(bonus)}, against DC ${dc}.`, d20: true, alts: [] });
+  show({ label: `Concentration on ${spell}: ${lost ? 'lost' : 'kept'}`, total: die + bonus, how: `Rolled ${dice.join(' and ')}, ${signed(bonus)}, against DC ${dc}.`, d20: true, alts: [] }, char);
   return lost;
 }

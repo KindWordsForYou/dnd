@@ -1,0 +1,314 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mock-up: Campaign, Planner, Journal and World</title>
+<link href="https://fonts.googleapis.com/css2?family=Alegreya+Sans:ital,wght@0,400;0,700;1,400;1,700&family=IM+Fell+English+SC&display=swap" rel="stylesheet">
+<style>
+/* copied from site/css/style.css, only the rules this page uses */
+:root { --page: #f1e6c8; --surface: #f8efd2; --field: #fbf4dc; --beige: #eadcb4; --sunk: #e2d2a6; --ink: #2b2118; --muted: #5c4b36; --line: #b9a574; --hair: rgba(160,135,80,.5); --edge: #a8925d; --accent: #7a1712; --deep: #5a1410; --on-deep: #f1e6c8; --on-deep-2: #e2d2a6; --gold: #f6e2a8; --ok: #2b5a2b; --tint: rgba(122,23,18,.1); --hover: rgba(200,175,115,.35); --raise: inset 0 0 0 1.5px var(--line); --float: 0 4px 14px rgba(0,0,0,.4); --r-s: 3px; --r: 4px; --r-l: 6px; --head: 'IM Fell English SC', Georgia, serif; --body: 'Alegreya Sans', system-ui, sans-serif; --bar-h: 3.25rem; --tabs-h: 3.1rem; --safe-b: env(safe-area-inset-bottom, 0px); --safe-t: env(safe-area-inset-top, 0px); --top: calc(var(--bar-h) + var(--safe-t)); --ease-out: cubic-bezier(.23, 1, .32, 1); --ease-drawer: cubic-bezier(.32, .72, 0, 1); --chev: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%235c4b36' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9.5l6 6 6-6'/%3E%3C/svg%3E"); }
+* { box-sizing: border-box; font-variant-numeric: var(--num, normal) !important; }
+:root { --light: radial-gradient(ellipse at 15% 10%, rgba(255,250,225,.75), transparent 55%), radial-gradient(ellipse at 85% 90%, rgba(150,110,50,.13), transparent 60%), radial-gradient(ellipse at 50% 50%, transparent 55%, rgba(120,80,30,.16) 100%); }
+body::before { content: ''; position: fixed; inset: 0; z-index: -1; pointer-events: none; background: var(--light); }
+html { -webkit-text-size-adjust: 100%; -webkit-tap-highlight-color: transparent; background: var(--page); }
+body { margin: 0; padding-bottom: calc(var(--tabs-h) + var(--safe-b)); min-height: 100dvh; color: var(--ink); font: 1.0625rem/1.45 var(--body); }
+h1,h2,h3,h4,h5,h6 { margin: 1.3em 0 .4em; font-family: var(--head); font-weight: 400; line-height: 1.15; color: var(--accent); text-wrap: balance; }
+a { color: var(--accent); text-underline-offset: .16em; text-decoration-thickness: 1px; }
+a,button,summary,label,input,select { touch-action: manipulation; }
+button,summary,.btn,.chip { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+button { font: inherit; color: inherit; cursor: pointer; }
+[hidden] { display: none !important; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+::selection { background: var(--accent); color: var(--on-deep); }
+::placeholder { color: var(--muted); opacity: 1; }
+:where(input:not([type=checkbox], [type=radio], [type=file]), select, textarea) { min-width: 0; min-height: 2.65rem; padding: .4rem .7rem; border: 1.5px solid var(--line); border-radius: var(--r); background-color: var(--field); color: var(--ink); font: 1rem/1.35 var(--body); --num: lining-nums tabular-nums; }
+:where(input, select, textarea):focus-visible { outline-offset: -1px; }
+:where(select) { appearance: none; -webkit-appearance: none; padding-right: 1.9rem; background-image: var(--chev); background-repeat: no-repeat; background-position: right .55rem center; background-size: 1rem; text-overflow: ellipsis; cursor: pointer; }
+:where(input[type=search]) { appearance: none; -webkit-appearance: none; }
+:where(input[type=number]) { appearance: textfield; -moz-appearance: textfield; }
+input::-webkit-inner-spin-button,input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+input[type=checkbox],input[type=radio] { flex: none; width: 1.25rem; height: 1.25rem; margin: 0; accent-color: var(--accent); }
+.btn,.chip { display: inline-flex; align-items: center; justify-content: center; gap: .4rem; border: 0; background: var(--beige); box-shadow: var(--raise); color: var(--ink); font: 400 1rem/1.15 var(--body); text-decoration: none; cursor: pointer; }
+.btn { min-height: 2.65rem; padding: .4rem 1.05rem; border-radius: var(--r); box-shadow: inset 0 0 0 1.5px var(--accent); color: var(--accent); font: 400 1.1rem/1.1 var(--head); }
+.chip { min-height: 2.25rem; padding: .25rem .8rem; border-radius: var(--r); }
+.btn.primary { background: var(--accent); box-shadow: none; color: var(--on-deep); }
+.btn.on { background: var(--accent); color: var(--on-deep); }
+.btn[disabled],.chip[disabled] { opacity: .45; cursor: not-allowed; }
+.btn,.chip,.rb { transition: transform 140ms var(--ease-out), background-color 140ms ease, box-shadow 140ms ease, color 140ms ease; }
+.pc { display: flex; align-items: center; border-bottom: 1px solid var(--line); }
+.pc a { flex: 1; min-width: 0; display: flex; align-items: center; gap: 1rem; padding: .55rem 0; color: inherit; text-decoration: none; }
+.pc a:active { background: var(--hover); }
+.pc .who { flex: 1; min-width: 0; }
+.pc .name { color: var(--accent); font: 400 1.28rem/1.15 var(--head); overflow-wrap: anywhere; }
+.pc .sub { color: var(--muted); font-style: italic; font-size: .95rem; line-height: 1.3; }
+.pc .hp { flex: none; width: 4.4rem; text-align: right; font-size: .9rem; color: var(--muted); --num: lining-nums tabular-nums; }
+.pc .hp b { font-size: 1.2rem; color: var(--ink); }
+.row { display: flex; align-items: center; border-bottom: 1px solid var(--line); }
+.row a { flex: 1; min-width: 0; margin-left: -8px; padding: .6rem 8px; border-radius: var(--r-s); color: inherit; text-decoration: none; }
+.row .top { display: flex; align-items: baseline; justify-content: space-between; gap: .8rem; }
+.row .name { min-width: 0; color: var(--accent); font: 400 1.25rem/1.15 var(--head); overflow-wrap: anywhere; }
+.row .sub { display: flex; flex-wrap: wrap; gap: 0 .9rem; margin-top: .1rem; color: var(--muted); font-size: .95rem; line-height: 1.3; }
+.row .sub span:first-child { font-style: italic; }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 12px; }
+.actions.more { margin-top: .9rem; }
+.metaline { margin: .3rem 0 .9rem; font-style: italic; color: var(--muted); line-height: 1.35; }
+.dim { color: var(--muted); font-size: .95rem; }
+.lbl { display: block; color: var(--muted); font-size: .9rem; line-height: 1.25; }
+.rb { min-width: 2.6rem; min-height: 2.4rem; padding: 0 .6rem; border: 0; border-radius: var(--r-s); background: var(--surface); box-shadow: var(--raise); color: var(--accent); font-weight: 700; --num: lining-nums tabular-nums; }
+.atk,.line { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .6rem; padding: .4rem 0; border-bottom: 1px solid var(--hair); }
+.atk a { flex: 1 1 6rem; font-weight: 700; }
+.atk .dim { flex-basis: 100%; font-size: .9rem; line-height: 1.3; }
+.line { flex-wrap: nowrap; }
+.line > details,.line > span:first-child { flex: 1; min-width: 0; }
+.line > a { flex: 1; }
+details[open]::details-content { opacity: 1; transition: opacity 180ms ease; }
+details::details-content { opacity: 0; }
+.chk { display: inline-flex; align-items: center; gap: .4rem; }
+.row.init { padding: .4rem 0; }
+.row.init .name { flex: 1; }
+.row.init .name a { margin: 0; padding: .3rem 0; }
+.row.init input { width: 3.4rem; min-height: 2.5rem; padding-inline: .3rem; text-align: center; }
+.row.init > input { border-color: transparent; background: none; font: 700 1.35rem/1 var(--body); color: var(--deep); }
+.cwrap { border-bottom: 1px solid var(--line); scroll-margin: 5rem 0 10rem; }
+.cwrap .row { border: 0; }
+.cwrap.cur { margin: 0 -8px; padding: 0 8px; border-color: transparent; border-radius: var(--r); background: var(--gold); box-shadow: inset 0 0 0 2px var(--accent); }
+.row.init .who { flex: 1; min-width: 0; min-height: 2.6rem; padding: .2rem 0; border: 0; background: none; color: inherit; text-align: left; }
+.row.init div.who { display: flex; flex-direction: column; justify-content: center; }
+.row.init .who .name,.row.init .who .sub { display: flex; }
+.row.init .who .sub b { color: var(--accent); }
+.row.init .ini { flex: none; width: 2.4rem; font: 700 1.35rem/1 var(--body); color: var(--deep); text-align: center; }
+.hpof { flex: none; white-space: nowrap; color: var(--muted); --num: lining-nums tabular-nums; }
+.hpof b { font-size: 1.2rem; color: var(--ink); }
+.past > b { flex: none; min-width: 2.4rem; font-size: 1.3rem; text-align: right; --num: lining-nums tabular-nums; }
+.past > span:nth-child(2) { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.past > span:last-child { flex: none; font-size: .85rem; }
+</style>
+<style>
+/* A picture of the plan, not app code. The style block above is the app's own; everything below would be new. */
+
+/* the campaign's colour: only these change */
+[data-tint=sea]    { --accent: #1d4c56; --deep: #14363e; --art1: #dfe3c4; --art2: #86a99b; --art3: #3d6e70; --art4: #1b434c; --art5: #0f2a31; }
+[data-tint=oxblood]{ --accent: #7a1712; --deep: #5a1410; --art1: #f4dfae; --art2: #d99a5f; --art3: #a8452c; --art4: #6a1c16; --art5: #37100c; }
+[data-tint=forest] { --accent: #35501f; --deep: #263a17; --art1: #eee5b2; --art2: #b0b56f; --art3: #66803f; --art4: #35501f; --art5: #1a2a10; }
+[data-tint=dusk]   { --accent: #54305e; --deep: #3c2245; --art1: #f1d9bd; --art2: #c8918f; --art3: #875377; --art4: #4f2d5a; --art5: #281630; }
+
+/* the DM's screen by candlelight */
+.night { --page: #1e1712; --surface: #2a2019; --field: #17110d; --beige: #35291f; --sunk: #3b2e22; --ink: #efe2c4; --muted: #b9a685; --line: #5a4835; --hair: rgba(185,166,133,.22); --edge: #7a6548;
+  --accent: #e2a35c; --deep: #120d0a; --on-deep: #efe2c4; --on-deep-2: #c9b591; --gold: #4a3417; --hover: rgba(226,163,92,.14); --tint: rgba(226,163,92,.14); color: var(--ink); background: var(--page); }
+.night .btn.primary { color: #1e1712; }
+.sheet { --page: #f1e6c8; --surface: #f8efd2; --field: #fbf4dc; --beige: #eadcb4; --sunk: #e2d2a6; --ink: #2b2118; --muted: #5c4b36; --line: #b9a574; --hair: rgba(160,135,80,.5); --accent: #7a1712; color: var(--ink); background: var(--surface); }
+
+body { margin: 0; }
+.note { max-width: 1240px; margin: 0 auto; padding: 34px 24px 12px; }
+.note h2 { margin: 0; font-size: 1.7rem; }
+.note p { max-width: 70ch; margin: .3rem 0 0; color: var(--muted); }
+.frame { max-width: 1240px; margin: 0 auto 26px; overflow: hidden; border: 1.5px solid var(--edge); border-radius: 6px; background: var(--page); }
+.swatches { display: flex; flex-wrap: wrap; gap: 8px; margin-top: .8rem; }
+
+/* one switch for the whole campaign: tab bar on phones, in the top bar on wide screens */
+.top { display: flex; align-items: center; gap: 1rem; min-height: 3.25rem; padding: 0 16px; background: var(--deep); color: var(--on-deep); }
+.top b { flex: 1; min-width: 0; font: 400 1.35rem/1 var(--head); letter-spacing: .03em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.top nav { display: flex; align-self: stretch; }
+.top nav a { display: grid; place-items: center; padding: 0 .9rem; border-block: 3px solid transparent; color: var(--on-deep-2); font: 400 1.05rem/1 var(--head); text-decoration: none; }
+.top nav a.on { border-top-color: #f6e2a8; color: #f6e2a8; }
+
+/* ---- campaign ---- */
+.hero { position: relative; }
+.hero svg { display: block; width: 100%; height: 400px; }
+.hero::after { content: ''; position: absolute; inset: auto 0 -1px; height: 52%; background: linear-gradient(transparent, var(--page) 62%); }
+.lead { position: relative; z-index: 1; display: grid; grid-template-columns: minmax(0, 1fr) 19rem; gap: 2.4rem; margin-top: -92px; padding: 0 36px 34px; }
+.lead h1 { margin: 0; color: var(--accent); font-size: clamp(2.4rem, 5.4vw, 4rem); line-height: .95; }
+.lead .syn { max-width: 56ch; margin: .8rem 0 0; font-size: 1.12rem; line-height: 1.5; }
+.next { align-self: end; padding: .9rem 1.1rem; border: 1.5px solid var(--line); outline: 1px solid var(--accent); outline-offset: -5px; border-radius: 6px; background: var(--surface); }
+.next b { display: block; color: var(--accent); font: 400 1.35rem/1.15 var(--head); }
+.lead section { min-width: 0; margin-top: 1.6rem; }
+.lead h3 { margin: 0 0 .6rem; font-size: 1.35rem; }
+.party { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.hero-card { position: relative; overflow: hidden; border: 1.5px solid var(--line); border-radius: 4px; background: var(--art2); }
+.hero-card svg { display: block; width: 100%; aspect-ratio: 3/4; }
+.hero-card div { padding: .45rem .6rem .55rem; background: var(--surface); }
+.hero-card b { display: block; color: var(--accent); font: 400 1.2rem/1.1 var(--head); }
+.feed .line { align-items: baseline; }
+.feed a { font-weight: 700; }
+
+/* ---- planner ---- */
+.desk { display: grid; grid-template-columns: 1.15fr 1.2fr 1fr; grid-template-rows: auto auto; gap: 10px; padding: 10px; }
+.pane { min-width: 0; padding: .2rem .9rem .9rem; border: 1px solid var(--line); border-radius: 4px; background: var(--surface); }
+.pane > header { display: flex; align-items: center; justify-content: space-between; min-height: 2.6rem; border-bottom: 1px solid var(--hair); margin-bottom: .5rem; }
+.pane > header h3 { margin: 0; font-size: 1.2rem; }
+.pane.notes { grid-row: 1 / 3; }
+.aloud { margin: .7rem 0; padding: .7rem .95rem; border-block: 1.5px solid var(--accent); background: var(--field); font-style: italic; line-height: 1.5; }
+.beat { display: flex; gap: .6rem; margin: .5rem 0; }
+.beat input { margin-top: .15rem; }
+.row.init .who .name { flex: none; }
+.night .row.init > .ini, .night .hpof b { color: var(--ink); }
+.pcs { display: grid; gap: 2px; }
+.pcs .pc .av { flex: none; width: 2.6rem; height: 2.6rem; margin-right: .7rem; overflow: hidden; border-radius: 3px; background: var(--art2); }
+.stat6 { display: grid; grid-template-columns: repeat(6, 1fr); margin: .5rem 0; text-align: center; border-block: 1px solid var(--accent); padding: .3rem 0; }
+.stat6 span { font-size: .8rem; color: var(--muted); }
+.stat6 b { display: block; color: var(--ink); font-size: 1rem; }
+.dice { display: flex; flex-wrap: wrap; gap: 6px; }
+
+/* ---- journal ---- */
+.reading { display: grid; grid-template-columns: minmax(0, 2.1fr) minmax(0, 1fr); gap: 120px; align-items: center; padding: 34px 36px; background: var(--deep); }
+.book { position: relative; display: grid; grid-template-columns: 1fr 1fr; border: 7px solid #3a2416; border-radius: 5px; background: #f3e7c6; color: #2b2118; }
+.book > div { min-height: 25rem; padding: 1.6rem 1.7rem; line-height: 1.5; }
+.book > div:first-child { background: linear-gradient(90deg, transparent 84%, rgba(90,55,20,.28)); }
+.book > div:nth-child(2) { background: linear-gradient(270deg, transparent 88%, rgba(90,55,20,.22)); }
+.book h3 { margin: 0; font-size: 1.6rem; }
+.book .by { color: #5c4b36; font-style: italic; }
+.book p { margin: .7rem 0; }
+.ribbons { position: absolute; top: 1.6rem; left: 100%; display: grid; gap: 6px; }
+.ribbons a { padding: .4rem .7rem; border-radius: 0 3px 3px 0; background: #b98a3a; color: #2b1a08; font: 400 1rem/1 var(--head); text-decoration: none; }
+.ribbons a.on { background: #f3e7c6; }
+.letter { position: relative; width: min(100%, 19rem); margin: 0 auto; aspect-ratio: 3/2; border-radius: 3px; background: #ead9ae; }
+.letter svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.invite { text-align: center; color: var(--on-deep); }
+.invite p { margin: 1rem 0 .8rem; }
+.invite .btn { background: #f3e7c6; }
+
+/* ---- world ---- */
+.world { display: grid; grid-template-columns: 13.5rem minmax(0, 1fr) 21rem; }
+.world > * { min-width: 0; padding: 18px 20px; }
+.tree { border-right: 1px solid var(--line); }
+.tree h3 { margin: .9rem 0 .2rem; font-size: 1.1rem; }
+.tree a { display: flex; justify-content: space-between; padding: .28rem .5rem; border-radius: 3px; color: var(--ink); text-decoration: none; }
+.tree a.on { background: var(--accent); color: var(--on-deep); }
+.tree small { color: var(--muted); }
+.wpage h1 { margin: 0; font-size: 2.3rem; line-height: 1; }
+.wpage p { max-width: 62ch; line-height: 1.55; }
+.secret { max-width: 62ch; margin: 1rem 0; padding: .7rem .95rem; border: 1.5px dashed var(--accent); border-radius: 4px; background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.secret b { color: var(--accent); }
+.side { border-left: 1px solid var(--line); }
+.side h3 { margin: 1.2rem 0 .4rem; font-size: 1.15rem; }
+.side svg { display: block; width: 100%; border: 1.5px solid var(--line); background: #eadcb4; }
+.age { padding: 4px 24px 24px; border-top: 1px solid var(--line); }
+.age svg { display: block; width: 100%; height: auto; }
+
+@media (max-width: 860px) {
+  .top { flex-wrap: wrap; padding-top: .6rem; } .top b { flex-basis: 100%; } .top nav { width: 100%; } .top nav a { flex: 1; min-height: 2.8rem; padding: 0 .2rem; font-size: .95rem; }
+  .hero svg { height: 230px; }
+  .lead { grid-template-columns: minmax(0, 1fr); gap: 0; margin-top: -58px; padding: 0 16px 24px; }
+  .next { margin-top: 1.3rem; }
+  .party { grid-template-columns: 1fr 1fr; }
+  .desk, .world { grid-template-columns: minmax(0, 1fr); } .pane.notes { grid-row: auto; }
+  .tree, .side { border: 0; border-bottom: 1px solid var(--line); }
+  .reading { grid-template-columns: minmax(0, 1fr); padding: 24px 16px; }
+  .reading { gap: 36px; } .book { grid-template-columns: minmax(0, 1fr); } .book > div { min-height: 0; } .book > div:first-child { background: none; } .book > div:nth-child(2) { display: none; }
+  .ribbons { position: static; display: flex; grid-column: 1; padding: 0 1.7rem 1.2rem; } .ribbons a { border-radius: 3px; } .ribbons a.on { background: #d9c48e; }
+  .age { overflow-x: auto; } .age svg { width: 900px; }
+  .note { padding-inline: 16px; }
+}
+</style>
+</head>
+<body data-tint="sea">
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <symbol id="p1" viewBox="0 0 90 120" preserveAspectRatio="xMidYMid slice"><path fill="var(--art1)" d="M0 0h90v120H0z"/><circle cx="62" cy="34" r="24" fill="var(--art2)" opacity=".6"/><path fill="var(--art5)" d="M4 120c2-28 14-38 26-42-8-10-9-30-2-42 5-9 12-14 17-20 5 6 12 11 17 20 7 12 6 32-2 42 12 4 24 14 26 42z"/><path fill="var(--art3)" d="M45 34c9 0 13 9 13 19s-6 21-13 21-13-11-13-21 4-19 13-19z"/></symbol>
+  <symbol id="p2" viewBox="0 0 90 120" preserveAspectRatio="xMidYMid slice"><path fill="var(--art2)" d="M0 0h90v120H0z"/><path fill="var(--art1)" d="M0 70l30-20 25 12 35-26v84H0z" opacity=".5"/><path fill="var(--art4)" d="M2 120c0-24 10-34 30-38V70h26v12c20 4 30 14 30 38z"/><path fill="var(--art5)" d="M28 74V46c0-14 8-22 17-22s17 8 17 22v28l-10 8H38z"/><path fill="var(--art1)" d="M33 50h24v5H48v20h-6V55h-9z"/><path fill="var(--art4)" d="M43 8h4v18h-4z"/></symbol>
+  <symbol id="p3" viewBox="0 0 90 120" preserveAspectRatio="xMidYMid slice"><path fill="var(--art3)" d="M0 0h90v120H0z"/><circle cx="24" cy="26" r="12" fill="var(--art1)"/><path fill="var(--art5)" d="M8 120c2-24 12-32 28-36l1-12h16l1 12c16 4 26 12 28 36z"/><path fill="var(--art2)" d="M45 40c10 0 14 8 14 17s-6 20-14 20-14-11-14-20 4-17 14-17z"/><path fill="var(--art5)" d="M16 46c10-2 14-5 17-12L48 6l10 28c3 6 7 10 16 12-18 6-40 6-58 0z"/></symbol>
+  <symbol id="p4" viewBox="0 0 90 120" preserveAspectRatio="xMidYMid slice"><path fill="var(--art1)" d="M0 0h90v120H0z"/><path fill="var(--art3)" d="M0 86l24-30 20 22 18-34 28 40v36H0z" opacity=".55"/><path fill="var(--art4)" d="M10 120c2-26 14-34 28-37V72h14v11c14 3 26 11 28 37z"/><path fill="var(--art3)" d="M45 28c11 0 15 9 15 20s-6 26-15 26-15-15-15-26 4-20 15-20z"/><path fill="var(--art5)" d="M28 52l-14-10 15 0c0-14 7-22 17-22s16 8 16 22l14 0-14 10c0-10-6-16-16-16s-18 6-18 16z"/></symbol>
+</defs></svg>
+
+<div class="note"><h2>Campaign</h2><p>What players open first. The picture and the colour belong to the campaign; the paper, type and frames stay the app's own. Portraits are drawn placeholders for uploaded ones.</p>
+<div class="swatches" role="group" aria-label="Campaign colour"><button class="chip" data-t="sea">Sea</button><button class="chip" data-t="oxblood">Oxblood</button><button class="chip" data-t="forest">Forest</button><button class="chip" data-t="dusk">Dusk</button></div></div>
+<div class="frame">
+  <div class="top"><b>The Sunken Gate</b><nav aria-label="Campaign"><a class="on" href="#">Campaign</a><a href="#">Planner</a><a href="#">Journal</a><a href="#">World</a></nav></div>
+  <div class="hero"><svg viewBox="0 0 1240 400" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+    <path fill="var(--art1)" d="M0 0h1240v400H0z"/><circle cx="800" cy="120" r="58" fill="#fff8df"/><circle cx="800" cy="120" r="104" fill="#fff8df" opacity=".25"/>
+    <path fill="var(--art2)" d="M0 214l110-54 76 30 96-74 92 60 118-36 110 62 134-40 120 44 116-62 124 40 144-52v268H0z"/>
+    <path fill="var(--art3)" d="M0 256l84-36 70 14 60-64 40 6 34 70 130 14 822-6v146H0zM960 262l30-88 42-22 26 38 40-64 54 28 88 16v92z"/>
+    <path fill="var(--art4)" d="M520 300V148l26-16v-20h14v16l24-18h92l24 18v-16h14v20l26 16v152h-52v-74c0-34-26-56-58-56s-58 22-58 56v74z"/>
+    <path fill="var(--art1)" opacity=".75" d="M572 300v-74c0-34 26-56 58-56s58 22 58 56v74z"/>
+    <path fill="var(--art4)" d="M590 196h6v104h-6zM613 178h6v122h-6zM640 178h6v122h-6zM664 196h6v104h-6z"/>
+    <path fill="var(--art5)" d="M470 300l30-34 22 10 8 24zM718 300l10-40 24-8 34 48z"/>
+    <path fill="var(--art4)" d="M0 296h1240v104H0z"/><path stroke="var(--art1)" stroke-width="2" opacity=".5" d="M560 312h140M590 324h84M540 338h70M660 340h90M610 356h50M120 320h90M260 340h60M940 318h110M1080 336h70M400 330h50"/>
+    <path fill="var(--art5)" d="M372 322c18 10 60 10 80 0l-8 18h-62zM408 320v-52l30 44z"/>
+    <path fill="none" stroke="var(--art5)" stroke-width="2.5" d="M330 96q9-9 17 0 8-9 17 0M378 74q7-7 13 0 6-7 13 0M300 130q6-6 11 0 5-6 11 0"/>
+  </svg></div>
+  <div class="lead"><div><h1>The Sunken Gate</h1>
+    <p class="syn">Every spring tide the sea off Marrowmere draws back a little further, and a little more of the gate stands clear of it. Last week, somebody on the other side knocked.</p>
+    <section><h3>The party</h3><div class="party">
+      <div class="hero-card"><svg><use href="#p1"/></svg><div><b>Ysolde</b><span class="dim">Warlock 4</span></div></div>
+      <div class="hero-card"><svg><use href="#p2"/></svg><div><b>Bram</b><span class="dim">Paladin 4</span></div></div>
+      <div class="hero-card"><svg><use href="#p3"/></svg><div><b>Tamsin Quill</b><span class="dim">Wizard 4</span></div></div>
+      <div class="hero-card"><svg><use href="#p4"/></svg><div><b>Fenn</b><span class="dim">Ranger 4</span></div></div></div></section></div>
+    <div><div class="next"><span class="lbl">Next session</span><b>Friday 8 January, 19:00</b><span class="dim">Session 12, at Bram's place</span></div>
+      <section class="feed"><h3>Lately</h3><div class="line"><span><a href="#">Session 11: Low water</a><br><span class="dim">Written by Tamsin</span></span></div><div class="line"><span><a href="#">Marrowmere</a><br><span class="dim">New page from the DM</span></span></div><div class="line"><span><a href="#">Ferryman's Row</a><br><span class="dim">Now on the map</span></span></div></section></div></div>
+</div>
+
+<div class="note"><h2>Planner</h2><p>The DM's screen for running a session, dark so it doesn't light up the table. Only the stat block stays on paper, so the eye finds it. On a phone these become tabs; here they are only stacked.</p></div>
+<div class="frame night">
+  <div class="top"><b>The Sunken Gate</b><nav aria-label="Campaign"><a href="#">Campaign</a><a class="on" href="#">Planner</a><a href="#">Journal</a><a href="#">World</a></nav></div>
+  <div class="desk">
+    <section class="pane notes"><header><h3>Session 12: The knock</h3><button class="chip">Edit</button></header>
+      <p class="dim">Friday 8 January</p>
+      <p><b>Start.</b> The tide is out. Everyone is on the causeway with <a href="#">Ferrywoman Osk</a>.</p>
+      <div class="aloud">The mud has gone quiet. No gulls, no crabs. Forty feet ahead the gate stands open by the width of a hand, and warm air is coming out of it.</div>
+      <label class="beat"><input type="checkbox" checked><span>Osk refuses to go further. She wants the lantern back.</span></label>
+      <label class="beat"><input type="checkbox"><span>Three <a href="#">Drowned Knights</a> rise if anyone touches the bars. <button class="chip">Start this fight</button></span></label>
+      <label class="beat"><input type="checkbox"><span>Behind the gate: a stair, dry, going down.</span></label>
+      <h3>Secrets to drop</h3>
+      <label class="beat"><input type="checkbox"><span>The knights wear the crest of Marrowmere.</span></label>
+      <label class="beat"><input type="checkbox"><span>Osk has been here before.</span></label></section>
+    <section class="pane"><header><h3>Fight</h3><span class="dim">Round 2</span></header>
+      <div class="cwrap cur"><div class="row init"><b class="ini">19</b><div class="who"><span class="name">Fenn</span></div><span class="hpof"><b>31</b>/36</span></div></div>
+      <div class="cwrap"><div class="row init"><b class="ini">14</b><div class="who"><span class="name">Drowned Knight 1</span><span class="sub"><b>Prone</b></span></div><span class="hpof"><b>22</b>/45</span></div></div>
+      <div class="cwrap"><div class="row init"><b class="ini">14</b><div class="who"><span class="name">Drowned Knight 2</span></div><span class="hpof"><b>45</b>/45</span></div></div>
+      <div class="cwrap"><div class="row init"><b class="ini">8</b><div class="who"><span class="name">Bram</span></div><span class="hpof"><b>40</b>/44</span></div></div>
+      <div class="actions more"><button class="btn primary">Next turn</button></div></section>
+    <section class="pane sheet"><header><h3>Drowned Knight</h3><span class="dim">CR 2</span></header>
+      <p class="metaline">Medium Undead, Neutral Evil</p><div><b>AC</b> 17 &nbsp; <b>HP</b> 45 &nbsp; <b>Speed</b> 25 ft., Swim 25 ft.</div>
+      <div class="stat6"><span>Str<b>+3</b></span><span>Dex<b>+0</b></span><span>Con<b>+3</b></span><span>Int<b>−1</b></span><span>Wis<b>+0</b></span><span>Cha<b>+1</b></span></div>
+      <div class="atk"><b>Rusted Blade</b><button class="rb">+5</button><button class="rb">2d6 + 3 Slashing</button></div>
+      <div class="atk"><b>Brine Breath</b><button class="rb">3d6 Cold</button><span class="dim">DC 13 Con save, half on a success</span></div></section>
+    <section class="pane"><header><h3>Party</h3><span class="dim">Passive Perception, AC, HP</span></header><div class="pcs">
+      <div class="pc"><svg class="av"><use href="#p1"/></svg><div class="who"><div class="name">Ysolde</div></div><div class="hp">12 · 14 · <b>27</b></div></div>
+      <div class="pc"><svg class="av"><use href="#p2"/></svg><div class="who"><div class="name">Bram</div></div><div class="hp">10 · 18 · <b>40</b></div></div>
+      <div class="pc"><svg class="av"><use href="#p3"/></svg><div class="who"><div class="name">Tamsin Quill</div></div><div class="hp">13 · 12 · <b>22</b></div></div>
+      <div class="pc"><svg class="av"><use href="#p4"/></svg><div class="who"><div class="name">Fenn</div></div><div class="hp">16 · 15 · <b>31</b></div></div></div></section>
+    <section class="pane"><header><h3>Dice</h3></header><div class="dice"><button class="chip">d4</button><button class="chip">d6</button><button class="chip">d8</button><button class="chip">d10</button><button class="chip">d12</button><button class="chip">d20</button></div>
+      <div class="line past"><b>17</b><span>Fenn: Longbow <span class="dim">Rolled 11, +6</span></span></div><div class="line past"><b>9</b><span>Knight 1: Rusted Blade <span class="dim">2d6 + 3</span></span></div><div class="line past"><b>21</b><span>Bram: Athletics <span class="dim">Rolled 16, +5</span></span></div></section>
+  </div>
+</div>
+
+<div class="note"><h2>Journal and invitation</h2><p>One book for the whole party: a spread on wide screens, a single page on phones. A new player gets a sealed letter instead of a code.</p></div>
+<div class="frame">
+  <div class="top"><b>The Sunken Gate</b><nav aria-label="Campaign"><a href="#">Campaign</a><a href="#">Planner</a><a class="on" href="#">Journal</a><a href="#">World</a></nav></div>
+  <div class="reading">
+    <div class="book"><div><h3>Low water</h3><span class="by">Session 11, written by Tamsin</span>
+        <p>We paid <a href="#">Osk</a> twice what she asked, which should have warned us. She poled us out past the last marker and stopped talking.</p>
+        <p>The gate is bigger than the harbour wall. Bram thinks the bars are bronze. Fenn thinks they are teeth.</p><p>Then the knocking. Three, a wait, then three.</p></div>
+      <div><h3>In the margins</h3><p><b>Bram:</b> For the record, I said bronze <em>or</em> brass.</p><p><b>Ysolde:</b> It knocked the way my patron knocks. I should have told you that night, so I'm telling you now.</p>
+        <h3>Found</h3><p>A lantern that burns under water. Fenn is carrying it.</p></div>
+      <nav class="ribbons" aria-label="Sections"><a class="on" href="#">Sessions</a><a href="#">People</a><a href="#">Places</a><a href="#">Quests</a></nav></div>
+    <div class="invite"><div class="letter"><svg viewBox="0 0 300 200" aria-hidden="true"><path fill="none" stroke="#a98d55" stroke-width="2" d="M2 2h296v196H2zM2 198l112-96M298 198l-112-96"/><path fill="#f1e2b9" stroke="#a98d55" stroke-width="2" d="M2 2l148 124L298 2z"/><path fill="var(--accent)" d="M150 92c10-3 17 4 24 9 9 6 9 14 7 22s-3 18-13 22-14 3-22 1-19-2-22-12-7-16-3-25 10-10 16-14 7-2 13-3z"/><path fill="none" stroke="#f1e2b9" stroke-width="3" d="M136 140v-20c0-9 6-14 14-14s14 5 14 14v20M145 140v-28M155 140v-28"/></svg></div>
+      <p>A letter for you, from Marrowmere.</p><button class="btn">Break the seal</button></div>
+  </div>
+</div>
+
+<div class="note"><h2>World</h2><p>Where the DM prepares: the page being written in the middle, the map and what belongs to it beside it. Players see the same pages without the dashed boxes, and only once they are shown.</p></div>
+<div class="frame">
+  <div class="top"><b>The Sunken Gate</b><nav aria-label="Campaign"><a href="#">Campaign</a><a href="#">Planner</a><a href="#">Journal</a><a class="on" href="#">World</a></nav></div>
+  <div class="world">
+    <nav class="tree" aria-label="Pages"><button class="btn">New page</button><h3>Cities</h3><a class="on" href="#">Marrowmere</a><a href="#">Hollin <small>hidden</small></a><h3>People</h3><a href="#">Ferrywoman Osk</a><a href="#">Lord Averin <small>hidden</small></a><a href="#">Sela Averin</a><h3>Regions</h3><a href="#">The Slack Coast</a><h3>Lore</h3><a href="#">The first tide <small>hidden</small></a></nav>
+    <article class="wpage"><h1>Marrowmere</h1><p class="metaline">City on the Slack Coast, 4,000 people, ruled by the Averins</p>
+      <label class="chk"><input type="checkbox" checked> Players can read this</label>
+      <p>A harbour town that turned its back on the harbour. The best houses face inland, and their sea windows are bricked up. Nobody will tell you why, though everyone will tell you not to ask.</p>
+      <p>The Averins have held the seat since <a href="#">the first tide</a>. <a href="#">Osk</a> runs the only ferry still allowed past the markers.</p>
+      <div class="secret"><b>Only you see this.</b> Lord Averin's grandfather locked the gate with his own household on the wrong side of it. The knights are his.</div>
+      <h3>The Averins</h3>
+      <svg viewBox="0 0 560 190" width="100%" role="img" aria-label="Family tree of the Averins"><g fill="none" stroke="var(--edge)" stroke-width="2"><path d="M190 32h180M280 32v44M130 98V76h300v22"/></g><g font-family="Alegreya Sans" font-size="16" text-anchor="middle"><g fill="var(--surface)" stroke="var(--line)" stroke-width="1.5"><path d="M60 12h140v42H60zM360 12h140v42H360zM60 98h140v42H60zM360 98h140v42H360z"/></g><g fill="var(--ink)"><text x="130" y="38">Corvin Averin †</text><text x="430" y="38">Maud Hollin †</text><text x="130" y="124">Lord Averin</text><text x="430" y="124">Sela Averin</text></g></g><path d="M200 119h160" stroke="var(--accent)" stroke-width="2" stroke-dasharray="5 5"/><text x="280" y="111" text-anchor="middle" font-family="Alegreya Sans" font-style="italic" font-size="15" fill="var(--accent)">wants the seat</text></svg></article>
+    <aside class="side"><svg viewBox="0 0 330 250" role="img" aria-label="Map of the Slack Coast"><g fill="none" stroke="#5c4b36"><path stroke-width="2.2" fill="#f4e9c8" d="M0 0h196c-8 18 14 28 8 46s-30 20-24 40 28 22 22 44-40 22-44 44 22 28 14 46-22 14-26 30H0z"/><path opacity=".45" d="M208 2c-8 18 14 28 8 46s-30 20-24 40 28 22 22 44-40 22-44 44 22 28 14 46-20 14-24 28M222 2c-8 18 14 28 8 46s-30 20-24 40 28 22 22 44-40 22-44 44 22 28 14 46-20 14-24 28"/><path stroke-width="1.6" d="M30 60l14-24 14 24M52 66l16-30 18 30M82 58l12-20 12 20M34 190q6-14 12 0M50 198q6-14 12 0M66 188q6-14 12 0M84 200q6-14 12 0"/><path stroke-dasharray="5 5" d="M184 130c-40-8-60 20-110 8"/></g><g font-family="IM Fell English SC" fill="#2b2118"><text x="84" y="158" font-size="17">Marrowmere</text><text x="28" y="126" font-size="15">Hollin</text><text x="238" y="66" font-size="18" fill="#5c4b36" transform="rotate(62 238 66)">The Slack Water</text></g><g fill="var(--accent)" stroke="#f4e9c8" stroke-width="2"><circle cx="190" cy="130" r="8"/><circle cx="72" cy="138" r="7"/></g><circle cx="262" cy="176" r="8" fill="#eadcb4" stroke="var(--accent)" stroke-width="2.5" stroke-dasharray="3 3"/><text x="262" y="202" text-anchor="middle" font-family="Alegreya Sans" font-style="italic" font-size="14" fill="var(--accent)">the gate, hidden</text></svg>
+      <h3>Belongs here</h3><div class="line"><span><a href="#">Ferrywoman Osk</a> <span class="dim">lives here</span></span></div><div class="line"><span><a href="#">Lord Averin</a> <span class="dim">rules</span></span></div>
+      <h3>Mentioned in</h3><div class="line"><span><a href="#">Session 11: Low water</a></span></div><div class="line"><span><a href="#">Session 12: The knock</a></span></div></aside>
+  </div>
+  <div class="age"><h3>Timeline</h3><svg viewBox="0 0 1190 120" role="img" aria-label="Timeline from the first tide to today"><path d="M10 62h1170" stroke="var(--edge)" stroke-width="2"/><path d="M60 52h330v20H60zM520 52h420v20H520z" fill="var(--sunk)" stroke="var(--line)"/><g fill="var(--accent)"><circle cx="60" cy="62" r="7"/><circle cx="520" cy="62" r="7"/><circle cx="940" cy="62" r="7"/><circle cx="1120" cy="62" r="9"/></g><g font-family="Alegreya Sans" font-size="16" fill="var(--ink)"><text x="60" y="38">The first tide</text><text x="520" y="38">Corvin locks the gate</text><text x="940" y="38" text-anchor="middle">Osk's crossing</text><text x="1120" y="38" text-anchor="middle">Session 12</text></g><g font-family="Alegreya Sans" font-size="15" fill="var(--muted)"><text x="60" y="98">Year 1</text><text x="520" y="98">Year 212</text><text x="940" y="98" text-anchor="middle">Year 268</text><text x="1120" y="98" text-anchor="middle">Year 271, 9 Thaw</text></g></svg></div>
+</div>
+<script>
+document.querySelector('.swatches').addEventListener('click', (ev) => { const t = ev.target.dataset.t; if (t) document.body.dataset.tint = t; });
+document.addEventListener('click', (ev) => { if (ev.target.closest('a')) ev.preventDefault(); });
+</script>
+</body>
+</html>

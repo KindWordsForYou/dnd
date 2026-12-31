@@ -4,7 +4,9 @@ import * as C from '../character.js';
 import * as P from '../play.js';
 import { effectText, liveText, advText, itemNotes, setCharges, dawn } from '../items.js';
 import { rollDice } from '../dice.js';
-import { journal, byDate, heading, dateText } from '../journal.js';
+import { journal, portraits, byDate, heading, dateText } from '../journal.js';
+import { portrait, importPortrait, faceHtml } from '../portraits.js';
+import { faceButton } from './portrait.js';
 import { shareChar, isShared, tellInitiative } from '../party.js';
 import { fitsShape, SHIFTS, shiftInto, endForm, formOver, castBlock, summonsFor, addPet, hurtPet, makeRoom } from '../forms.js';
 import { spiritsOf, statsOf } from '../statblock.js';
@@ -19,7 +21,7 @@ import { STEPS, buildView, buildClick, buildChange, buildInput, settle, renderLe
 
 const TABS = [['sheet', 'Sheet'], ['features', 'Features'], ['spells', 'Spells'], ['gear', 'Gear'], ['notes', 'Notes'], ['build', 'Build']];
 
-const head = (ch, d) => `<div class="detail-head"><h2 data-live="name">${esc(ch.name)}</h2></div><div class="metaline" data-live="sum">${esc(summary(ch, d))}</div>`;
+const head = (ch, d) => `<div class="detail-head charhead">${faceButton(ch)}<div><h2 data-live="name">${esc(ch.name)}</h2><div class="metaline" data-live="sum">${esc(summary(ch, d))}</div></div></div>`;
 
 export function summary(ch, d) {
   const cls = d.classes.map((c) => `${c.name} ${c.level}${c.sub ? ` (${c.sub.name})` : ''}`).join(' / ');
@@ -33,6 +35,7 @@ async function confirmDelete(ch) {
   if (!await ask({ title: `Delete ${ch.name}?`, text: `${account() ? 'This deletes it on all your devices. ' : ''}You can't undo this, so export it first if you want a copy.`, ok: 'Delete character', danger: true })) return false;
   if (isShared(ch.id)) shareChar(ch.id, false);
   C.deleteChar(ch.id);
+  portraits.remove(ch.id);
   return true;
 }
 
@@ -41,7 +44,7 @@ const share = (hp, max) => Math.max(0, Math.min(1, max ? hp / max : 0));
 export function charCard(ch, extra = '') {
   const d = C.derive(ch, get);
   const hp = ch.hp.cur ?? d.hpMax;
-  return `<div class="pc"><a href="#/char/${esc(ch.id)}"><div class="who"><div class="name">${esc(ch.name)}</div><div class="sub">${esc(summary(ch, d))}</div></div>
+  return `<div class="pc"><a href="#/char/${esc(ch.id)}"><span class="face">${faceHtml(ch.id)}</span><div class="who"><div class="name">${esc(ch.name)}</div><div class="sub">${esc(summary(ch, d))}</div></div>
     ${d.total ? `<div class="hp"><span class="sr">Hit Points</span><b>${hp}</b> / ${d.hpMax}<span class="meter"><i style="transform:scaleX(${share(hp, d.hpMax)})"></i></span></div>` : ''}</a>${extra}</div>`;
 }
 
@@ -76,6 +79,7 @@ export function renderChars(main) {
         const all = C.getChars();
         if (all[ch.id] && !await ask({ title: `Replace ${all[ch.id].name}?`, text: 'You already have this character. Importing overwrites it.', ok: 'Replace', danger: true })) continue;
         C.saveChar(C.normalize(ch));
+        if (ch === data.character) importPortrait(ch.id, data.portrait);
       }
       draw();
     } catch {
@@ -307,7 +311,7 @@ async function handle(ch, d, t) {
     ch.res.push({ name, max: Number(got.max), reset: got.reset });
   } else if (a === 'rmres') ch.res = ch.res.filter((r) => r.name !== v);
   else if (a === 'export') {
-    download(`${ch.name.replace(/[^\w-]+/g, '_') || 'character'}.json`, { character: ch });
+    download(`${ch.name.replace(/[^\w-]+/g, '_') || 'character'}.json`, { character: ch, ...(portrait(ch.id)?.data ? { portrait: portrait(ch.id).data } : {}) });
     return false;
   } else if (a === 'delete') {
     if (!await confirmDelete(ch)) return false;

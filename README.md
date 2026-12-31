@@ -34,6 +34,15 @@ python -m http.server -d site 8000
 
 Open http://localhost:8000.
 
+With accounts and parties (Node 22.13 or newer, needs a built `site/data.enc`):
+
+```
+node server/dev.mjs
+```
+
+Open http://localhost:8001 as the DM and http://127.0.0.1:8001 as a player: a browser keeps the two apart. The group password is
+`DATA_PASSWORD`, or `dev` if that is not set. The accounts are in `.cache/accounts-dev.sqlite`; delete that file to start over.
+
 ## Tests
 
 ```
@@ -50,7 +59,7 @@ node --test "tests/js/*.test.mjs"
 
 ### Accounts (optional, free)
 
-With accounts, characters, the journal, homebrew, saved encounters, lists and favorites follow their owner to every device. They need a Cloudflare account on the
+With accounts, characters and their portraits, the journal, homebrew, saved encounters, lists and favorites follow their owner to every device. They need a Cloudflare account on the
 Workers Free plan (no payment card). Over the free limits Cloudflare refuses requests until midnight UTC and never bills;
 the app keeps working from the device until then.
 
@@ -73,7 +82,30 @@ player accepts or declines. The server never sends a page to players until the D
 `campaign/aphios.md` are different: they are part of `data.enc`, so everyone with the group password can read them. Write
 anything secret as a party page instead.
 
-Phones ask the server for changes every 4 to 6 seconds while Combat is open, every 10 on the Party page, every
+The campaign page (`#/campaign`) is the party's front page: a picture, where the story stands, the next session, the characters
+with their portraits, and the latest pages. The DM edits it there and picks one of four colors for the campaign's own pages.
+
+The planner (`#/campaign/planner`) is the DM's screen for a session: notes, the fight, the stat block of whoever acts next, the
+party, dice and a search, side by side from 1000 px and behind tabs below that. Notes take `> ` for text to read aloud, `- [ ]` for
+a checklist and `[[Fight: name]]` for a button that starts a saved encounter. They are never sent to players. The DM also sees
+the last three rolls players make on the sheet of each shared character; a player can turn that off on the Party page.
+
+The journal (`#/campaign/journal`) is one book for the whole party: Sessions, People, Places and Quests. Everyone writes entries of
+their own and remarks on any; the DM can also delete what others wrote. An entry stays on the device until it is saved. Someone who
+leaves the party takes their entries along. `#/journal` stays private, and "Share with the party" there makes a copy.
+
+"Invite a player" makes a link (`#/join/<code>`) that opens as a letter: sign in or create an account, then choose a character. It
+also takes the group password on a device that has never opened the app. Removing a player changes the code, so old links stop working.
+
+World (`#/campaign/world`) holds the campaign's pages, maps, timeline and connections. A page has a text, facts, pictures and relations
+("lives in", "parent of" or any other words), and a part only the DM sees. "Belongs here", "Mentioned in" and the family tree are
+filled from those. Maps are uploaded pictures with pins that open pages or other maps. Players get a page, map, pin or event once
+the DM shows it. What is hidden, the DM's part of a page and secret relations never leave the server for them.
+
+The DM's pages and pictures are kept apart from what a fight changes, and a phone only asks for them when they changed. Pictures
+are scaled down and re-encoded on the phone, which also removes the place they were taken: up to 300 KB each (maps 520 KB), 200 per party, 1,000 in total.
+
+Phones ask the server for changes every 4 to 6 seconds while Combat or the planner is open, every 10 on the Party and campaign pages, every
 20 on a character sheet (6 in a fight) and every minute otherwise. Six phones in a four-hour fight make about 20,000
 requests; the free plan allows 100,000 a day.
 

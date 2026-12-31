@@ -29,9 +29,36 @@ export function whereKept() {
 export const keptLine = () => `<p class="hint" data-kept>${whereKept()}</p>`;
 window.addEventListener('dnd-sync-status', () => document.querySelectorAll('[data-kept]').forEach((el) => { el.innerHTML = whereKept(); }));
 
+// Also used by an invitation (join.js)
+export const accountForm = ({ create, name = '', text, go = create ? 'Create account' : 'Sign in', title = '' }) => `<form class="account">${title}<p>${text}</p>
+  <label class="field">Name<input name="username" autocomplete="username" maxlength="30" required value="${esc(name)}"></label>
+  <label class="field">Password<input name="password" type="password" autocomplete="${create ? 'new-password' : 'current-password'}" minlength="${create ? 8 : 1}" maxlength="80" required></label>
+  ${create ? '<p class="hint">At least 8 characters. There\'s no email reset, so if you forget it, ask whoever runs this site.</p>' : ''}
+  <p class="warn" role="alert"></p>
+  <div class="actions"><button type="submit" class="btn primary">${go}</button><button type="button" class="btn" data-a="mode">${create ? 'I have an account' : 'Create account'}</button></div></form>`;
+// True when signed in; otherwise the form says why not
+export async function sendAccountForm(form, create) {
+  const f = form.elements;
+  const alert = form.querySelector('[role=alert]');
+  const go = form.querySelector('[type=submit]');
+  const label = go.textContent;
+  go.disabled = true;
+  go.textContent = create ? 'Creating…' : 'Signing in…';
+  alert.textContent = '';
+  try {
+    await signIn(f.username.value, f.password.value, create);
+    return true;
+  } catch (e) {
+    alert.textContent = errorText(e.message);
+    go.disabled = false;
+    go.textContent = label;
+    f.password.select();
+    return false;
+  }
+}
+
 export function renderAccount(main) {
   let create = false;
-  let err = '';
   const draw = () => {
     if (!accountsOn()) { main.innerHTML = '<div class="set"><h2>Account</h2><p>Accounts aren\'t set up on this site yet.</p></div>'; return; }
     const acc = account();
@@ -42,37 +69,17 @@ export function renderAccount(main) {
         <h2>Manage account</h2><div class="actions"><button type="button" class="btn" data-a="pw">Change password</button><button type="button" class="btn" data-a="del">Delete account</button></div></div>`;
       return;
     }
-    main.innerHTML = `<form class="account"><h2>${create ? 'Create account' : 'Sign in'}</h2>
-      <p>${create ? 'Syncs your characters, journal, homebrew, encounters, lists and favorites between devices, including what\'s already on this one.' : acc ? esc(errorText('session')) : 'Sync your characters, journal, homebrew, encounters, lists and favorites between devices, and play in a party.'}</p>
-      <label class="field">Name<input name="username" autocomplete="username" maxlength="30" required value="${esc(acc?.name || '')}"></label>
-      <label class="field">Password<input name="password" type="password" autocomplete="${create ? 'new-password' : 'current-password'}" minlength="${create ? 8 : 1}" maxlength="80" required></label>
-      ${create ? '<p class="hint">At least 8 characters. There\'s no email reset, so if you forget it, ask whoever runs this site.</p>' : ''}
-      <p class="warn" role="alert">${esc(err)}</p>
-      <div class="actions"><button type="submit" class="btn primary">${create ? 'Create account' : 'Sign in'}</button><button type="button" class="btn" data-a="mode">${create ? 'I have an account' : 'Create account'}</button></div></form>`;
+    main.innerHTML = accountForm({ create, name: acc?.name || '', title: `<h2>${create ? 'Create account' : 'Sign in'}</h2>`,
+      text: create ? 'Syncs your characters, journal, homebrew, encounters, lists and favorites between devices, including what\'s already on this one.' : acc ? esc(errorText('session')) : 'Sync your characters, journal, homebrew, encounters, lists and favorites between devices, and play in a party.' });
   };
   main.onsubmit = async (ev) => {
     ev.preventDefault();
-    const f = ev.target.elements;
-    const alert = main.querySelector('[role=alert]');
-    const go = main.querySelector('[type=submit]');
-    const label = go.textContent;
-    go.disabled = true;
-    go.textContent = create ? 'Creating…' : 'Signing in…';
-    alert.textContent = '';
-    try {
-      await signIn(f.username.value, f.password.value, create);
-      if (location.hash === '#/account') draw();
-    } catch (e) {
-      alert.textContent = errorText(e.message);
-      go.disabled = false;
-      go.textContent = label;
-      f.password.select();
-    }
+    if (await sendAccountForm(ev.target, create) && location.hash === '#/account') draw();
   };
   main.onclick = async (ev) => {
     const a = ev.target.closest('[data-a]')?.dataset.a;
     if (!a) return;
-    if (a === 'mode') { create = !create; err = ''; draw(); main.querySelector('input').focus(); }
+    if (a === 'mode') { create = !create; draw(); main.querySelector('input').focus(); }
     if (a === 'sync') sync();
     if (a === 'out') {
       if (!await ask({ title: 'Sign out?', text: 'Your characters stay in your account but are removed from this device.', ok: 'Sign out' })) return;

@@ -10,7 +10,7 @@ import { sendText, partsText } from '../send.js';
 import { monsterActions, monsterSaves, endsConcentration, rollNotes } from '../play.js';
 import * as C from '../character.js';
 import { encounters, newId } from '../journal.js';
-import { party, isDM, roster, liveCombat, publicCombat, put, sendTo, takeBack, outbox } from '../party.js';
+import { party, isDM, roster, isShared, liveCombat, publicCombat, put, sendTo, takeBack, outbox } from '../party.js';
 import { all, get, byName, ab, ranked, redraw, patch, icon, toast, dropUndo, ask, details, section, rememberSection, removeBtn } from './charui.js';
 import { rollCheck, rollParts, conditionChips, conditionLinks, toggled, concentrationLost } from './playui.js';
 import { sendDialog } from './inbox.js';
@@ -24,6 +24,7 @@ import { pickShift } from './shift.js';
 //   none: {hp, max, conds, conc: {name}, id: monster entry}
 //   form: what the creature was turned into: {id, by: key in SHIFTS, temp: Temporary Hit Points}
 //   hid: hidden from players. follows, used, lair, ends: see fight.js
+//   heard: when their player last rolled Initiative; a newer roll replaces init until the fight starts
 const KEY = 'dnd.combat';
 const load = () => {
   const s = { enc: [], rows: [], turn: null, round: 1, next: 1, name: '', live: false, ...readJSON(KEY, {}) };
@@ -35,6 +36,12 @@ function save(s) {
   if (!isDM()) return;
   put('combat', s.live && s.rows.length ? publicCombat(s, ordered(s.rows).map((r) => { const v = look(r); return { ...r, name: v.name, hp: v.hp, conds: v.conds, pc: r.char || r.remote }; })) : null);
 }
+// The fight is drawn in more than one place in the planner. detail: the element that shows this already
+const tellFight = (from) => window.dispatchEvent(new CustomEvent('dnd-fight', { detail: from }));
+let shown = null; // the drawn tracker: {main, update}
+window.addEventListener('dnd-fight', (ev) => { if (shown && ev.detail !== shown.main && shown.main.querySelector('.combat')) shown.update(); });
+window.addEventListener('storage', (ev) => { if (ev.key === KEY) tellFight(); }); // another browser tab
+
 // Kept while the app is open: monster search, open row, amount and damage type
 // group: damage to several: {parts: [{n, type}], save, dc, pass: 'half' | 'none', who: {uid: 'full' | 'half' | 'none' | 'ask'}, aff: {'uid|part': '' | 'resist' | 'immune' | 'weak'}, rolled: {uid: text}}
 const NOBODY = () => ({ who: {}, aff: {}, rolled: {} });
@@ -79,6 +86,7 @@ export function addToEncounter(id) {
   const m = s.enc.find((x) => x.id === id);
   if (m) m.n += 1; else s.enc.push({ id, n: 1 });
   save(s);
+  tellFight();
   return (m || s.enc[s.enc.length - 1]).n;
 }
 
@@ -101,6 +109,43 @@ function monsterHits() {
 function pcs() {
   const own = Object.values(C.getChars()).map(C.normalize).filter((ch) => ch.levels.length).sort(byName).map((ch) => ({ id: ch.id, name: ch.name, level: ch.levels.length }));
   return own.concat(roster().filter((x) => !own.some((o) => o.id === x.id) && x.level).map((x) => ({ id: x.id, name: x.name, level: x.level, far: x })));
+}
+
+// Adds one of pcs() to the fight. fresh: rolls, even if their player already did (that was for an earlier fight)
+function join(s, p, fresh = false) {
+  const init = p.far ? (fresh ? null : p.far.rolled) ?? rollInit(p.far.init) : rollInit(C.derive(C.getChar(p.id), get).init);
+  s.rows.push({ uid: s.next++, name: p.name, init, [p.far ? 'remote' : 'char']: p.id, ...(p.far ? { heard: p.far.rolledAt } : {}) });
+}
+function joinMonsters(s) {
+  for (const x of s.enc) {
+    const e = store.byId.get(x.id);
+    if (!e) continue;
+    const have = s.rows.filter((r) => r.id === x.id).length; // reinforcements get the next numbers
+    for (let i = have + 1; i <= have + x.n; i++) {
+      const hp = s.rollHp && statsOf(e).hpDice ? Math.max(1, rollDice(statsOf(e).hpDice).total) : e.hp;
+      s.rows.push({ uid: s.next++, name: have + x.n > 1 ? `${e.name} ${i}` : e.name, init: rollInit(e.init), hp, max: hp, id: e.id });
+    }
+  }
+}
+// Starts a saved encounter with its characters, or everyone in the party. False when the DM thinks better of it
+export async function startFight(id) {
+  const x = encounters.get(id);
+  if (!x) return false;
+  if (load().rows.length && !await ask({ title: `Start ${x.name}?`, text: 'This clears the fight that is there now.', ok: 'Start' })) return false;
+  const s = load();
+  const was = structuredClone(s);
+  Object.assign(s, { enc: structuredClone(x.enc || []), party: { ...s.party, ...x.party }, name: x.name, rows: [], turn: null, round: 1 });
+  joinMonsters(s);
+  s.enc = []; // room for reinforcements
+  const all = pcs();
+  const picked = all.filter((p) => s.party.pcs.includes(p.id));
+  for (const p of picked.length ? picked : all.filter((y) => y.far || isShared(y.id))) join(s, p, true);
+  ui.open = null;
+  Object.assign(ui.group, NOBODY());
+  save(s);
+  tellFight();
+  toast(`<b>${esc(x.name)}</b>: Initiative is rolled for everyone. Players can still roll their own before you start.`, () => { save(was); tellFight(); });
+  return true;
 }
 
 function encounterHtml(s) {
@@ -141,7 +186,8 @@ function usesHtml(r, e) {
     return `<div class="res"><span>${esc(u.name)}</span><span class="stepper">${b(-1, !left, 'minus', 'Use')}<b>${left}/${max}</b>${b(1, left >= max, 'plus', 'Give back')}</span><span class="dim">${u.back === 'recharge' ? `Recharges on ${u.on === 6 ? '6' : `${u.on}–6`}, rolled at the start of its turn` : back[u.back]}</span></div>`; }).join('')}
     ${uses.some((u) => u.lair) ? `<div class="checks"><button type="button" class="chip${r.lair ? ' p2' : ''}" data-do="lair" data-uid="${r.uid}" aria-pressed="${!!r.lair}">In its lair</button></div>` : ''}`;
 }
-function monsterHtml(r, e) {
+// whole: with the stat block's text open under it
+function monsterHtml(r, e, whole = false) {
   const saves = monsterSaves(e.html);
   const acts = monsterActions(e.html).map((a) => {
     const main = a.parts.filter((p) => !p.only);
@@ -151,8 +197,69 @@ function monsterHtml(r, e) {
       ${main.length ? btn(main) : ''}${a.save ? `<span class="dim">DC ${a.save.dc} ${a.save.ability} save${a.half ? ', half on a success' : ''}</span>` : ''}
       ${a.parts.filter((p) => p.only).map((p) => `<span class="dim">${btn([p])} ${esc(p.only)}</span>`).join('')}</div>`;
   }).join('');
-  return `${acts}${usesHtml(r, e)}${Object.keys(saves).length ? `<div class="msaves"><span class="lbl">Saves</span>${ABILITIES.map((a) => `<button type="button" class="chip" data-msave="${saves[a]}" data-a="${a}">${ab(a)} ${signed(saves[a])}</button>`).join('')}</div>` : ''}
-    ${details('Stat block', `<div class="t-monster">${e.html}</div>`)}`;
+  return `<div class="mon" data-row="${r.uid}">${acts}${usesHtml(r, e)}${Object.keys(saves).length ? `<div class="msaves"><span class="lbl">Saves</span>${ABILITIES.map((a) => `<button type="button" class="chip" data-msave="${saves[a]}" data-a="${a}">${ab(a)} ${signed(saves[a])}</button>`).join('')}</div>` : ''}
+    ${whole ? `<div class="content t-monster">${e.html}</div>` : details('Stat block', `<div class="t-monster">${e.html}</div>`)}</div>`;
+}
+
+// Uses are stored on the row, or on the character's sheet for a companion
+function changeUses(r, fn) {
+  const { owner, id } = look(r);
+  const own = owner?.pets.find((p) => p.id === id);
+  const out = fn(own || r);
+  if (own) C.saveChar(owner);
+  return out;
+}
+function useAct(r, t) {
+  const use = t.dataset.do === 'use' && statsOf(look(r).e).uses.find((x) => x.name === t.dataset.v);
+  if (use) changeUses(r, (k) => setUses(k, use, usesLeft({ ...k, lair: r.lair }, use) + Number(t.dataset.by)));
+  else if (t.dataset.do === 'lair') r.lair = !r.lair;
+}
+// A stat block's roll buttons. Damage is also filled in under "Damage several at once": true when it was
+function rollFrom(s, t) {
+  const r = s.rows.find((x) => x.uid === Number(t.closest('[data-row]').dataset.row));
+  if (!r) return false;
+  const v = look(r);
+  if (t.dataset.hit) rollCheck(`${v.name}: ${t.dataset.label}`, Number(t.dataset.hit), rollNotes(v.conds, 'attack'));
+  else if (t.dataset.msave) rollCheck(`${v.name}: ${t.dataset.a} save`, Number(t.dataset.msave), rollNotes(v.conds, 'save', t.dataset.a));
+  if (!t.dataset.dmg) return false;
+  const parts = rollParts(`${v.name}: ${t.dataset.label}`, JSON.parse(t.dataset.parts), t.dataset.alt);
+  const { save: ability = '', dc = '', alt } = t.dataset;
+  Object.assign(ui.group, { parts: parts || [{ n: '', type: '' }], save: ability, dc, pass: alt === 'none' ? 'none' : 'half', ...NOBODY() });
+  return true;
+}
+
+// The stat block by itself: the creature opened in the fight, or the one whose turn it is or comes next. Returns a function that redraws it
+export function mountStats(el) {
+  let last = null;
+  const html = () => {
+    const { rows: list, turn } = load();
+    const rows = ordered(list);
+    const beast = (r) => r && look(r).e?.type === 'monster';
+    const i = rows.findIndex((r) => r.uid === turn);
+    const picked = rows.find((r) => r.uid === ui.open && beast(r));
+    const r = picked || [...rows.slice(Math.max(0, i)), ...rows.slice(0, Math.max(0, i))].find(beast);
+    if (!r) return `<p class="empty">${rows.length ? 'No creature with a stat block is in this fight.' : 'The creature whose turn it is shows up here.'}</p>`;
+    const v = look(r);
+    const what = v.form ? `As ${v.form.name}` : v.e.name !== v.name && !v.name.startsWith(`${v.e.name} `) ? v.e.name : '';
+    return `<h3 class="sname">${esc(v.name)}</h3><p class="metaline">${esc([r === rows[i] ? 'Its turn' : picked ? 'Opened in the fight' : i < 0 ? 'First creature to act' : 'Next creature to act', what, v.conds.join(', ')].filter(Boolean).join('. '))}</p>
+      ${monsterHtml(v.owner ? { ...r, used: v.used } : r, v.e, true)}`;
+  };
+  const update = () => { const now = html(); if (now === last && el.firstChild) return; last = now; redraw(el, now); };
+  el.onclick = (ev) => {
+    const t = ev.target.closest('button');
+    if (!t) return;
+    const s = load();
+    if (t.dataset.hit || t.dataset.dmg || t.dataset.msave) { if (rollFrom(s, t)) tellFight(el); return; }
+    const r = t.dataset.do && s.rows.find((x) => x.uid === Number(t.dataset.uid));
+    if (!r) return;
+    dropUndo();
+    useAct(r, t);
+    save(s);
+    update();
+    tellFight(el);
+  };
+  update();
+  return update;
 }
 
 // Lets the DM choose when each condition ends
@@ -265,6 +372,9 @@ function liveHtml(l) {
 
 export function renderCombat(main) {
   const s = load();
+  // The stored fight may have changed since: each change starts from it
+  const fresh = () => { for (const k of Object.keys(s)) delete s[k]; Object.assign(s, load()); prune(s); };
+  const rowOf = (uid) => s.rows.find((x) => x.uid === Number(uid));
   prune(s);
   const view = () => {
     const rows = ordered(s.rows);
@@ -276,7 +386,20 @@ export function renderCombat(main) {
     if (live) return `<div class="combat char">${liveHtml(live)}${section('combat/own', 'Your own tracker', '', own + foot.replace('class="foot"', 'class="actions"'), false)}</div>`;
     return `<div class="combat char">${own}${foot}</div>`;
   };
-  const draw = () => { prune(s); for (const r of s.rows) keepEnds(r, r.ends && !look(r).far ? look(r).conds : Object.keys(r.ends || {}), s.rows); save(s); redraw(main, view()); };
+  const paint = () => {
+    prune(s);
+    for (const r of s.rows) {
+      keepEnds(r, r.ends && !look(r).far ? look(r).conds : Object.keys(r.ends || {}), s.rows);
+      const far = r.heard != null && s.turn == null && roster().find((x) => x.id === r.remote);
+      if (far && far.rolled != null && far.rolledAt !== r.heard) Object.assign(r, { init: far.rolled, heard: far.rolledAt });
+    }
+    save(s);
+    redraw(main, view());
+  };
+  const draw = () => { paint(); tellFight(main); };
+  const typing = () => main.contains(document.activeElement) && document.activeElement.matches('select, input:not([type=checkbox])');
+  shown = { main, update: () => { if (typing()) return; fresh(); paint(); } };
+  const again = () => { redraw(main, view()); tellFight(main); }; // only what isn't stored changed
   const refresh = () => window.dispatchEvent(new CustomEvent('dnd-refresh'));
   // Returns an undo that restores these parts of the state and the sheets, and takes back what was sent since
   const undo = (keys, sheets = [], sent = []) => {
@@ -303,14 +426,6 @@ export function renderCombat(main) {
     else { r.conds = conds; if (end) r.conc = null; }
     if (end) toast(`<b>${esc(v.name)}</b> loses concentration on ${esc(v.conc)}.`);
     return null;
-  }
-  // Uses are stored on the row, or on the character's sheet for a companion
-  function changeUses(r, fn) {
-    const { owner, id } = look(r);
-    const own = owner?.pets.find((p) => p.id === id);
-    const out = fn(own || r);
-    if (own) C.saveChar(owner);
-    return out;
   }
   const sheets = () => s.rows.map((r) => C.getChar(r.char || r.pet?.char)).filter(Boolean);
   // Moves to the next turn, ends conditions and rolls recharges. Returns what happened
@@ -370,7 +485,7 @@ export function renderCombat(main) {
       if (lost) setConc(r, null);
     }
     if (!tests.length) return;
-    Object.assign(s, load());
+    fresh();
     if (main.querySelector('.combat')) draw();
   }
   async function hurtGroup() {
@@ -393,9 +508,10 @@ export function renderCombat(main) {
     if (ch) { ch.conc = conc; C.saveChar(ch); } else { const now = load(); const x = now.rows.find((y) => y.uid === r.uid); if (x) { x.conc = conc; save(now); r.conc = conc; } }
   }
   async function act(t) {
-    const r = s.rows.find((x) => x.uid === Number(t.dataset.uid));
+    let r = rowOf(t.dataset.uid);
     if (!r) return;
     const what = t.dataset.do;
+    const later = () => { fresh(); r = rowOf(t.dataset.uid); return !!r; }; // after a dialog
     const v = look(r);
     const n = Number(ui.amount);
     if (what === 'send') { await sendDialog({ ...v, id: r.remote }); return; }
@@ -417,25 +533,22 @@ export function renderCombat(main) {
     } else if (what === 'cond') {
       const key = setConds(r, toggled(v.conds, t.dataset.v));
       if (key) toast(`Sent to ${esc(v.user)}: ${v.conds.includes(t.dataset.v) ? 'no longer ' : ''}${esc(t.dataset.v)}.`, () => { takeBack(key); refresh(); });
-    } else if (what === 'use') {
-      const use = statsOf(v.e).uses.find((x) => x.name === t.dataset.v);
-      if (use) changeUses(r, (k) => setUses(k, use, usesLeft({ ...k, lair: r.lair }, use) + Number(t.dataset.by)));
-    } else if (what === 'lair') { r.lair = !r.lair;
-    } else if (what === 'endconc') { setConc(r, null); }
+    } else if (what === 'use' || what === 'lair') useAct(r, t);
+    else if (what === 'endconc') { setConc(r, null); }
     else if (what === 'conc') {
       const got = (await ask({ title: 'Concentrating on', ok: 'Save', fields: [{ name: 'name', label: 'Spell' }] }))?.name.trim();
-      if (!got) return;
+      if (!got || !later()) return;
       setConc(r, { name: got });
     } else if (what === 'track') {
       const got = Number((await ask({ title: `Hit Points of ${v.name}`, ok: 'Save', fields: [{ name: 'hp', label: 'Hit Points', type: 'number', min: 1, max: 9999 }] }))?.hp);
-      if (!(got > 0)) return;
+      if (!(got > 0) || !later()) return;
       r.hp = got; r.max = got;
     } else if (what === 'shift') {
       const got = await pickShift(v.name, v.own.cr_num, Object.keys(SHIFTS).filter((k) => !SHIFTS[k].self));
-      if (!got) return;
+      if (!got || !later()) return;
       const back = undo(['rows']);
-      const again = r.form?.by === got.by && SHIFTS[got.by].again;
-      r.form = { id: got.e.id, by: got.by, temp: again ? r.form.temp : got.e.hp };
+      const same = r.form?.by === got.by && SHIFTS[got.by].again;
+      r.form = { id: got.e.id, by: got.by, temp: same ? r.form.temp : got.e.hp };
       toast(`<b>${esc(v.name)}</b> is now a <b>${esc(got.e.name)}</b>.`, back);
     } else if (what === 'unshift') r.form = null;
     else if (what === 'hide') r.hid = !r.hid;
@@ -445,19 +558,8 @@ export function renderCombat(main) {
     rememberSection(ev);
     const t = ev.target.closest('button');
     if (!t || t.type === 'submit') return;
-    if (t.dataset.hit || t.dataset.dmg || t.dataset.msave) { // rolls change nothing here
-      const r = s.rows.find((x) => x.uid === ui.open);
-      const v = look(r);
-      if (t.dataset.dmg) {
-        const parts = rollParts(`${v.name}: ${t.dataset.label}`, JSON.parse(t.dataset.parts), t.dataset.alt);
-        const { save = '', dc = '', alt } = t.dataset;
-        Object.assign(ui.group, { parts: parts || [{ n: '', type: '' }], save, dc, pass: alt === 'none' ? 'none' : 'half', ...NOBODY() });
-        redraw(main, view());
-      }
-      else if (t.dataset.hit) rollCheck(`${v.name}: ${t.dataset.label}`, Number(t.dataset.hit), rollNotes(v.conds, 'attack'));
-      else rollCheck(`${v.name}: ${t.dataset.a} save`, Number(t.dataset.msave), rollNotes(v.conds, 'save', t.dataset.a));
-      return;
-    }
+    fresh();
+    if (t.dataset.hit || t.dataset.dmg || t.dataset.msave) { if (rollFrom(s, t)) again(); return; } // rolls change nothing here
     dropUndo();
     if (t.dataset.do) { await act(t); return; }
     const g = ui.group;
@@ -465,13 +567,13 @@ export function renderCombat(main) {
       const uid = t.dataset.hitwho;
       if (g.who[uid] === t.dataset.v) delete g.who[uid]; else g.who[uid] = t.dataset.v;
       delete g.rolled[uid];
-      redraw(main, view());
+      again();
       return;
     }
     if (t.id === 'hitall') { await hurtGroup(); return; }
-    if (t.id === 'hitnone') { Object.assign(g, { parts: [{ n: '', type: '' }], save: '', dc: '', ...NOBODY() }); redraw(main, view()); return; }
-    if (t.id === 'addpart') { g.parts.push({ n: '', type: '' }); redraw(main, view()); return; }
-    if (t.dataset.act === 'rmpart') { g.parts.splice(Number(t.dataset.v), 1); g.aff = {}; redraw(main, view()); return; }
+    if (t.id === 'hitnone') { Object.assign(g, { parts: [{ n: '', type: '' }], save: '', dc: '', ...NOBODY() }); again(); return; }
+    if (t.id === 'addpart') { g.parts.push({ n: '', type: '' }); again(); return; }
+    if (t.dataset.act === 'rmpart') { g.parts.splice(Number(t.dataset.v), 1); g.aff = {}; again(); return; }
     if (t.id === 'rollsaves') {
       if (!(Number(g.dc) > 0)) { main.querySelector('[data-g=dc]')?.focus(); return; }
       const picked = s.rows.filter((r) => g.who[r.uid] && g.who[r.uid] !== 'ask').map((r) => [r, look(r)]).filter(([, v]) => v.e && !v.far);
@@ -481,7 +583,7 @@ export function renderCombat(main) {
         g.who[r.uid] = x.auto || x.total < Number(g.dc) ? 'full' : g.pass;
         g.rolled[r.uid] = x.how;
       }
-      redraw(main, view());
+      again();
       return;
     }
     if (t.dataset.takeback) { takeBack(t.dataset.takeback); draw(); return; }
@@ -496,8 +598,7 @@ export function renderCombat(main) {
     else if (t.dataset.join) {
       const p = pcs().find((x) => x.id === t.dataset.join);
       if (!p) return;
-      const init = p.far ? p.far.rolled ?? rollInit(p.far.init) : rollInit(C.derive(C.getChar(p.id), get).init);
-      s.rows.push({ uid: s.next++, name: p.name, init, [p.far ? 'remote' : 'char']: p.id });
+      join(s, p);
     } else if (t.dataset.pet) {
       const r = s.rows.find((x) => x.uid === Number(t.dataset.of));
       const v = r && look(r);
@@ -515,6 +616,7 @@ export function renderCombat(main) {
     else if (t.id === 'encsave') {
       const name = (await ask({ title: 'Save this encounter', text: 'An encounter with the same name is replaced.', ok: 'Save', fields: [{ name: 'name', label: 'Name', value: s.name }] }))?.name.trim();
       if (!name) return;
+      fresh();
       const old = Object.values(encounters.all()).find((x) => x.name === name);
       encounters.save({ id: old?.id || newId(), name, enc: s.enc, party: s.party });
       s.name = name;
@@ -532,17 +634,10 @@ export function renderCombat(main) {
       toast(`Deleted <b>${esc(x.name)}</b>.`, () => { encounters.save(x); refresh(); });
     } else if (t.id === 'initclear') { const back = undo(['rows', 'turn', 'round']); s.rows = []; s.turn = null; s.round = 1; Object.assign(ui.group, NOBODY()); toast('Initiative cleared.', back); }
     else if (t.id === 'toinit') {
-      for (const x of s.enc) {
-        const e = store.byId.get(x.id);
-        if (!e) continue;
-        const have = s.rows.filter((r) => r.id === x.id).length; // reinforcements get the next numbers
-        for (let i = have + 1; i <= have + x.n; i++) {
-          const hp = s.rollHp && statsOf(e).hpDice ? Math.max(1, rollDice(statsOf(e).hpDice).total) : e.hp;
-          s.rows.push({ uid: s.next++, name: have + x.n > 1 ? `${e.name} ${i}` : e.name, init: rollInit(e.init), hp, max: hp, id: e.id });
-        }
-      }
+      joinMonsters(s);
       draw();
       window.scrollTo(0, 0);
+      main.scrollTop = 0;
       return;
     } else if (t.id === 'next') {
       const sent = [];
@@ -567,6 +662,7 @@ export function renderCombat(main) {
   };
   main.onchange = (ev) => {
     const t = ev.target;
+    fresh();
     if ('livecheck' in t.dataset) { s.live = t.checked; save(s); return; }
     if ('rollhp' in t.dataset) { s.rollHp = t.checked; save(s); return; }
     if ('dtype' in t.dataset) { ui.type = t.value; return; }
@@ -574,7 +670,7 @@ export function renderCombat(main) {
     if (t.dataset.g) {
       if (t.tagName !== 'SELECT') return; // numbers are kept as they're typed
       if (t.dataset.g === 'type') { ui.group.parts[t.dataset.i].type = t.value; ui.group.aff = {}; } else ui.group[t.dataset.g] = t.value;
-      redraw(main, view());
+      again();
       return;
     }
     if (t.dataset.ends) {
@@ -600,6 +696,7 @@ export function renderCombat(main) {
         t.closest('.row').classList.toggle('down', hp <= 0);
       } else { // move the row to its new place in the order
         r.init = Number(t.value) || 0;
+        delete r.heard;
         delete r.follows; // with its own number, a companion gets its own turn
         const order = ordered(s.rows);
         const group = order.filter((x) => x === r || x.follows === r.uid); // companions move with it
@@ -611,9 +708,11 @@ export function renderCombat(main) {
     } else return;
     dropUndo();
     save(s);
+    tellFight(main);
   };
   main.onsubmit = (ev) => {
     ev.preventDefault();
+    fresh();
     const name = main.querySelector('#rname').value.trim();
     if (name) s.rows.push({ uid: s.next++, name, init: Number(main.querySelector('#rinit').value) || 0, hp: null });
     draw();

@@ -4,7 +4,9 @@ import { addToEncounter } from './combat.js';
 import { getChars, saveChar, normalize } from '../character.js';
 import { itemBonus } from '../rules.js';
 import { journal, heading, byDate, dateText } from '../journal.js';
-import { findEntry, isDM } from '../party.js';
+import { findEntry, isDM, party, savePage } from '../party.js';
+import { pageOf, topPic, morePics, factsHtml, secretHtml, familyHtml, sideHtml, bigPics } from './worldparts.js';
+import { fillPics } from '../images.js';
 import { starBtn, flipStar, toast } from './charui.js';
 
 const FOR_CHAR = { spell: 'spells', item: 'items', feat: 'feats', feature: 'extras' }; // entry type -> character field
@@ -22,7 +24,7 @@ function actions(e) {
     ${FOR_CHAR[e.type] ? '<button type="button" class="btn" id="chars" aria-expanded="false" aria-controls="cpanel">Add to character</button>' : ''}
     ${e.type === 'monster' ? '<button type="button" class="btn" id="enc">Add to encounter</button>' : ''}
     <button type="button" class="btn" id="lists" aria-expanded="false" aria-controls="lpanel">${listText(e)}</button>
-    <span id="cmpbox">${compareHtml(e)}</span>
+    ${e.id.startsWith('campaign/') ? '' : `<span id="cmpbox">${compareHtml(e)}</span>`}
   </div><div class="panel" id="lpanel" hidden></div><div class="panel" id="cpanel" hidden></div>`;
 }
 
@@ -71,19 +73,30 @@ function mentions(e) {
   return hits.length ? `<h3>In your journal</h3>${hits.map((j) => `<div class="line"><span><a href="#/journal/${esc(j.id)}">${esc(heading(j))}</a> <span class="dim">${esc(dateText(j.date))}</span></span></div>`).join('')}` : '';
 }
 
-export function renderDetail(main, e) {
+// framed: the campaign's own page around it (world.js) shows what belongs to it
+export function renderDetail(main, e, { framed = false } = {}) {
   if (!e) {
     main.innerHTML = '<p class="empty">Entry not found. Its source may be turned off in <a href="#/settings">Settings</a>.</p>';
     return 'Not found';
   }
   const cls = e.type === 'subclass' ? store.byId.get(e.class) : null;
-  const m = meta(e) || (cls ? `${cls.name} subclass` : '');
+  const world = e.id.startsWith('campaign/') && !!party();
+  const p = pageOf(e);
+  const m = meta(e) || (cls ? `${cls.name} subclass` : world ? e.group : '');
   main.innerHTML = `<div class="detail-head"><h2>${esc(e.name)}</h2>${starBtn(e, getFavorites().has(e.id))}</div>
     <div class="metaline">${esc(m)}${e.source === 'Unknown' ? '' : ` <span class="tag">${esc(e.source)}</span>`}</div>
     ${e.href ? `<p class="links"><a href="${esc(e.href)}">Open in the ${esc(e.classes[0])} page</a></p>` : ''}
-    ${e.brew && !e.by ? `<p class="links"><a href="#/brew/${esc(e.brew)}">Edit this homebrew</a></p>` : e.page && isDM() ? `<p class="links"><a href="#/party/page/${esc(e.page)}">Edit this page</a></p>` : ''}
-    ${actions(e)}
-    <div class="content t-${e.type}">${e.html || ''}</div>${mentions(e)}`;
+    ${e.brew && !e.by ? `<p class="links"><a href="#/brew/${esc(e.brew)}">Edit this homebrew</a></p>` : ''}
+    ${world ? `<div class="worldbit">${p && isDM() ? `<div class="actions"><a class="btn" href="#/campaign/world/edit/${esc(p.id)}">Edit</a><label class="chk"><input type="checkbox" id="open"${p.shown ? ' checked' : ''}> Players can read this</label></div>` : ''}${p ? topPic(p) + factsHtml(p) : ''}</div>` : actions(e)}
+    <div class="content t-${e.type}">${e.html || ''}</div>
+    ${world ? `${p ? `${secretHtml(p)}<div class="worldbit">${morePics(p)}</div>` : ''}${familyHtml(e.id)}${framed ? '' : `<div class="side">${sideHtml(e)}</div>`}` : ''}${mentions(e)}${world ? actions(e) : ''}`;
+  main.querySelectorAll('.worldbit').forEach(bigPics);
+  main.querySelector('#open')?.addEventListener('change', (ev) => {
+    savePage({ ...pageOf(e), shown: ev.target.checked });
+    toast(ev.target.checked ? `Players can now read <b>${esc(e.name)}</b>.` : `<b>${esc(e.name)}</b> is hidden again.`);
+    if (!framed) { renderDetail(main, store.byId.get(e.id)); fillPics(main); }
+    window.dispatchEvent(new CustomEvent('dnd-party'));
+  });
   const star = main.querySelector('.star');
   star.addEventListener('click', () => flipStar(star));
   const panel = main.querySelector('#lpanel');
@@ -102,7 +115,7 @@ export function renderDetail(main, e) {
     lbtn.textContent = listText(e);
   });
   const cmpBox = main.querySelector('#cmpbox');
-  cmpBox.addEventListener('click', (ev) => {
+  cmpBox?.addEventListener('click', (ev) => {
     if (!ev.target.closest('#cmp')) return;
     const before = getCompare();
     const on = toggleCompare(e.id);
@@ -128,7 +141,7 @@ export function renderDetail(main, e) {
   });
   main.querySelector('#enc')?.addEventListener('click', () => {
     const n = addToEncounter(e.id);
-    toast(`${n} × <b>${esc(e.name)}</b> in the encounter. <a href="#/combat">Open Combat</a>`);
+    toast(`${n} × <b>${esc(e.name)}</b> in the encounter.${main.closest('.desk') ? '' : ' <a href="#/combat">Open Combat</a>'}`);
   });
   wrapTables(main.querySelector('.content'));
   return e.name;

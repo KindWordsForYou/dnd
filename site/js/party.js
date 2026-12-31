@@ -2,14 +2,15 @@ import { store, readJSON, writeJSON, onWrite, setExtra, visible } from './store.
 import { account, accountsOn, call, inUse, status } from './sync.js';
 import { brews, newId } from './journal.js';
 import { entryOf } from './brew.js';
-import { toHtml } from './text.js';
+import { toHtml, nameFinder } from './text.js';
 import { cleanSend, sendText } from './send.js';
+import { worldDocs, putWorld, loadWorld, resetWorld, syncWorld, worldRev, worldPending, hasWorldDoc, HOPELESS } from './world.js';
 import * as C from './character.js';
 
 // Parties: a DM and their players share characters (a short summary), homebrew, the DM's pages and the turn order.
 // The server decides who may see and write what (server/worker.js); this keeps a copy, so it is there offline too.
 // 'dnd.party': {list: [{id, name, dm}], cur, info: {name, code, dm, members}, rev, docs: {id: {user, shown, body}}, out: {id: {body, shown}}}
-// out: changes that still have to reach the server. body: parsed JSON, null for a deletion.
+// out: changes that still have to reach the server. body: parsed JSON, null for a deletion. The DM's pages are in world.js.
 
 const KEY = 'dnd.party';
 const EMPTY = { list: [], cur: null, info: null, rev: 0, docs: {}, out: {} };
@@ -31,6 +32,15 @@ function docs(kind) {
   for (const [id, x] of Object.entries(st.out)) { if (x.body === null) delete all[id]; else all[id] = { user: me(), shown: x.shown, body: x.body }; }
   return Object.entries(all).filter(([id, x]) => id.split('/')[0] === kind && x.body && typeof x.body === 'object').map(([id, x]) => ({ id: id.split('/')[1] || id, ...x }));
 }
+// Whether a picture is still on its document. Characters and the front page have one each and say which
+export function hasPic(doc, id) {
+  if (doc.startsWith('char/')) return docs('char').some((x) => `char/${x.id}` === doc && x.body.pic === id);
+  if (!hasWorldDoc(doc)) return false;
+  const [kind, key] = doc.split('/');
+  const body = worldDocs(kind).find((x) => x.id === (key ?? ''))?.body || {};
+  if (kind === 'page') return Array.isArray(body.pics) && body.pics.some((p) => p?.id === id);
+  return !['front', 'map'].includes(kind) || body.pic === id;
+}
 export function put(id, body, shown = true) {
   const st = read();
   const now = st.out[id] || st.docs[id];
@@ -42,23 +52,27 @@ export function put(id, body, shown = true) {
 
 /* ---------- characters ---------- */
 
-const num = (x, or = 0) => (Number.isFinite(Number(x)) && x !== null && x !== '' ? Number(x) : or);
-const str = (x, n = 80) => String(x ?? '').slice(0, n);
+export const num = (x, or = 0) => (Number.isFinite(Number(x)) && x !== null && x !== '' ? Number(x) : or);
+export const str = (x, n = 80) => String(x ?? '').slice(0, n);
 export function summaryOf(ch, d, extra = {}) {
   return { name: ch.name, line: d.classes.map((c) => `${c.name} ${c.level}`).join(' / '), level: d.total, hp: ch.hp.cur ?? d.hpMax, max: d.hpMax, temp: ch.hp.temp || 0,
     ac: d.ac, passive: d.passive, init: d.init, ...(d.form ? { form: d.form.name } : {}),
     ...(d.pets?.length ? { pets: d.pets.slice(0, 8).map((p) => ({ id: p.id, name: str(p.name, 40), hp: p.hp, max: p.max, ac: p.e?.ac ?? null, init: p.e?.init ?? 0, src: p.src, solo: !!p.solo, conds: p.conds })) } : {}),
     conds: ch.conds, exh: ch.exhaustion || 0, conc: ch.conc?.name || '', death: ch.death, ...extra };
 }
+const ROLLS = 3; // of each character; every change sends the whole summary
+export const picId = (x) => (typeof x === 'string' && /^[\w-]{1,40}$/.test(x) ? x : '');
 const condList = (l) => (Array.isArray(l) ? l : []).slice(0, 14).map((c) => str(c, 20));
-// Also shared: the last initiative roll and answers to things the DM sent
-const kept = (body) => ({ ...(body?.rolled ? { rolled: body.rolled } : {}), ...(body?.got ? { got: body.got } : {}) });
+// Also shared: the last initiative roll, the last rolls of any kind and answers to things the DM sent
+// and the portrait (portraits.js): pic is its picture in the party, picv the version, also when there is none any more
+const kept = (body) => ({ ...(body?.pic ? { pic: body.pic } : {}), ...(body?.picv ? { picv: body.picv } : {}), ...(body?.rolled ? { rolled: body.rolled } : {}), ...(body?.got ? { got: body.got } : {}), ...(body?.rolls ? { rolls: body.rolls } : {}) });
 // The party's characters as numbers and short strings, whatever was sent: [{id, user, mine, name, ...}]
 export const roster = () => docs('char').map(({ id, user, body: b }) => ({
   id, user, mine: user === me(), name: str(b.name) || 'Unnamed', line: str(b.line), level: num(b.level), hp: num(b.hp), max: num(b.max), temp: num(b.temp), ac: num(b.ac),
-  passive: num(b.passive), init: num(b.init), exh: num(b.exh), conc: str(b.conc), conds: condList(b.conds),
+  pic: picId(b.pic), picv: picId(b.picv), passive: num(b.passive), init: num(b.init), exh: num(b.exh), conc: str(b.conc), conds: condList(b.conds),
   form: str(b.form), pets: (Array.isArray(b.pets) ? b.pets : []).slice(0, 8).map((p) => ({ id: str(p?.id, 40), name: str(p?.name) || 'Companion', hp: num(p?.hp), max: num(p?.max), ac: num(p?.ac), init: num(p?.init), src: str(p?.src, 120), solo: !!p?.solo, conds: condList(p?.conds) })),
-  death: { s: num(b.death?.s), f: num(b.death?.f) }, rolled: b.rolled && Date.now() - num(b.rolled.at) < 30 * 60_000 ? num(b.rolled.v) : null,
+  death: { s: num(b.death?.s), f: num(b.death?.f) }, rolled: b.rolled && Date.now() - num(b.rolled.at) < 30 * 60_000 ? num(b.rolled.v) : null, rolledAt: num(b.rolled?.at),
+  rolls: (Array.isArray(b.rolls) ? b.rolls : []).slice(0, ROLLS).map((r) => ({ at: num(r?.at), label: str(r?.label, 60), total: num(r?.total), how: str(r?.how, 120) })),
 })).sort((a, b) => a.name.localeCompare(b.name));
 export const isShared = (id) => docs('char').some((x) => x.id === id && x.user === me());
 export function shareChar(id, on, extra) {
@@ -67,6 +81,19 @@ export function shareChar(id, on, extra) {
 }
 // The sheet's own initiative roll, so the DM doesn't have to ask for it
 export function tellInitiative(id, v) { if (isShared(id)) shareChar(id, true, { rolled: { v, at: Date.now() } }); }
+
+// What a player rolls for a shared character, unless they turned that off on this device
+const QUIET = 'dnd.quiet';
+export const sharesRolls = () => !readJSON(QUIET, false);
+export function tellRoll(id, { at, label, total, how }) {
+  if (!id || isDM() || !sharesRolls() || !isShared(id)) return;
+  const old = roster().find((x) => x.id === id).rolls;
+  shareChar(id, true, { rolls: [{ at, label: str(label, 60), total, how: str(how, 120) }, ...old].slice(0, ROLLS) });
+}
+export function setSharesRolls(on) {
+  writeJSON(QUIET, !on);
+  if (!on) for (const x of roster()) if (x.mine && x.rolls.length) shareChar(x.id, true, { rolls: undefined });
+}
 
 /* ---------- sent by the DM to one character ---------- */
 
@@ -109,17 +136,112 @@ function answers(was, now) {
   if (list.length) window.dispatchEvent(new CustomEvent('dnd-answer', { detail: list }));
 }
 
+/* ---------- the DM's notes for a session: never sent to players ---------- */
+
+export const sessions = () => worldDocs('session').map(({ id, body: b }) => ({ id, title: str(b.title, 120), day: dayText(b.day), text: str(b.text, 60_000) }))
+  .sort((a, b) => b.day.localeCompare(a.day) || b.id.localeCompare(a.id));
+const putSession = (id, body) => { if (putWorld(`session/${id}`, body)) poll(3000); }; // saved while typing: sent once that stops
+export function saveSession({ id = newId(), title, day, text }) { putSession(id, { title, day, text }); return id; }
+export const removeSession = (id) => putSession(id, null);
+
+/* ---------- the party's journal: everyone writes entries of their own and remarks on any ---------- */
+
+export const BOOK = ['Sessions', 'People', 'Places', 'Quests'];
+const dayText = (x) => (/^\d{4}-\d\d-\d\d$/.test(x) ? x : '');
+const when = (x) => Math.min(num(x), Date.now()); // someone's clock may be ahead
+// as: the character it is written as, if it is one that person shares
+const writer = (user, as) => roster().find((c) => c.id === as && c.user === user)?.name || user;
+const signed = (user, b) => ({ user, mine: user === me(), as: str(b.as, 40), by: writer(user, b.as) });
+export const logs = () => worldDocs('log').map(({ id, user, body: b }) => ({ id, ...signed(user, b), title: str(b.title, 120), group: BOOK.includes(b.group) ? b.group : BOOK[0], day: dayText(b.day), text: str(b.text, LOG_CHARS), when: b.when && Number.isFinite(Number(b.when.y)) ? { y: num(b.when.y), m: num(b.when.m), d: num(b.when.d) } : null, at: when(b.at), made: when(b.made) }))
+  .sort((a, b) => b.day.localeCompare(a.day) || b.id.localeCompare(a.id));
+export const LOG_CHARS = 50_000;
+const putLog = (id, body) => { if (putWorld(id, body)) poll(600); };
+// when: the day in the world, {y, m, d} or null
+export function saveLog({ id = newId(), title, group, day, text, as, when: then = null }) {
+  const was = worldDocs('log').find((x) => x.id === id);
+  const now = Date.now();
+  putLog(`log/${id}`, { ...was?.body, title, group, day, text, as, when: then, made: was?.body.made || now, at: now });
+  return id;
+}
+export const removeLog = (id) => putLog(`log/${id}`, null); // the server takes its remarks out too
+export const remarks = (log) => worldDocs('remark').filter((x) => x.id.startsWith(`${log}-`)).map(({ id, user, body: b }) => ({ id, ...signed(user, b), text: str(b.text, 2000), at: num(b.at) }))
+  .sort((a, b) => a.at - b.at || a.id.localeCompare(b.id));
+export const saveRemark = ({ log, id = `${log}-${newId()}`, text, as, at = Date.now() }) => putLog(`remark/${id}`, { text, as, at });
+export const removeRemark = (id) => putLog(`remark/${id}`, null);
+// Who this user can write as: [[character id or '', name]], the one used last first
+export function voices() {
+  const list = [...roster().filter((c) => c.mine).map((c) => [c.id, c.name]), ['', me()]];
+  const last = [...worldDocs('log'), ...worldDocs('remark')].filter((x) => x.user === me()).sort((a, b) => num(b.body.at) - num(a.body.at))[0]?.body.as;
+  const i = list.findIndex(([id]) => id === last);
+  return i > 0 ? [list[i], ...list.filter((_, n) => n !== i)] : list;
+}
+
 /* ---------- pages and homebrew: entries like any other ---------- */
 
 export const PAGE_GROUPS = ['Lore', 'Gods', 'Nations', 'Cities', 'Regions', 'People'];
-export const pages = () => docs('page').map(({ id, shown, body: b }) => ({ id, shown: !!shown, name: str(b.name) || 'Untitled', group: PAGE_GROUPS.includes(b.group) ? b.group : 'Lore', text: str(b.text, 60_000) }))
-  .sort((a, b) => a.name.localeCompare(b.name));
-export const savePage = ({ id = newId(), name, group, text, shown }) => { put(`page/${id}`, { name, group, text }, shown); refreshEntries(); return id; };
-export const removePage = (id) => { put(`page/${id}`, null); refreshEntries(); };
+// A page's own part for the DM is a document of its own, note/<page>: {text, rels}, which the server never sends to players. It holds all
+// relations; the page itself only has those that players may know: not marked secret, and to something they can see (openRels).
+export const PICS = 8;
+const pairs = (l) => (Array.isArray(l) ? l : []).slice(0, 40).map((f) => [str(f?.[0], 40), str(f?.[1], 300)]).filter(([k, v]) => k || v);
+const relList = (l) => (Array.isArray(l) ? l : []).slice(0, 80).map((r) => ({ to: str(r?.to, 160), kind: str(r?.kind, 40).trim(), dm: !!r?.dm })).filter((r) => r.to && r.kind);
+export const pageRef = (id) => `campaign/page-${id}`; // its id as an entry
+export function pages() {
+  const notes = new Map(worldDocs('note').map((n) => [n.id, n.body]));
+  return worldDocs('page').map(({ id, shown, body: b }) => ({ id, shown: !!shown, at: num(b.at), made: num(b.made), name: str(b.name) || 'Untitled', group: PAGE_GROUPS.includes(b.group) ? b.group : 'Lore', text: str(b.text, 60_000),
+    facts: pairs(b.facts), pics: (Array.isArray(b.pics) ? b.pics : []).slice(0, PICS).map((p) => ({ id: picId(p?.id), name: str(p?.name) })).filter((p) => p.id),
+    rels: relList(notes.get(id)?.rels || b.rels), secret: str(notes.get(id)?.text, 60_000) }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+const putPage = (id, body, shown) => { if (putWorld(`page/${id}`, body, shown)) poll(600); };
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+// Brings the relations players get up to date, on every page: one of them may have been shown, hidden or deleted
+function openRels() {
+  const all = pages();
+  const seen = new Set(all.filter((p) => p.shown).map((p) => pageRef(p.id)));
+  for (const { id, shown, body } of worldDocs('page')) {
+    const rels = shown ? all.find((p) => p.id === id).rels.filter((r) => !r.dm && (!r.to.startsWith(pageRef('')) || seen.has(r.to))).map(({ to, kind }) => ({ to, kind })) : [];
+    if (!same(body.rels || [], rels)) putPage(id, { ...body, rels }, shown);
+  }
+}
+// What isn't given stays. made: when players first got it, at: when it last changed for them. For the front page's latest changes
+export function savePage({ id = newId(), shown, ...x }) {
+  const was = worldDocs('page').find((p) => p.id === id);
+  const old = pages().find((p) => p.id === id) || { name: '', group: 'Lore', text: '', facts: [], pics: [], rels: [], secret: '' };
+  const { name, group, text, facts, pics, rels, secret } = { ...old, ...x };
+  const now = Date.now();
+  const body = { ...was?.body, name, group, text, facts, pics };
+  const news = !was || (shown && !was.shown) || ['name', 'group', 'text', 'facts', 'pics'].some((k) => !same(old[k], body[k]));
+  if (putWorld(`note/${id}`, secret.trim() || rels.length ? { text: secret, rels: relList(rels) } : null)) poll(600);
+  putPage(id, { ...body, ...(shown && !was?.body.made ? { made: now } : {}), ...(news ? { at: now } : {}) }, shown);
+  openRels();
+  refreshEntries();
+  return id;
+}
+export function removePage(id) {
+  if (putWorld(`note/${id}`, null)) poll(600);
+  putPage(id, null);
+  openRels();
+  refreshEntries();
+}
+// The campaign's front page: {text, pic, tint, next: {day, time, note} or null}
+export const TINTS = ['oxblood', 'sea', 'forest', 'dusk']; // style.css has their colours
+export function front() {
+  const b = worldDocs('front')[0]?.body || {};
+  const n = b.next || {};
+  return { text: str(b.text, 4000), pic: picId(b.pic), tint: TINTS.includes(b.tint) ? b.tint : TINTS[0],
+    next: /^\d{4}-\d\d-\d\d$/.test(n.day) ? { day: n.day, time: /^\d\d:\d\d$/.test(n.time) ? n.time : '', note: str(n.note, 120) } : null };
+}
+export function saveFront(body) {
+  if (putWorld('front', { ...worldDocs('front')[0]?.body, ...body }, true)) poll(600);
+  tell('dnd-party');
+}
+
 export const brewShared = (id) => docs('brew').some((x) => x.id === id && x.user === me());
 export const shareBrew = (id, on) => { put(`brew/${id}`, on ? brews.get(id) : null); refreshEntries(); };
 
 let index = null; // name in lower case -> entry
+let finder; // of campaign names in a text
+const found = new Map(); // text -> ids of the entries it links to
 const RANK = (e) => (e.id.startsWith('campaign/') ? 0 : e.id.startsWith('brew/') ? 1 : e.type === 'rule' ? 2 : 3) + (visible(e) ? 0 : 5);
 function names() {
   if (index) return index;
@@ -133,17 +255,32 @@ function names() {
 }
 export const findEntry = (name) => names().get(String(name).toLowerCase());
 const campaignNames = () => [...store.byId.values()].filter((e) => e.id.startsWith('campaign/')).map((e) => e.name.replace(/^The /, '')).filter((n) => n.length > 2);
-export const writtenHtml = (text) => toHtml(text, { find: findEntry, names: campaignNames() });
+// The entries a text links to, by [[name]] or a campaign name on its own
+export function linksIn(text) {
+  if (!text) return new Set();
+  if (!found.has(text)) {
+    const ids = new Set();
+    const add = (name) => { const e = findEntry(name); if (e) ids.add(e.id); };
+    if (finder === undefined) finder = nameFinder(campaignNames());
+    const rest = text.replace(/\[\[([^\]|]+)(?:\|[^\]]+)?\]\]/g, (_, name) => { add(name.trim()); return ' '; });
+    if (finder) for (const [name] of rest.matchAll(finder)) add(name);
+    found.set(text, ids);
+  }
+  return found.get(text);
+}
+export const writtenHtml = (text, more) => toHtml(text, { find: findEntry, names: campaignNames(), ...more });
 
 export function refreshEntries() {
   const own = Object.values(brews.all()).map((b) => entryOf(b.id, b)).filter(Boolean);
   const mine = new Set(own.map((e) => e.brew));
   setExtra('brew', own.concat(docs('brew').filter((x) => !mine.has(x.id)).map((x) => entryOf(x.id, x.body, x.user)).filter(Boolean)));
   const list = pages();
-  const entry = (p, html = '') => ({ id: `campaign/page-${p.id}`, type: 'rule', group: p.group, name: p.name, url: '', source: p.shown ? party()?.name || 'Campaign' : 'Hidden from players', page: p.id, html });
-  setExtra('page', list.map((p) => entry(p)));
-  index = null; // the pages must be there before their texts can link to each other
-  for (const p of list) get(`campaign/page-${p.id}`).html = writtenHtml(p.text);
+  const from = party()?.name || 'Campaign';
+  // A page's HTML is made when it is opened: by then every page its text links to is there
+  setExtra('page', list.map((p) => ({ id: `campaign/page-${p.id}`, type: 'rule', group: p.group, name: p.name, url: '', source: p.shown ? from : 'Hidden from players', page: p.id, hidden: !p.shown, get html() { return writtenHtml(p.text); } })));
+  index = null;
+  finder = undefined;
+  found.clear();
   tell('dnd-entries');
 }
 
@@ -166,11 +303,14 @@ let running = null;
 let again = false;
 let timer = 0;
 // How soon to look again: at the table turns, Hit Points and initiative rolls have to keep up, the rest can wait
-const pace = () => (/^#\/combat/.test(location.hash) && party() ? (liveCombat() ? 4000 : 6000) : /^#\/char\//.test(location.hash) && party() ? (liveCombat() ? 6000 : 20_000) : /^#\/party/.test(location.hash) ? 10_000 : 60_000);
+const pace = () => (/^#\/(combat|campaign\/planner)/.test(location.hash) && party() ? (liveCombat() ? 4000 : 6000) : /^#\/char\//.test(location.hash) && party() ? (liveCombat() ? 6000 : 20_000) : /^#\/(party|campaign|e\/campaign)/.test(location.hash) ? 10_000 : 60_000);
 export function poll(ms = pace()) {
   clearTimeout(timer);
-  if (partyOn()) timer = setTimeout(() => { if (document.visibilityState === 'visible' || Object.keys(read().out).length) pull(); else poll(); }, ms);
+  if (partyOn()) timer = setTimeout(() => { if (document.visibilityState === 'visible' || Object.keys(read().out).length || worldPending()) pull(); else poll(); }, ms);
 }
+
+// A page that should stay up to date was opened: look now, unless that was just done
+export const keepUp = () => poll(Object.keys(read().out).length || worldPending() ? 600 : Math.max(200, 8000 - (Date.now() - net.at)));
 
 export function pull() {
   if (!partyOn() || status.state === 'expired') return Promise.resolve();
@@ -193,7 +333,7 @@ async function round() {
     net.at = Date.now();
     for (const [id, x] of sent) if (JSON.stringify(now.out[id]) === JSON.stringify(x)) delete now.out[id]; // changed again since: stays
     if (Object.keys(now.out).length) again = true;
-    if (res.same) { if (sent.length) save(now); return; }
+    if (res.same) { if (sent.length) save(now); await pullWorld(res.world, token); return; }
     const old = JSON.stringify([now.docs, now.info]);
     const keep = new Set(res.ids);
     const was = now.docs;
@@ -203,32 +343,51 @@ async function round() {
     save(now);
     if (now.info.dm) answers(was, now.docs);
     if (JSON.stringify([now.docs, now.info]) !== old) changed();
+    await pullWorld(res.world, token);
   } catch (e) {
     net.error = e.message;
     if (e.message === 'party') { select(null); await loadParties().catch(() => {}); } // removed from it, or it ended
-    else if (['big', 'doc', 'changes'].includes(e.message)) { const now = read(); now.out = {}; save(now); } // it would never go through
+    else if (HOPELESS.includes(e.message)) { const now = read(); now.out = {}; save(now); } // it would never go through
+  }
+}
+
+// The world has its own counter, so it is only asked for when it changed (or something here did). A server from before it has none
+async function pullWorld(rev, token) {
+  if (rev === undefined || (rev === worldRev() && !worldPending())) return;
+  try {
+    if (await syncWorld((body) => call('world', body, token), rev)) changed();
+  } catch (e) {
+    if (e.changed) changed();
+    if (!HOPELESS.includes(e.message)) throw e;
+    net.error = e.message; // what it was about is dropped already
   }
 }
 
 // Something arrived. A page being typed in is left alone until that is done.
 function changed() {
   refreshEntries();
+  tell('dnd-news'); // the planner redraws only what isn't in use
   const show = () => { if (inUse()) setTimeout(show, 2000); else tell('dnd-party'); };
   show();
 }
 
+let asked = 0;
 export async function loadParties() {
   const { token } = account();
+  const n = ++asked;
   const r = await call('parties', {}, token);
+  if (n !== asked || account()?.token !== token) return; // asked again since, by joining one right after signing in
   const st = read();
   st.list = r.parties;
   if (st.cur && !st.list.some((p) => p.id === st.cur)) Object.assign(st, { ...EMPTY, list: st.list });
   if (!st.cur && st.list.length) Object.assign(st, { ...EMPTY, list: st.list, cur: st.list[0].id });
   save(st);
+  resetWorld(st.cur, me());
   refreshEntries();
 }
 export function select(id) {
   save({ ...EMPTY, list: read().list.filter((p) => id || p.id !== read().cur), cur: id });
+  resetWorld(id, me());
   refreshEntries();
   tell('dnd-party');
   return id ? pull() : undefined;
@@ -244,7 +403,13 @@ export async function leaveParty(user) {
 }
 
 let charTimer = 0;
-export function startParty() {
+export async function startParty() {
+  const st = read();
+  await loadWorld(partyOn() ? st.cur : null, me(), st);
+  if ([st.docs, st.out].some((o) => Object.keys(o).some((id) => id.startsWith('page/')))) { // moved to the world
+    for (const o of [st.docs, st.out]) for (const id of Object.keys(o)) if (id.startsWith('page/')) delete o[id];
+    save(st);
+  }
   refreshEntries();
   if (!accountsOn()) return;
   // a change to a shared character goes to the party; changes that came by sync were already sent by the other device
@@ -260,9 +425,9 @@ export function startParty() {
       }
     }, 800);
   });
-  const begin = () => { refreshEntries(); if (partyOn()) loadParties().catch(() => {}).then(pull); };
+  const begin = () => { resetWorld(partyOn() ? read().cur : null, me()); refreshEntries(); if (partyOn()) loadParties().catch(() => {}).then(pull); };
   window.addEventListener('dnd-account', begin);
-  window.addEventListener('hashchange', () => { if (/^#\/(combat|party|char\/)/.test(location.hash)) poll(200); });
+  window.addEventListener('hashchange', () => { if (/^#\/(combat|party|campaign|char\/)/.test(location.hash)) poll(200); });
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') poll(200); });
   window.addEventListener('online', () => poll(500));
   begin();

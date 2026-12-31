@@ -13,13 +13,22 @@ import { renderChars, renderChar } from './views/chars.js';
 import { getChar } from './character.js';
 import { renderAccount } from './views/account.js';
 import { startSync } from './sync.js';
-import { startParty, refreshEntries } from './party.js';
+import { startParty, refreshEntries, party, isDM, front } from './party.js';
+import { startImages } from './images.js';
+import { startPortraits } from './portraits.js';
+import { startPortraitDialog } from './views/portrait.js';
+import { renderCampaign, refreshCampaign } from './views/campaign.js';
+import { refreshBook } from './views/book.js';
+import { renderWorldPage, refreshWorld } from './views/world.js';
+import { renderJoin, isInvite } from './views/join.js';
+import { isNight, refreshPlanner, focusFind } from './views/planner.js';
 import { renderDice } from './views/dice.js';
 import { renderJournal } from './views/journal.js';
 import { renderBrew } from './views/brew.js';
 import { renderParty } from './views/party.js';
 import { startInbox } from './views/inbox.js';
 import { journal, heading } from './journal.js';
+import { LETTER } from './art.js';
 import { toast, icon } from './views/charui.js';
 
 const main = document.getElementById('app');
@@ -40,7 +49,7 @@ tabbar.addEventListener('click', (ev) => { // the tab of the page already shown 
 });
 
 // The section menu: that sheet on phones, a column beside the page on wide screens (style.css)
-const item = ([n, h]) => `<li><a href="${h}">${n}</a></li>`;
+const item = ([n, h]) => `<li><a href="${h}">${esc(n)}</a></li>`;
 const fillMenu = () => {
   menu.innerHTML = `<div class="grab"><b>All sections</b><button type="button" class="rm" aria-label="Close">${icon('x')}</button></div><ul>${[['Home', '#/'], ['Search', '#/search'], ['Settings', '#/settings']].map(item).join('')}</ul>`
     + groups().map(([title, list]) => `<h2>${title}</h2><ul>${list.map(item).join('')}</ul>`).join('');
@@ -95,6 +104,7 @@ document.addEventListener('keydown', (ev) => {
   // "/" goes to the page's search box, or to the search page
   if (ev.key !== '/' || ev.ctrlKey || ev.metaKey || ev.altKey || bar.hidden || menuOpen() || document.querySelector('dialog[open]') || ev.target.closest?.('input, select, textarea')) return;
   ev.preventDefault();
+  if (focusFind()) return;
   const box = main.querySelector('input[type=search]');
   if (box) box.focus(); else location.hash = '#/search';
 });
@@ -130,6 +140,8 @@ function trail(a, b, rest) {
   if (a === 'class') return home.concat(classCrumb(b).slice(0, rest[0] && rest[0] !== 'info' ? 2 : 1));
   if (['lists', 'brew', 'party'].includes(a) && b) return home.concat([section(`#/${a}`)]);
   if (a === 'journal' && b) return home.concat([section('#/journal')], rest[0] === 'edit' && journal.get(b) ? [[heading(journal.get(b)), `#/journal/${b}`]] : []);
+  if (a === 'campaign' && b === 'journal' && rest[0]) return home.concat([['Journal', '#/campaign/journal']]);
+  if (party() && ((a === 'campaign' && b === 'world' && rest[0]) || (a === 'e' && b === 'campaign'))) return home.concat([['World', '#/campaign/world']], rest[0] === 'map' ? [['Maps', '#/campaign/world/maps']] : []);
   if (a === 'char') {
     const ch = getChar(b);
     return home.concat([CHARS], ch && rest[0] === 'levelup' ? [[ch.name, `#/char/${b}`]] : []);
@@ -161,7 +173,7 @@ function unlockScreen(blob) {
   return new Promise((resolve) => {
     bar.hidden = true;
     main.innerHTML = `<form class="gate">
-      <h1>D&amp;D 2024</h1>
+      ${isInvite() ? `<div class="letter">${LETTER}</div><h1>A letter for you</h1><p>It invites you to a campaign. Enter the group password your DM gave you to read it.</p>` : '<h1>D&amp;D 2024</h1>'}
       <p><label for="pw">Group password</label><input type="password" id="pw" autocomplete="current-password" required autofocus></p>
       <button type="submit" class="btn primary">Unlock</button>
       <div class="err" id="err" role="alert"></div></form>`;
@@ -187,8 +199,19 @@ function unlockScreen(blob) {
   });
 }
 
+// The campaign's own pages wear its colour (style.css). tint: one being tried out
+const themeColor = document.querySelector('meta[name="theme-color"]');
+function setTint(tint) {
+  const on = party() && /^#\/(campaign|party)(\/|$)|^#\/e\/campaign\/|^#\/list\/rule\/(Lore|Gods|Nations|Cities|Regions|People)$/.test(location.hash);
+  const root = document.documentElement;
+  if (on) root.dataset.tint = tint || front().tint; else delete root.dataset.tint;
+  root.toggleAttribute('data-night', isNight());
+  themeColor.content = getComputedStyle(root).getPropertyValue('--deep').trim();
+}
+
 function route() {
-  main.onclick = main.onchange = main.onsubmit = main.oninput = null; // views that bind on #app itself (combat, compare, characters)
+  setTint();
+  main.onclick = main.onchange = main.onsubmit = main.oninput = main.onkeydown = null; // views that bind on #app itself (combat, compare, characters)
   const y = scrolled.get(entry) || 0;
   if (location.hash.startsWith('#/share/')) { // its payload may contain "/", so it skips the split below
     show(renderShared(main, parseShare(location.hash)), [['Home', '#/'], section('#/lists')]);
@@ -212,6 +235,8 @@ function route() {
   else if (a === 'journal') title = renderJournal(main, b, rest[0]);
   else if (a === 'brew') title = renderBrew(main, b, rest[0]);
   else if (a === 'party') title = renderParty(main, b, rest[0]);
+  else if (a === 'campaign') title = renderCampaign(main, b, ...rest);
+  else if (a === 'join') title = renderJoin(main, b);
   else if (a === 'chars') title = renderChars(main);
   else if (a === 'char') title = renderChar(main, b, rest[0], rest[1]);
   else if (a === 'class') {
@@ -223,7 +248,7 @@ function route() {
     if (e && e.type !== 'subclass') pushRecent(id);
     if (e && e.type === 'class') title = renderClass(main, b, 'info');
     else if (e && e.type === 'subclass') { swapTo(`#/class/${b}/${rest[0]}`); return; }
-    else title = renderDetail(main, e);
+    else title = e?.id.startsWith('campaign/') && party() ? renderWorldPage(main, e) : renderDetail(main, e);
   } else main.innerHTML = '<p class="empty">Page not found.</p>';
   if (title === null) return; // the view moved on to another page
   show(title, a ? trail(a, b, rest) : []);
@@ -244,7 +269,7 @@ function markMenu() {
 function show(title, crumbs) {
   titleEl.textContent = title || 'D&D 2024';
   document.title = title && title !== 'D&D 2024' ? `${title} · D&D 2024` : 'D&D 2024 Reference';
-  titleEl.classList.toggle('sr', !!main.querySelector(':scope > .detail-head')); // the page shows its own heading
+  titleEl.classList.toggle('sr', !!main.querySelector(':scope > .detail-head, article.leaf, article.wpage, .maphead')); // the page shows its own heading
   bar.hidden = false;
   bar.classList.toggle('athome', !crumbs.length);
   setMenu(false);
@@ -279,7 +304,7 @@ async function boot() {
   enter();
   started = true;
   window.addEventListener('hashchange', () => { enter(); route(); });
-  window.addEventListener('dnd-refresh', (ev) => { if (ev.detail?.top) scrolled.delete(entry); route(); });
+  window.addEventListener('dnd-refresh', (ev) => { if (ev.detail?.top) scrolled.delete(entry); else if (refreshPlanner()) return; route(); });
   main.addEventListener('click', (ev) => { // tabs are views of one page
     const tab = ev.target.closest('.tabs a');
     if (!tab || ev.ctrlKey || ev.metaKey || ev.shiftKey || ev.button) return;
@@ -289,17 +314,29 @@ async function boot() {
   // characters or lists arrived from another device: show them, at the same place on the page
   window.addEventListener('dnd-synced', (ev) => {
     refreshEntries(); // homebrew may have changed
+    refreshPlanner();
     if (/^#\/(chars?|lists|favorites|journal|brew|combat|party)(\/|$)/.test(location.hash)) {
       route();
     }
     if (ev.detail.copies.length) toast(`Edited on two devices, kept both versions: <b>${ev.detail.copies.map(esc).join(', ')}</b>.`);
   });
   // the same for what others in the party did
-  window.addEventListener('dnd-party', () => { if (/^#\/(party|combat|list|brew)(\/|$)|^#\/e\/(campaign|brew)\//.test(location.hash)) route(); });
+  window.addEventListener('dnd-tint', (ev) => setTint(ev.detail));
+  window.addEventListener('dnd-party', () => {
+    setTint();
+    if (location.hash === '#/campaign') refreshCampaign(main);
+    else if (/^#\/campaign\/journal/.test(location.hash)) refreshBook(main);
+    else if (/^#\/(campaign\/world|e\/campaign\/)/.test(location.hash) && refreshWorld()) return;
+    else if (location.hash === '#/campaign/planner' && isDM() && refreshPlanner()) return;
+    else if (/^#\/(party|campaign|combat|list|brew)(\/|$)|^#\/e\/(campaign|brew)\//.test(location.hash)) route();
+  });
   window.addEventListener('dnd-entries', () => { fillMenu(); markMenu(); });
-  startParty(); // before the first page: homebrew and the DM's pages are entries too
+  await startParty(); // before the first page: homebrew and the DM's pages are entries too
   route();
   startInbox();
+  startImages();
+  startPortraits();
+  startPortraitDialog();
   startSync();
 }
 

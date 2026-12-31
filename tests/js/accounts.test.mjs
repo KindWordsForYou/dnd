@@ -141,6 +141,22 @@ test('a character changed in the same place on both devices is kept twice', asyn
   assert.deepEqual(Object.values(phone.local).map((x) => JSON.parse(x).hp).sort(), [3, 7]);
 });
 
+test('of two portraits the later one stays, on every device', async () => {
+  const s = server();
+  const t = await join(s);
+  const face = (v) => JSON.stringify({ id: 'a', v, data: `UklGR${v}` });
+  for (const [mine, theirs] of [['m2', 'm1'], ['m3', 'm4']]) {
+    const phone = device(s, t);
+    const tablet = device(s, t);
+    await phone.sync(); await tablet.sync();
+    phone.local['p/a'] = face(mine);
+    tablet.local['p/a'] = face(theirs);
+    await phone.sync(); await tablet.sync(); await phone.sync();
+    assert.deepEqual([phone.local, tablet.copies], [{ 'p/a': face(mine > theirs ? mine : theirs) }, []]);
+    assert.deepEqual(tablet.local, phone.local);
+  }
+});
+
 test('a change wins over a deletion on the other device', async () => {
   const s = server();
   const t = await join(s);
@@ -190,11 +206,14 @@ test('journal, homebrew and encounters sync like characters', async () => {
 
 test('cleared storage and older sync state never look like deletions', () => {
   const docs = { 'c/a': { rev: 1, base: 'A' }, 'j/a': { rev: 2, base: 'J' }, lists: { rev: 1, base: '{}' } };
-  const st = { v: 2, seq: 5, docs };
-  assert.equal(trusted(st, ['c', 'j', 'b', 'n']), st);
-  assert.deepEqual(trusted(st, ['c', 'b', 'n']), { v: 2, seq: 0, docs: { 'c/a': docs['c/a'], lists: docs.lists } });
-  // saved by the version before: the journal was received but not kept
+  const st = { v: 3, seq: 5, docs };
+  assert.equal(trusted(st, ['c', 'j', 'b', 'n', 'p']), st);
+  assert.deepEqual(trusted(st, ['c', 'b', 'n']), { v: 3, seq: 0, docs: { 'c/a': docs['c/a'], lists: docs.lists } });
+  // the version before knew the journal, but not portraits
+  const p = { rev: 3, base: 'P' };
+  assert.deepEqual(trusted({ v: 2, seq: 5, docs: { ...docs, 'p/a': p } }, ['c', 'j', 'b', 'n']), { v: 3, seq: 0, docs });
+  // the first one knew neither: the journal was received but not kept
   const old = trusted({ seq: 5, docs }, ['c', 'j']);
-  assert.deepEqual(old, { v: 2, seq: 0, docs: { 'c/a': docs['c/a'], lists: docs.lists } });
+  assert.deepEqual(old, { v: 3, seq: 0, docs: { 'c/a': docs['c/a'], lists: docs.lists } });
   assert.deepEqual(plan({ 'c/a': 'A', lists: '{}' }, old), []);
 });

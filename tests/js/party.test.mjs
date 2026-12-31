@@ -26,26 +26,11 @@ test('joining needs the code, and only members reach a party', async () => {
   assert.equal((await s.call('parties', {})).error, 'session');
 });
 
-test('a page reaches players only while it is shown', async () => {
-  const { ask } = await table();
-  await ask('dm', [{ id: 'page/x', body: '"The duke is a vampire"', shown: false }]);
-  const before = await ask('mira');
-  assert.deepEqual([before.ids, before.docs], [[], []]);
-  assert.ok(!JSON.stringify(before).includes('page'));
-  assert.deepEqual((await ask('dm')).ids, ['page/x']);
-  await ask('dm', [{ id: 'page/x', body: '"The duke is a vampire"', shown: true }]);
-  const shown = await ask('mira', [], before.rev);
-  assert.deepEqual(shown.docs.map((x) => [x.id, x.body, x.user]), [['page/x', '"The duke is a vampire"', 'Dana']]);
-  await ask('dm', [{ id: 'page/x', body: '"The duke fled"', shown: false }]);
-  const hidden = await ask('mira', [], shown.rev);
-  assert.deepEqual([hidden.ids, hidden.docs], [[], []]);
-});
-
 test('players write only their own characters and homebrew', async () => {
   const { ask } = await table();
   assert.deepEqual((await ask('mira', [{ id: 'char/a', body: '{"hp":9}' }, { id: 'brew/b', body: '{}' }])).refused, []);
-  assert.deepEqual((await ask('tom', [{ id: 'char/a', body: '{"hp":1}' }, { id: 'brew/b', body: null }, { id: 'page/p', body: '{}', shown: true }, { id: 'combat', body: '{}' }])).refused,
-    ['char/a', 'brew/b', 'page/p', 'combat']);
+  assert.deepEqual((await ask('tom', [{ id: 'char/a', body: '{"hp":1}' }, { id: 'brew/b', body: null }, { id: 'combat', body: '{}' }])).refused,
+    ['char/a', 'brew/b', 'combat']);
   assert.deepEqual((await ask('dm', [{ id: 'char/a', body: '{"hp":0}' }])).refused, ['char/a']);
   assert.deepEqual((await ask('tom')).docs.map((x) => [x.id, x.user, x.body]), [['brew/b', 'Mira', '{}'], ['char/a', 'Mira', '{"hp":9}']]);
   assert.deepEqual((await ask('dm', [{ id: 'char/a', body: null }])).ids, ['brew/b']); // the DM may take one out
@@ -55,7 +40,7 @@ test('polling is cheap: nothing new, nothing sent', async () => {
   const { ask } = await table();
   const a = await ask('dm', [{ id: 'combat', body: '{"round":1}' }]);
   const { status, headers, ...same } = await ask('dm', [], a.rev);
-  assert.deepEqual(same, { rev: a.rev, same: true });
+  assert.deepEqual(same, { rev: a.rev, world: 0, same: true });
   await ask('mira', [{ id: 'char/a', body: '{}' }]);
   const b = await ask('dm', [], a.rev);
   assert.deepEqual([b.docs.map((x) => x.id), b.ids], [['char/a'], ['char/a', 'combat']]);
@@ -91,9 +76,9 @@ test('deleting an account takes its shared things along, and the parties it runs
 
 test('party limits and bad input', async () => {
   const { s, t, ask } = await table();
-  assert.equal((await ask('dm', [{ id: 'page/../x', body: '{}' }])).error, 'doc');
-  assert.equal((await ask('dm', [{ id: 'char/a', body: 'x'.repeat(4001) }])).error, 'big');
-  assert.equal((await ask('dm', Array.from({ length: LIMITS.changes + 1 }, (_, i) => ({ id: `page/${i}`, body: '{}' })))).error, 'changes');
+  assert.equal((await ask('dm', [{ id: 'brew/../x', body: '{}' }])).error, 'doc');
+  assert.equal((await ask('dm', [{ id: 'char/a', body: 'x'.repeat(6001) }])).error, 'big');
+  assert.equal((await ask('dm', Array.from({ length: LIMITS.changes + 1 }, (_, i) => ({ id: `brew/${i}`, body: '{}' })))).error, 'changes');
   for (let i = 0; i < LIMITS.parties; i++) assert.ok((await s.call('partynew', { name: `Party ${i}` }, t.eve)).id);
   assert.equal((await s.call('partynew', { name: 'One more' }, t.eve)).error, 'full');
 });

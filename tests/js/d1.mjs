@@ -2,10 +2,11 @@ import { DatabaseSync } from 'node:sqlite';
 import { readFileSync } from 'node:fs';
 import worker from '../../server/worker.js';
 
-// Cloudflare D1's interface on an in-memory SQLite database, enough for server/worker.js.
-export function d1() {
-  const db = new DatabaseSync(':memory:');
-  db.exec(readFileSync(new URL('../../server/schema.sql', import.meta.url), 'utf8'));
+// Cloudflare D1's interface on an SQLite database, enough for server/worker.js. file: for server/dev.mjs, in memory for tests.
+export const SCHEMA = readFileSync(new URL('../../server/schema.sql', import.meta.url), 'utf8');
+export function d1(file = ':memory:') {
+  const db = new DatabaseSync(file);
+  db.exec(SCHEMA);
   const statement = (sql, args = []) => ({
     bind: (...a) => statement(sql, a),
     exec() {

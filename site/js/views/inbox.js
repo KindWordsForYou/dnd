@@ -77,7 +77,7 @@ async function take(x, how) {
     const s = rollSave(d.saves[x.save].bonus, x.save, ch.conds);
     const ok = !s.auto && s.total >= x.dc;
     how = !ok ? 'full' : x.pass === 'none' ? 'none' : 'half';
-    if (!s.auto) showRoll({ label: `${x.save} save: ${ok ? 'success' : 'failure'}`, total: s.total, how: `Against DC ${x.dc}. ${s.how.includes('Restrained') ? 'Disadvantage from Restrained.' : ''}`, d20: true, alts: [] });
+    if (!s.auto) showRoll({ label: `${x.save} save: ${ok ? 'success' : 'failure'}`, total: s.total, how: `Against DC ${x.dc}. ${s.how.includes('Restrained') ? 'Disadvantage from Restrained.' : ''}`, d20: true, alts: [] }, x.to);
     notes.push(s.auto ? `${s.how} the save` : `Save <b>${s.total}</b>`);
   }
   const { n = 0, fails = 0 } = how === 'none' ? {} : applySend(ch, get, x, { half: how === 'half', affs: affs[x.key] });
@@ -95,7 +95,7 @@ async function take(x, how) {
     refresh();
   });
   if (x.kind === 'damage' && conc && !lost && !x.pet && n > 0
-    && await concentrationLost({ who: ch.name, spell: conc.name, damage: n, bonus: d.saves.Constitution.bonus, advantage: d.feats.some((f) => f.e?.name === 'War Caster') })) {
+    && await concentrationLost({ char: x.to, who: ch.name, spell: conc.name, damage: n, bonus: d.saves.Constitution.bonus, advantage: d.feats.some((f) => f.e?.name === 'War Caster') })) {
     const now = C.getChar(x.to);
     now.conc = null;
     C.saveChar(now);

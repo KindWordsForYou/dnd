@@ -1,6 +1,7 @@
 {
   "version": "0.0.1",
   "configurations": [
-    { "name": "site", "runtimeExecutable": "python", "runtimeArgs": ["-m", "http.server", "-d", "site", "8000"], "port": 8000 }
+    { "name": "site", "runtimeExecutable": "python", "runtimeArgs": ["-m", "http.server", "-d", "site", "8000"], "port": 8000 },
+    { "name": "accounts", "runtimeExecutable": "node", "runtimeArgs": ["server/dev.mjs"], "port": 8001 }
   ]
 }

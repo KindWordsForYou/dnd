@@ -1,14 +1,15 @@
 import { lsGet, lsSet, lsDel, readJSON, onWrite } from './store.js';
 import { ACCOUNTS_URL } from './config.js';
 
-// Accounts: characters, journal, homebrew, saved encounters, lists and favorites are copied to the accounts server and to the user's other devices.
+// Accounts: characters, their portraits, journal, homebrew, saved encounters, lists and favorites are copied to the accounts server and to the user's other devices.
 // The device keeps working from localStorage; syncing compares it with what was last synced, so nothing has to mark changes.
 // 'dnd.account': {name, token}. 'dnd.sync': {v, seq, docs: {id: {rev, base}}}, base: the text last synced, null for a deleted document.
 
 const CHARS = 'dnd.chars';
 // Stores of {id: object}: each object is a document of its own, '<letter>/<id>'
-const MAPS = { c: CHARS, j: 'dnd.journal', b: 'dnd.brew', n: 'dnd.encounters' };
-const VERSION = 2; // of the sync state
+const MAPS = { c: CHARS, j: 'dnd.journal', b: 'dnd.brew', n: 'dnd.encounters', p: 'dnd.portraits' };
+const VERSION = 3; // of the sync state
+const SINCE = { j: 2, b: 2, n: 2, p: 3 }; // the version that first knew a store
 const mapOf = (id) => (id[1] === '/' ? MAPS[id[0]] : undefined);
 const SHARED = { lists: 'dnd.lists', favs: 'dnd.favs' };
 const MAX_DOCS = 20; // per request, as the server allows
@@ -63,6 +64,7 @@ export function merge(local, st, sent, res, newId) {
     docs[x.id] = { rev: x.rev, base: x.body };
     if (x.body === null) { if (!edited) delete out[x.id]; continue; } // deleted there but changed here: it comes back
     if (edited && cur !== x.body) {
+      if (x.id[0] === 'p' && x.id[1] === '/') { if (JSON.parse(x.body).v > JSON.parse(cur).v) out[x.id] = x.body; continue; } // portraits: the later one
       if (!mapOf(x.id)) { out[x.id] = join(x.id, cur, x.body); continue; }
       const ch = JSON.parse(cur);
       try { out[x.id] = JSON.stringify(merge3(base ? JSON.parse(base) : {}, ch, JSON.parse(x.body))); continue; } catch { /* both kept, below */ }
@@ -80,9 +82,9 @@ export function merge(local, st, sent, res, newId) {
 
 // The sync state to go on from. have: the stores this device holds, by letter.
 // - A store that is gone was cleared by the browser, not emptied by the user: its documents are fetched again.
-// - State from before the journal, homebrew and encounters existed may count some of them as seen that the app then ignored.
+// - State from before a store existed may count some of its documents as seen that the app then ignored.
 export function trusted(st, have) {
-  const drop = (id) => mapOf(id) && (!have.includes(id[0]) || (st.v !== VERSION && id[0] !== 'c'));
+  const drop = (id) => mapOf(id) && (!have.includes(id[0]) || (st.v || 1) < (SINCE[id[0]] || 1));
   const lost = st.v !== VERSION || Object.entries(st.docs).some(([id, k]) => k.base != null && drop(id));
   return lost ? { v: VERSION, seq: 0, docs: Object.fromEntries(Object.entries(st.docs).filter(([id]) => !drop(id))) } : st;
 }
@@ -193,6 +195,9 @@ export async function passwordKey(name, password) {
 // Shows the server that this device was unlocked with the group password.
 const groupProof = async () => hexOf(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`dnd-accounts:${lsGet('dnd.key')}`)));
 
+// Who an invitation is from: {name, dm}
+export const invitation = async (code) => call('invite', { proof: await groupProof(), code });
+
 export async function signIn(name, password, create) {
   const r = await call(create ? 'register' : 'login', { proof: await groupProof(), name, key: await passwordKey(name, password) });
   if (account()?.name !== r.name) lsDel('dnd.sync'); // the same user signing in again keeps their sync state
@@ -202,7 +207,7 @@ export async function signIn(name, password, create) {
   return sync();
 }
 function forget(alsoData) {
-  for (const k of ['dnd.account', 'dnd.sync', 'dnd.party', ...(alsoData ? [...Object.values(MAPS), ...Object.values(SHARED)] : [])]) lsDel(k);
+  for (const k of ['dnd.account', 'dnd.sync', 'dnd.party', 'dnd.world', 'dnd.drafts', ...(alsoData ? [...Object.values(MAPS), ...Object.values(SHARED)] : [])]) lsDel(k);
   setStatus('idle');
   status.at = 0;
   tell('dnd-account');

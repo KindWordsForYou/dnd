@@ -4,6 +4,8 @@ import { flipStar, byName } from './charui.js';
 import { store } from '../store.js';
 import { esc } from '../util.js';
 import * as C from '../character.js';
+import { party, front } from '../party.js';
+import { nextText } from '../journal.js';
 
 // The group's own campaign, one rule group per subdivision (built from scraper/campaign.py, plus the DM's pages from party.js).
 export const CAMPAIGN = ['Lore', 'Gods', 'Nations', 'Cities', 'Regions', 'People'].map((g) => [g, `#/list/rule/${g}`]);
@@ -15,8 +17,8 @@ const TABLE = [['Characters', '#/chars'], ['Combat', '#/combat'], ['Party', '#/p
 const OPTIONS = [['Classes', '#/list/class'], ['Class Features', '#/list/feature'], ['Species', '#/list/species'], ['Backgrounds', '#/list/background'], ['Feats', '#/list/feat']];
 export const SECTIONS = [...LOOKUP, ...TABLE, ...OPTIONS, ['Search', '#/search'], ['Settings', '#/settings']];
 
-// Sections by what they are for: [title, [[name, href]]]. Home and the menu show the same groups.
-export const groups = () => [['Look up', LOOKUP], ['At the table', TABLE], ['Campaign', CAMPAIGN.filter(([g]) => hasCampaign(g))], ['Character options', OPTIONS]]
+// Sections by what they are for: [title, [[name, href]]]. Home and the menu show the same groups. A party's name is what its DM typed: escape names.
+export const groups = () => [['Look up', LOOKUP], ['At the table', TABLE], ['Campaign', [...(party() ? [[party().name, '#/campaign']] : []), ...CAMPAIGN.filter(([g]) => hasCampaign(g))]], ['Character options', OPTIONS]]
   .filter(([, list]) => list.length);
 
 const SHOWN = 4; // characters on the home page
@@ -28,11 +30,18 @@ function charsHtml() {
     : '<p class="hint">No characters yet.</p>'}`;
 }
 
+function campaignLine() {
+  const p = party();
+  if (!p) return '';
+  const when = nextText(front().next);
+  return `<a class="campline" data-tint="${front().tint}" href="#/campaign"><b>${esc(p.name)}</b><span>${when ? `Next session: ${esc(when)}` : 'Campaign page'}</span></a>`;
+}
+
 export function renderHome(main) {
   main.innerHTML = `<form class="hsearch" role="search"><input type="search" placeholder="Search everything" aria-label="Search everything" autocomplete="off" value="${esc(history.state?.q || '')}"></form>
     <div id="found" aria-live="polite"></div>
-    <div id="sections">${charsHtml()}${groups().map(([title, list]) => `<h2>${title}</h2><nav class="home" aria-label="${title}">${
-    list.filter(([n]) => n !== 'Characters').map(([n, h]) => `<a href="${h}">${n}</a>`).join('')}</nav>`).join('')}</div>`;
+    <div id="sections">${campaignLine()}${charsHtml()}${groups().map(([title, list]) => `<h2>${title}</h2><nav class="home" aria-label="${title}">${
+    list.filter(([, h]) => !['#/chars', '#/campaign'].includes(h)).map(([n, h]) => `<a href="${h}">${esc(n)}</a>`).join('')}</nav>`).join('')}</div>`;
   const box = main.querySelector('input');
   const found = main.querySelector('#found');
   // Results show in place while typing; the text is kept with this page, so coming back from a result finds it again.

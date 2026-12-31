@@ -26,6 +26,8 @@ wrangler d1 execute dnd-accounts --remote --yes --file schema.sql
 python -c 'import json, os; from scraper.crypto import account_proof; print(json.dumps({"GROUP_PROOF": account_proof(os.environ["DATA_PASSWORD"])}))' > "$work/secrets.json"
 wrangler deploy --var "ORIGIN:$SITE_ORIGIN" --secrets-file secrets.json | tee "$work/out.txt"
 
+wrangler d1 execute dnd-accounts --remote --yes --file schema.sql # again: moves what the old worker still wrote
+
 url=$(grep -oE 'https://[A-Za-z0-9.-]+\.workers\.dev' "$work/out.txt" | head -1 || true)
 [ -n "$url" ] || { echo "Cloudflare gave no workers.dev address. Open Workers & Pages in the dashboard once, then run this again."; exit 1; }
 sed -i "s#ACCOUNTS_URL = '.*'#ACCOUNTS_URL = '$url'#" site/js/config.js
