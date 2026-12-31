@@ -62,7 +62,7 @@ export function sideHtml(e) {
   const on = placesOf(e.id);
   return `${on.length ? `<section><h3>On the map</h3>${on.map(miniMap).join('')}</section>` : ''}
     ${lines(PLACES.includes(e.group) ? 'Belongs here' : 'Connected', incoming(e.id).map((x) => `${link(x.e)} <span class="dim">${esc(x.say)}</span>${only(x.dm)}`))}
-    ${lines('In time', eventsOf(e.id).map((x) => `<a href="#/campaign/world/timeline">${esc(x.title)}</a> <span class="dim">${esc(worldDate(x.date, cal))}</span>${only(!x.shown && !e.hidden)}`))}
+    ${lines('On the timeline', eventsOf(e.id).map((x) => `<a href="#/campaign/world/timeline">${esc(x.title)}</a> <span class="dim">${esc(worldDate(x.date, cal))}</span>${only(!x.shown && !e.hidden)}`))}
     ${lines('Mentioned in', mentions(e.id).map((x) => `<a href="${esc(x.href)}">${esc(x.name)}</a>${x.note ? ` <span class="dim">${esc(x.note)}</span>` : ''}`))}`;
 }
 

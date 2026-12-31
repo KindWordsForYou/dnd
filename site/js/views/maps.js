@@ -1,6 +1,6 @@
 import { esc, swapTo } from '../util.js';
 import { store } from '../store.js';
-import { isDM, PAGE_GROUPS, writtenHtml } from '../party.js';
+import { party, isDM, PAGE_GROUPS, writtenHtml } from '../party.js';
 import { newId } from '../journal.js';
 import { maps, pins, saveMap, removeMap, savePin, movePin, removePin, PIN_KINDS, PIN_COLORS, NOTE_CHARS } from '../atlas.js';
 import { placesOf } from '../relations.js';
@@ -20,7 +20,7 @@ export function renderMaps(main) {
     const all = maps();
     return `${worldNav('maps')}<div class="world">${isDM() ? `<div class="actions"><a class="btn${all.length ? '' : ' primary'}" href="${WORLD}/map/new">New map</a></div>` : ''}
       ${all.length ? `<div class="maplist">${all.map((m) => `<a class="mapcard" href="${hrefOf(esc(m.id))}">${mapPic(m)}<span><b>${esc(m.name)}</b>${m.shown ? '' : ' <span class="tag">Hidden</span>'}</span></a>`).join('')}</div>`
-    : `<p class="empty">${isDM() ? 'Add a picture of a map, drawn or from any map program. Then put pins on it that open your pages.' : 'No maps yet. They appear once the DM shows one.'}</p>`}</div>`;
+    : `<p class="empty">${isDM() ? 'Upload a picture of a map, hand-drawn or from any map program. Then add pins that open your pages.' : 'No maps yet. They\'ll appear here once the DM shows one.'}</p>`}</div>`;
   };
   const draw = () => { main.innerHTML = html(); fillPics(main); watch(main.querySelector('div.world'), html, draw); };
   draw();
@@ -46,6 +46,7 @@ const SIGNS = {
 };
 const signHtml = (kind) => (SIGNS[kind] ? `<svg viewBox="0 0 24 24" aria-hidden="true">${SIGNS[kind]}</svg>` : '');
 const markHtml = (p) => `<i class="${p.kind === 'dot' ? '' : 'sign'}" style="--c:${PIN_COLORS[p.color]}">${signHtml(p.kind)}</i>`;
+const narrow = matchMedia('(max-width: 699.98px)');
 const off = new Set(); // kinds of pins that are not drawn now
 
 export function renderMap(main, id, pinId) {
@@ -53,34 +54,39 @@ export function renderMap(main, id, pinId) {
   const m = map();
   if (!m) { main.innerHTML = `${worldNav('maps')}<p class="empty">This map isn't here. <a href="${WORLD}/maps">All maps</a></p>`; return 'Not found'; }
   const dm = isDM();
+  const member = !!party(); // without one it is there to look at
   const find = (x) => pins(id).find((p) => p.id === x);
   let open = find(pinId) ? pinId : null; // the pin whose card is there
   let form = null; // the pin being made or changed
   let placing = null; // the next tap says where it goes: 'new', or the id of a pin
   let drag = null; // the pin being dragged: {el, pin, from, x, y, moved}
+  let listed = false; // whether the list of pins is open
   let skip = false; // the click that ends a drag or a long press is none
 
-  main.innerHTML = `${worldNav('maps')}<div class="world mapview"><div class="maphead"></div><div class="mapbox"><div class="stage" tabindex="0" role="group" aria-label="Map of ${esc(m.name)}. Arrow keys move it, plus and minus zoom. While you place a pin, Enter puts it in the middle."><div class="layer" style="width:${m.w}px;height:${m.h}px">${mapPic(m)}</div><div class="pins"></div>${zoomButtons}</div><div class="card" hidden></div></div><div class="pinlist"></div></div>`;
-  const root = main.querySelector('.mapview');
+  main.innerHTML = `${worldNav('maps')}<div class="world fullmap"><div class="stage" tabindex="0" role="group" aria-label="Map of ${esc(m.name)}. Arrow keys move it, plus and minus zoom. While you place a pin, Enter puts it in the middle."><div class="layer" style="width:${m.w}px;height:${m.h}px">${mapPic(m)}</div><div class="pins"></div>${zoomButtons}</div><div class="hud"><div class="maphead"></div><div class="pinlist" id="pinlist" hidden></div></div><p class="maphint"></p><div class="card" hidden></div></div>`;
+  const root = main.querySelector('.fullmap');
   const box = root.querySelector('.pins');
   const card = root.querySelector('.card');
   const el = root.querySelector('.stage');
-  const stage = mountStage(el, { w: m.w, h: m.h });
+  const hint = root.querySelector('.maphint');
+  const list = root.querySelector('.pinlist');
+  const stage = mountStage(el, { w: m.w, h: m.h, cover: true, loose: 0.6 });
   fillPics(main);
 
   const headHtml = () => {
     const now = map();
     const up = placesOf(`map/${id}`);
-    return `<div class="detail-head"><h2>${esc(now.name)}</h2></div>${up.length ? `<p class="links">On ${up.map((x) => `<a href="${hrefOf(esc(x.map.id))}/${esc(x.pin.id)}">${esc(x.map.name)}</a>`).join(', ')}</p>` : ''}
-      <div class="actions"><button type="button" class="btn primary" data-a="add">Add a pin</button>${dm && !now.src ? `<a class="btn" href="${hrefOf(esc(id))}/edit">Edit map</a><label class="chk"><input type="checkbox" data-a="shown"${now.shown ? ' checked' : ''}> Players can see this map</label>` : ''}</div>
-      ${pins(id).some((p) => p.mine) ? '' : `<p class="hint">You can also right-click the map, or hold a finger on it. ${dm ? 'Players see your pins once you reveal them, and can place their own.' : 'Everyone in the party sees the pins you place.'}</p>`}`;
+    const n = pins(id).length;
+    return `<h2>${esc(now.name)}</h2>${up.length ? `<p class="links">On ${up.map((x) => `<a href="${hrefOf(esc(x.map.id))}/${esc(x.pin.id)}">${esc(x.map.name)}</a>`).join(', ')}</p>` : ''}
+      <div class="actions">${member ? '<button type="button" class="btn primary" data-a="add">Add a pin</button>' : ''}${n ? `<button type="button" class="btn" data-a="list" aria-expanded="${listed}" aria-controls="pinlist">Pins (${n})</button>` : ''}${dm && !now.src ? `<a class="btn" href="${hrefOf(esc(id))}/edit">Edit map</a><label class="chk"><input type="checkbox" data-a="shown"${now.shown ? ' checked' : ''}> Players can see this map</label>` : ''}</div>`;
   };
   const canMove = (p) => p.mine || p.free;
   const pinsHtml = () => [...pins(id).filter((p) => p.id !== form?.id && (!off.has(p.kind) || p.id === open)), ...(form ? [form] : [])].sort((a, b) => a.y - b.y).map((p) => `<button type="button" class="pin${p.open ? '' : ' dm'}${p.to.startsWith('map/') ? ' tomap' : ''}${p === form || canMove(p) ? ' own' : ''}" data-pin="${esc(p.id || '')}" style="--px:${p.x * m.w};--py:${p.y * m.h}" aria-pressed="${p === form || p.id === open}">${markHtml(p)}<span>${esc(p === form && !p.label && !p.to ? 'New pin' : nameOf(p))}</span></button>`).join('');
+  const hintHtml = () => (!member ? '<a href="#/party">Join a party</a> to place pins.' : open || form || placing || pins(id).some((p) => p.mine) ? '' : `<span class="mouse">Right-click the map</span><span class="finger">Hold a finger on the map</span> to place a pin. ${dm ? 'Players see it once you reveal it.' : 'Everyone in the party will see it.'}`);
   const listHtml = () => {
     const all = pins(id);
-    if (!all.length) return '';
-    return `<h3>Pins</h3><div class="pinkinds">${Object.entries(PIN_KINDS).map(([k, name]) => [k, name, all.filter((p) => p.kind === k)]).filter(([, , l]) => l.length).map(([k, name, l]) => `<section><label class="chk"><input type="checkbox" data-kind="${k}"${off.has(k) ? '' : ' checked'}> ${name}</label><ul>${l.sort((a, b) => nameOf(a).localeCompare(nameOf(b))).map((p) => `<li><button type="button" class="linkbtn" data-go="${esc(p.id)}">${markHtml(p)}${esc(nameOf(p))}</button>${p.open ? '' : ' <span class="tag">Hidden</span>'}</li>`).join('')}</ul></section>`).join('')}</div>`;
+    if (!all.length || !listed) return '';
+    return `<div class="pinkinds">${Object.entries(PIN_KINDS).map(([k, name]) => [k, name, all.filter((p) => p.kind === k)]).filter(([, , l]) => l.length).map(([k, name, l]) => `<section><label class="chk"><input type="checkbox" data-kind="${k}"${off.has(k) ? '' : ' checked'}> ${name}</label><ul>${l.sort((a, b) => nameOf(a).localeCompare(nameOf(b))).map((p) => `<li><button type="button" class="linkbtn" data-go="${esc(p.id)}">${markHtml(p)}${esc(nameOf(p))}</button>${p.open ? '' : ' <span class="tag">Hidden</span>'}</li>`).join('')}</ul></section>`).join('')}</div>`;
   };
   const pick = (to) => {
     const rules = (store.byType.get('rule') || []).filter((e) => e.id.startsWith('campaign/')).sort(byName);
@@ -90,13 +96,13 @@ export function renderMap(main, id, pinId) {
   };
   const choices = (name, all, now, html) => `<div class="signs" role="radiogroup" aria-label="${name === 'kind' ? 'Icon' : 'Color'}">${Object.keys(all).map((k) => `<label title="${name === 'kind' ? all[k] : k}"><input type="radio" name="${name}" value="${k}" aria-label="${name === 'kind' ? all[k] : k}"${k === now ? ' checked' : ''}>${html(k)}</label>`).join('')}</div>`;
   const cardHtml = () => {
-    if (placing) return `<p role="status">Tap the map where ${placing === 'new' ? 'the pin' : 'it'} belongs.</p><button type="button" class="btn" data-a="stop">Cancel</button>`;
+    if (placing) return `<p role="status">Tap the map to ${placing === 'new' ? 'place' : 'move'} the pin.</p><button type="button" class="btn" data-a="stop">Cancel</button>`;
     if (form) {
       return `<form><label class="field">Name<input name="label" maxlength="60" value="${esc(form.label)}" placeholder="${esc(targetOf(form.to)?.name || 'A name on the map')}" autocomplete="off"></label>
         ${choices('kind', PIN_KINDS, form.kind, (k) => markHtml({ kind: k, color: form.color }))}${choices('color', PIN_COLORS, form.color, (k) => markHtml({ kind: 'dot', color: k }))}
         <label class="field">Note<textarea name="text" rows="3" maxlength="${NOTE_CHARS}">${esc(form.text)}</textarea></label><label class="field">Leads to<select name="to">${pick(form.to)}</select></label>
         ${dm ? `<label class="chk"><input type="checkbox" name="open"${form.open ? ' checked' : ''}> Players can see it</label>` : ''}<label class="chk"><input type="checkbox" name="free"${form.free ? ' checked' : ''}> ${dm ? 'Players' : 'Others'} can move it</label>
-        <p class="hint">Drag the pin to put it elsewhere.${dm ? '' : ' Everyone in the party can see it and its note.'}</p><div class="actions"><button type="submit" class="btn primary">Save</button><button type="button" class="btn" data-a="cancel">Cancel</button></div></form>`;
+        <p class="hint">Drag the pin to move it.${dm ? '' : ' Everyone in the party can see it and its note.'}</p><div class="actions"><button type="submit" class="btn primary">Save</button><button type="button" class="btn" data-a="cancel">Cancel</button></div></form>`;
     }
     const p = find(open);
     if (!p) return '';
@@ -113,18 +119,29 @@ export function renderMap(main, id, pinId) {
     if (drag) return; // drawn when it is let go
     set('head', root.querySelector('.maphead'), headHtml());
     set('pins', box, pinsHtml());
-    set('list', root.querySelector('.pinlist'), listHtml());
+    set('hint', hint, hintHtml());
+    hint.hidden = !hint.innerHTML;
+    set('list', list, listHtml());
+    list.hidden = !list.innerHTML;
     if (!(form && card.querySelector('form'))) set('card', card, cardHtml());
     card.hidden = !card.innerHTML;
     card.classList.toggle('slim', !!placing);
     el.classList.toggle('placing', !!placing);
   };
+  let had = false; // a card was there
   const redo = () => {
     was.card = undefined;
     if (form) card.innerHTML = '';
     draw();
     const p = form || find(open);
-    if (p) card.classList.toggle('right', stage.screen(p.x * m.w, p.y * m.h)[0] < el.clientWidth / 2); // beside the pin, not on it
+    if (!p && had) stage.settle();
+    had = !!p;
+    if (!p) return;
+    // the pin stays in view: beside the card, or above it on a phone
+    const [s, c, h] = [el, card, root.querySelector('.maphead')].map((x) => x.getBoundingClientRect());
+    const sheet = narrow.matches;
+    const under = sheet || stage.screen(p.x * m.w, p.y * m.h)[0] < h.right - s.left + 30;
+    stage.clear(p.x * m.w, p.y * m.h, { l: 60, r: (sheet ? s.right : c.left) - s.left - 60, t: (under ? h.bottom - s.top : 0) + 34, b: (sheet ? c.top - s.top : s.height) - 60 });
   };
   const go = (x) => { const p = find(x); open = x; stage.show(p.x * m.w, p.y * m.h, 0.8); redo(); };
   draw();
@@ -135,13 +152,6 @@ export function renderMap(main, id, pinId) {
     movePin(p.id, x, y);
     toast(`Moved <b>${esc(nameOf(p))}</b>.`, () => { movePin(p.id, p.x, p.y); if (root.isConnected) redo(); });
   };
-  // The pin and its form or card, both in view. The map gets smaller first where they are below each other (style.css)
-  const reveal = () => {
-    if (getComputedStyle(card).position === 'absolute') { el.scrollIntoView({ block: 'nearest' }); return; }
-    if (!form) { card.scrollIntoView({ block: 'nearest' }); return; }
-    el.scrollIntoView({ block: 'start' });
-    requestAnimationFrame(() => requestAnimationFrame(() => { if (form) stage.show(form.x * m.w, form.y * m.h); }));
-  };
   // at: where, 0 to 1 each way. Typing starts at once, but not where that opens a keyboard over the map
   const putDown = (at, typing) => {
     if (!at) return;
@@ -151,7 +161,6 @@ export function renderMap(main, id, pinId) {
     }
     placing = null;
     redo();
-    reveal();
     if (form && typing) card.querySelector('[name=label]').focus({ preventScroll: true });
   };
 
@@ -167,7 +176,7 @@ export function renderMap(main, id, pinId) {
   // Right-click, or a finger held still, puts a pin there
   let hold = 0;
   let start = null;
-  const free = () => !form && !placing && !drag;
+  const free = () => member && !form && !placing && !drag;
   el.addEventListener('contextmenu', (ev) => {
     ev.preventDefault();
     if (ev.pointerType !== 'touch' && free() && !ev.target.closest('.zoom, .pin')) putDown(stage.place(ev), true);
@@ -247,20 +256,22 @@ export function renderMap(main, id, pinId) {
     const on = ev.target.checked;
     saveMap({ ...map(), shown: on });
     const n = pins(id).filter((p) => !p.open).length;
-    toast(on ? `Players can now see this map${n ? `, without ${n === 1 ? 'the hidden pin' : `the ${n} hidden pins`}` : ''}.` : 'The map is hidden again.');
+    toast(on ? `Players can now see this map${n ? `, but not ${n === 1 ? 'the hidden pin' : `the ${n} hidden pins`}` : ''}.` : 'The map is hidden again.');
     redo();
   });
   root.addEventListener('click', async (ev) => {
     const to = ev.target.closest('[data-go]')?.dataset.go;
-    if (to && !form && find(to)) { placing = null; go(to); el.scrollIntoView({ block: 'nearest' }); return; }
+    if (to && !form && find(to)) { placing = null; if (narrow.matches) listed = false; go(to); return; }
     const a = ev.target.closest('button[data-a]')?.dataset.a;
     if (!a) return;
     const p = find(open);
     if (!p && ['move', 'change', 'reveal', 'del'].includes(a)) return; // gone meanwhile
-    if (a === 'add') { form = null; placing = 'new'; open = null; el.scrollIntoView({ block: 'nearest' }); }
+    if (a === 'add') { form = null; placing = 'new'; open = null; }
+    if (a === 'list') { listed = !listed; if (listed && narrow.matches && !form) open = null; }
+    if (narrow.matches && a !== 'list') listed = false; // no room for both
     if (a === 'stop') placing = null;
     if (a === 'cancel') form = null;
-    if (a === 'move') { placing = p.id; el.scrollIntoView({ block: 'nearest' }); }
+    if (a === 'move') placing = p.id;
     if (a === 'close') open = null;
     if (a === 'change') form = { ...p };
     if (a === 'reveal') { savePin({ ...p, open: !p.open }); toast(p.open ? 'Hidden from players.' : map().shown ? 'Players can see it now.' : 'Players see it once they can see this map.'); }
@@ -271,7 +282,6 @@ export function renderMap(main, id, pinId) {
       toast(`Removed <b>${esc(nameOf(p))}</b>.`, p.mine ? () => { savePin(p); if (root.isConnected) redo(); } : null);
     }
     redo();
-    if (a === 'change') reveal();
   });
   return m.name;
 }
@@ -279,13 +289,13 @@ export function renderMap(main, id, pinId) {
 /* ---------- a new one, or another name or picture ---------- */
 
 export function renderMapForm(main, id) {
-  if (!isDM()) { main.innerHTML = `${worldNav('maps')}<p class="empty">Only the DM adds maps.</p>`; return 'Not found'; }
+  if (!isDM()) { main.innerHTML = `${worldNav('maps')}<p class="empty">Only the DM can add maps.</p>`; return 'Not found'; }
   const m = id && maps().find((x) => x.id === id && !x.src); // the campaign's own map stays as it is
   if (id && !m) { main.innerHTML = `${worldNav('maps')}<p class="empty">This map isn't here.</p>`; return 'Not found'; }
   let pic = null; // {blob, url, w, h}
   main.innerHTML = `${worldNav('maps')}<form class="write"${m ? '' : ' data-draft'}><label class="field">Name<input name="name" value="${esc(m?.name || '')}" maxlength="80" required autocomplete="off"></label>
     <div class="mapnew">${m ? mapPic(m) : ''}</div><label class="btn file" tabindex="0">${m ? 'Choose another picture' : 'Choose a picture'}<input type="file" accept="image/*" hidden></label>
-    <p class="hint">It is scaled down to 2,200 pixels or less. Make a map of its own for a city or a house, and put a pin on this one that opens it.</p>
+    <p class="hint">Large pictures are scaled down to 2,200 pixels. For a city or a house, make a separate map and add a pin here that opens it.</p>
     <label class="chk"><input type="checkbox" name="shown"${m?.shown ? ' checked' : ''}> Players can see this map</label>
     <div class="actions more"><button type="submit" class="btn primary">Save</button><a class="btn" href="${m ? hrefOf(esc(id)) : `${WORLD}/maps`}">Cancel</a>${m ? `<button type="button" class="btn" id="del">${icon('x')}Delete</button>` : ''}</div></form>`;
   fillPics(main);
@@ -327,7 +337,7 @@ export function renderMapForm(main, id) {
     toast(m ? 'Saved.' : 'Saved. Now add pins.');
   });
   form.querySelector('#del')?.addEventListener('click', async () => {
-    if (!await ask({ title: `Delete ${m.name}?`, text: 'This also deletes its pins. Pages stay. You can\'t undo this.', ok: 'Delete', danger: true })) return;
+    if (!await ask({ title: `Delete ${m.name}?`, text: 'This also deletes its pins. Your pages stay. You can\'t undo this.', ok: 'Delete', danger: true })) return;
     removeMap(id);
     if (form.isConnected) swapTo(`${WORLD}/maps`);
   });

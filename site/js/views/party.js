@@ -13,8 +13,8 @@ import { fillPics } from '../images.js';
 
 const ERRORS = { offline: 'Can\'t reach the server. Check your connection and try again.', code: 'No party has that code.', name: 'Names need 2 to 30 characters.',
   full: 'That party is full, or you\'re in too many parties.', session: 'You\'ve been signed out. Sign in again.', big: 'That was too long to share.',
-  worldfull: 'This campaign has as many pages as fit. Delete one, and the rest will be saved.',
-  image: 'This browser can\'t open that file. Try a JPEG or PNG.', bigpic: 'That picture doesn\'t get small enough. Try another one.', imagesfull: 'There is no room for more pictures. Remove one first.' };
+  worldfull: 'This campaign has no room for more pages. Delete one, and the rest will be saved.',
+  image: 'This browser can\'t open that file. Try a JPEG or PNG.', bigpic: 'That picture is too big, even after shrinking it. Try another one.', imagesfull: 'There is no room for more pictures. Remove one first.' };
 export const errorText = (e) => esc(ERRORS[e] || 'Something went wrong on the server. Try again in a few minutes.');
 
 export function member(x) {

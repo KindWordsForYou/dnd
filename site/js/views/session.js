@@ -20,14 +20,14 @@ function fightButton(name) {
   const want = FIGHT.exec(name)?.[1].toLowerCase();
   if (!want) return undefined;
   const x = Object.values(encounters.all()).find((e) => plain(e.name).toLowerCase() === want);
-  return x ? `<button type="button" class="chip go" data-fight="${esc(x.id)}">Start ${esc(x.name)}</button>` : `${esc(name)} <span class="dim">(no saved fight has this name)</span>`;
+  return x ? `<button type="button" class="chip go" data-fight="${esc(x.id)}">Start ${esc(x.name)}</button>` : `${esc(name)} <span class="dim">(no saved fight with this name)</span>`;
 }
 
 function readHtml(list) {
   const x = list.find((y) => y.id === ui.id) || nextUp(list);
   const hidden = pages().filter((p) => !p.shown);
   const more = hidden.length ? section('planner/hidden', 'Pages to show', String(hidden.length), hidden.map((p) => `<div class="line"><span><a href="#/e/campaign/page-${esc(p.id)}">${esc(p.name)}</a></span><button type="button" class="chip" data-show="${esc(p.id)}" aria-label="Show ${esc(p.name)} to the players">Show</button></div>`).join('')) : '';
-  if (!x) return `<div class="char"><p class="empty">Write down what you want at hand while you play: what to read aloud, what can happen, which fights are ready. Only you can see it.</p><div class="actions"><button type="button" class="btn primary" data-a="new">Write session notes</button></div>${more}</div>`;
+  if (!x) return `<div class="char"><p class="empty">Write down what you want at hand during the session, like text to read aloud, what might happen and which fights are ready. Only you can see your notes.</p><div class="actions"><button type="button" class="btn primary" data-a="new">Write session notes</button></div>${more}</div>`;
   return `<div class="char">${list.length > 1 ? `<label class="subpick"><span class="sr">Session</span><select data-session>${list.map((y) => `<option value="${esc(y.id)}"${y === x ? ' selected' : ''}>${esc(nameOf(y))}</option>`).join('')}</select></label>` : ''}
     <h3 class="sname">${esc(nameOf(x))}</h3>${x.day && x.title ? `<p class="metaline">${esc(dateText(x.day))}</p>` : ''}
     <div class="content told" data-of="${esc(x.id)}">${writtenHtml(x.text, { special: fightButton, checks: true }) || '<p class="hint">Nothing written yet.</p>'}</div>

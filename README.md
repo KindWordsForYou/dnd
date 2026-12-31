@@ -101,7 +101,7 @@ World (`#/campaign/world`) holds the campaign's pages, maps, timeline and connec
 ("lives in", "parent of" or any other words), and a part only the DM sees. "Belongs here", "Mentioned in" and the family tree are
 filled from those. Maps are uploaded pictures with pins that open pages or other maps. The picture on the page "Map" in
 `campaign/aphios.md` is there as a map from the start, in every party; everyone sees it, only its pins can be hidden. Players place pins with notes as well (right-click, or hold a finger on the
-map); everyone sees those at once. A pin can be dragged by whoever placed it, and by all if it is set so. The rest of the DM's pages, maps, pins and events reach players once
+map); everyone sees those at once. A map fills the window; the campaign's own one is also on the home page, with or without a party. A pin can be dragged by whoever placed it, and by all if it is set so. The rest of the DM's pages, maps, pins and events reach players once
 the DM shows them. What is hidden, the DM's part of a page and secret relations never leave the server for them.
 
 The DM's pages and pictures are kept apart from what a fight changes, and a phone only asks for them when they changed. Pictures

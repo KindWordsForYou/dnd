@@ -6,10 +6,14 @@ import { esc } from '../util.js';
 import * as C from '../character.js';
 import { party, front } from '../party.js';
 import { nextText } from '../journal.js';
+import { maps } from '../atlas.js';
 
 // The group's own campaign, one rule group per subdivision (built from scraper/campaign.py, plus the DM's pages from party.js).
 export const CAMPAIGN = ['Lore', 'Gods', 'Nations', 'Cities', 'Regions', 'People'].map((g) => [g, `#/list/rule/${g}`]);
 const hasCampaign = (g) => (store.byType.get('rule') || []).some((e) => e.group === g && e.id.startsWith('campaign/'));
+
+// The only map at once, or the list of them
+const mapLink = () => { const all = maps(); return !all.length ? [] : all.length > 1 && party() ? [['Maps', '#/campaign/world/maps']] : [['Map', `#/campaign/world/map/${all[0].id}`]]; };
 
 const LOOKUP = [['Spells', '#/list/spell'], ['Items', '#/list/item'], ['Monsters', '#/list/monster'],
   ['Conditions', '#/list/rule/Conditions'], ['Rules Glossary', '#/list/rule/Glossary'], ['Unearthed Arcana', '#/list/rule/Unearthed Arcana']];
@@ -18,7 +22,7 @@ const OPTIONS = [['Classes', '#/list/class'], ['Class Features', '#/list/feature
 export const SECTIONS = [...LOOKUP, ...TABLE, ...OPTIONS, ['Search', '#/search'], ['Settings', '#/settings']];
 
 // Sections by what they are for: [title, [[name, href]]]. Home and the menu show the same groups. A party's name is what its DM typed: escape names.
-export const groups = () => [['Look up', LOOKUP], ['At the table', TABLE], ['Campaign', [...(party() ? [[party().name, '#/campaign']] : []), ...CAMPAIGN.filter(([g]) => hasCampaign(g))]], ['Character options', OPTIONS]]
+export const groups = () => [['Look up', LOOKUP], ['At the table', TABLE], ['Campaign', [...(party() ? [[party().name, '#/campaign']] : []), ...mapLink(), ...CAMPAIGN.filter(([g]) => hasCampaign(g))]], ['Character options', OPTIONS]]
   .filter(([, list]) => list.length);
 
 const SHOWN = 4; // characters on the home page

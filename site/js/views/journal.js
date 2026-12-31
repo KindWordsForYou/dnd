@@ -30,7 +30,7 @@ export function linkHelper(main, area, more = []) {
     area.focus();
   });
 }
-export const linkBox = '<label class="field">Link to something<input type="search" data-link placeholder="A place, person, item or spell" autocomplete="off"></label><div class="checks" id="linkhits"></div><p class="hint">Use **bold**, *italic*, # for a heading and - for a list. Campaign names become links by themselves.</p>';
+export const linkBox = '<label class="field">Link to something<input type="search" data-link placeholder="A place, person, item or spell" autocomplete="off"></label><div class="checks" id="linkhits"></div><p class="hint">Use **bold**, *italic*, # for a heading and - for a list. Names from your campaign turn into links automatically.</p>';
 
 export function renderJournal(main, id, rest) {
   if (id === 'new') { // [character]: made on the spot, so Back never loses text
@@ -76,7 +76,7 @@ function renderAll(main) {
       ${j.text ? `<div class="sub">${esc(j.text.replace(/\[\[([^\]|]+)(?:\|[^\]]+)?\]\]/g, '$1').replace(/[#*]/g, '').slice(0, 120))}</div>` : ''}</a></div>`).join('')
       || `<p class="empty">${s ? 'No matches.' : 'No entries yet. Write down what happened after a session.'}</p>`;
   };
-  main.innerHTML = `<div class="actions"><a class="btn primary" href="#/journal/new">New entry</a></div>${party() ? '<p class="hint">Only you can read these. What everyone should read goes into <a href="#/campaign/journal">the party\'s journal</a>.</p>' : ''}
+  main.innerHTML = `<div class="actions"><a class="btn primary" href="#/journal/new">New entry</a></div>${party() ? '<p class="hint">Only you can read these. To share something with everyone, write it in <a href="#/campaign/journal">the party\'s journal</a>.</p>' : ''}
     <input type="search" class="psearch" placeholder="Search the journal" aria-label="Search the journal" autocomplete="off" value="${esc(q)}"><div id="rows">${list()}</div>`;
   main.querySelector('.psearch').addEventListener('input', (ev) => { q = ev.target.value; main.querySelector('#rows').innerHTML = list(); });
   return 'Journal';

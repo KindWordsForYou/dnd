@@ -162,7 +162,8 @@ Each step can be used by itself. Sizes compare the steps with each other.
 - **Done when** revealing a pin makes it appear on a player's phone.
 - Maps may be larger than other pictures: 2,200 pixels and about 520 KB. A pin leads to a page or to another map.
 - The campaign's own map (the picture on the page "Map" in `campaign/aphios.md`) is there by default, without an upload. Its pins belong to the party, like all others.
-- Players place pins too, seen by everyone at once. Right-click or hold a finger to place, drag to move, with an icon, a color and a note. A list under the map finds pins and hides whole kinds.
+- Players place pins too, seen by everyone at once. Right-click or hold a finger to place, drag to move, with an icon, a color and a note. A map fills the window, with its title, the pin's card and the list floating on it. It opens from the home page and the menu, also without a party (then only to look at).
+- The list finds pins and hides whole kinds.
 - The DM can remove a player's pin but not change it. The server takes a move of someone else's pin only if it is marked as movable, and only if nothing but its place changed.
 
 ### 7. Tree, timeline, graph (medium): built

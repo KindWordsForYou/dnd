@@ -45,7 +45,7 @@ function sectionHtml(g) {
     const start = plain(x.text);
     return `<li><a href="${HOME}/${esc(x.id)}">${esc(nameOf(x))}</a><span class="by">${esc([g === BOOK[0] && x.title && dateText(x.day), x.by].filter(Boolean).join(', '))}${n ? `, ${n} remark${n > 1 ? 's' : ''}` : ''}</span>
         ${start ? `<p>${esc(start.length > 130 ? `${start.slice(0, 130).replace(/\s+\S*$/, '')}…` : start)}</p>` : ''}</li>`;
-  }).join('')}</ol>` : '<p class="hint">Nothing here yet. Everyone in the party can write, and everyone can read it.</p>'}</section></div>`;
+  }).join('')}</ol>` : '<p class="hint">Nothing here yet. Everyone in the party can read the journal and add to it.</p>'}</section></div>`;
 }
 
 const said = new Map(); // remarks being typed: entry -> text
@@ -144,7 +144,7 @@ export function renderBook(main, a, b) {
 async function confirmDelete(x) {
   if (!x) return;
   const n = remarks(x.id).length;
-  if (!await ask({ title: `Delete ${nameOf(x)}?`, text: `This deletes it for everyone${n ? `, with ${n === 1 ? 'the remark' : `the ${n} remarks`} on it` : ''}. You can't undo this.`, ok: 'Delete', danger: true })) return;
+  if (!await ask({ title: `Delete ${nameOf(x)}?`, text: `This deletes it for everyone${n ? `, including ${n === 1 ? 'the remark' : `the ${n} remarks`} on it` : ''}. You can't undo this.`, ok: 'Delete', danger: true })) return;
   removeLog(x.id);
   setDraft(x.id, null);
   document.querySelector('.book form')?.removeAttribute('data-draft');
@@ -156,7 +156,7 @@ function renderWrite(main, id, x) {
   const dated = hasCalendar() || events().length > 0 || d.when;
   main.innerHTML = `${campaignTabs('journal')}<form class="write"><label class="field">Title<input name="title" value="${esc(d.title)}" maxlength="120" autocomplete="off"></label>
     <div class="numbers"><label>Section<select name="group">${BOOK.map((g) => `<option${g === d.group ? ' selected' : ''}>${g}</option>`).join('')}</select></label><label data-day>Date<input type="date" name="day" value="${esc(d.day)}"></label></div>
-    ${dated ? `<fieldset data-day><legend>When it was in the world</legend>${dateFields(calendar(), d.when)}</fieldset>` : ''}
+    ${dated ? `<fieldset data-day><legend>Date in the world</legend>${dateFields(calendar(), d.when)}</fieldset>` : ''}
     ${asOptions(d.as) ? `<label class="field">Written by<select name="as">${asOptions(d.as)}</select></label>` : ''}
     <label class="field">Text<textarea name="text" rows="14" maxlength="${LOG_CHARS}">${esc(d.text)}</textarea></label>${linkBox}
     <p class="hint">Everyone in the party can read it once you save. Until then it stays on this device.</p>
@@ -180,7 +180,7 @@ function renderWrite(main, id, x) {
     const was = drafts().find((y) => y.id === id);
     setDraft(id, null);
     swapTo(x ? `${HOME}/${id}` : hrefOf(f.group.value));
-    if (was?.title.trim() || was?.text.trim()) toast(x ? 'Changes dropped.' : 'Draft discarded.', () => { setDraft(id, was); swapTo(`${HOME}/${id}/edit`); });
+    if (was?.title.trim() || was?.text.trim()) toast(x ? 'Changes discarded.' : 'Draft discarded.', () => { setDraft(id, was); swapTo(`${HOME}/${id}/edit`); });
   });
   form.querySelector('[data-a=del]')?.addEventListener('click', () => confirmDelete(x));
   linkHelper(main, f.text, logs().filter((y) => y.id !== id && !findEntry(nameOf(y))).map((y) => ({ name: nameOf(y), id: '', label: 'Journal' })));

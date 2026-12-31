@@ -714,7 +714,6 @@ dialog.bigpic { max-width: 96vw; max-height: 96dvh; padding: 0; overflow: visibl
 .mapcard img { display: block; width: 100%; aspect-ratio: 3 / 2; object-fit: cover; background: var(--sunk); }
 .mapcard > span { display: flex; justify-content: space-between; align-items: center; gap: .6rem; padding: .55rem .8rem; }
 .mapcard b { color: var(--accent); font: 400 1.25rem/1.15 var(--head); overflow-wrap: anywhere; }
-.maphead .detail-head { margin-bottom: .5rem; }
 .mapbox { position: relative; }
 .stage { position: relative; height: calc(100dvh - var(--top) - var(--tabs-h) - var(--safe-b) - 17rem); min-height: 21rem; overflow: hidden; border: 1.5px solid var(--line); border-radius: var(--r); background: var(--sunk); cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .stage:active { cursor: grabbing; }
@@ -758,9 +757,39 @@ dialog.bigpic { max-width: 96vw; max-height: 96dvh; padding: 0; overflow: visibl
 .signs label:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 1px; }
 .signs input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
 .signs i { width: 18px; height: 18px; border-radius: 50%; background: var(--c); }
-/* on a phone the form is below the map: both have to fit */
-@media (max-width: 699.98px) { .mapbox:has(form) .stage { height: 15rem; min-height: 0; scroll-margin-top: calc(var(--top) + 3.4rem); } }
-.pinkinds { columns: 15rem; }
+.stage.glide :is(.layer, .pin) { transition: transform 260ms var(--ease-out); }
+
+/* one map: it fills the window, and everything else floats on it */
+.fullmap { position: fixed; inset: var(--top) 0 calc(var(--tabs-h) + var(--safe-b)); z-index: 3; }
+body:has(.fullmap) { overflow: hidden; }
+body:has(.fullmap) :is(.tabs.few, .wnav) { display: none; }
+@media (min-width: 1000px) { body:has(.fullmap) #menu { display: none; } }
+.fullmap .stage { height: 100%; min-height: 0; border: 0; border-radius: 0; }
+.fullmap .stage:focus-visible { outline-offset: -4px; }
+.fullmap :is(.maphead, .pinlist, .card, .maphint) { border: 1.5px solid var(--line); border-radius: var(--r); background: var(--surface); box-shadow: var(--float); }
+.hud { position: absolute; top: 12px; left: 12px; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; width: min(24rem, calc(100% - 24px)); max-height: calc(100% - 24px); pointer-events: none; }
+.hud > * { pointer-events: auto; }
+.maphead { padding: .55rem .7rem .7rem; }
+.maphead h2 { margin: 0 0 .45rem; font-size: 1.5rem; }
+.maphead .links { margin: 0 0 .4rem; }
+.maphead .actions { margin: 0; }
+.pinlist { min-height: 0; min-width: 15rem; max-width: 100%; padding: .6rem .8rem 0; overflow-y: auto; overscroll-behavior: contain; }
+.maphint { position: absolute; bottom: 12px; left: 12px; max-width: calc(100% - 13.5rem); margin: 0; padding: .4rem .75rem; }
+.finger { display: none; }
+@media (hover: none) { .finger { display: inline; } .mouse { display: none; } }
+.fullmap .card { position: absolute; top: 12px; right: 12px; z-index: 4; width: 21rem; max-height: calc(100% - 84px); margin: 0; overflow-y: auto; overscroll-behavior: contain; }
+.fullmap .card .chk { display: flex; }
+.fullmap .card form .actions { position: sticky; bottom: -1rem; margin: .4rem -1rem -1rem; padding: .6rem 1rem 1rem; background: var(--surface); }
+.fullmap .card.slim { inset: auto auto 12px 50%; width: max-content; max-width: calc(100% - 24px); transform: translateX(-50%); }
+@media (max-width: 699.98px) {
+  .hud { top: 8px; left: 8px; width: calc(100% - 16px); max-height: 60%; }
+  .maphead { padding: .35rem .55rem .5rem; }
+  .maphead h2 { margin-bottom: .3rem; font-size: 1.25rem; }
+  .fullmap .card { inset: auto 8px 8px; width: auto; max-height: 56%; }
+  .fullmap:has(.card:not([hidden])) .zoom { display: none; }
+  .maphint { left: 8px; bottom: 8px; font-size: .95rem; }
+  body:has(.fullmap) #toast { inset: calc(var(--top) + 7.2rem) 0 auto; }
+}
 .pinkinds section { break-inside: avoid; margin-bottom: .8rem; }
 .pinkinds ul { margin: 0; padding: 0; list-style: none; }
 .pinkinds .linkbtn { display: inline-flex; align-items: center; gap: .5rem; text-align: left; }
@@ -802,8 +831,6 @@ dialog.bigpic { max-width: 96vw; max-height: 96dvh; padding: 0; overflow: visibl
   .age > .gap::after { border-top-style: dotted; }
   .atlas { grid-template-columns: minmax(0, 1fr) 15rem; }
   .mapbox .card { position: absolute; top: 10px; left: 10px; z-index: 3; width: min(21rem, calc(100% - 20px)); max-height: calc(100% - 20px); margin: 0; overflow-y: auto; box-shadow: var(--float); }
-  .mapbox .card.right { left: auto; right: 10px; max-height: calc(100% - 76px); }
-  .mapbox .card.slim { inset: auto auto 10px 10px; width: auto; max-height: none; }
 }
 @media (min-width: 1000px) { .atlas { grid-template-columns: minmax(0, 1fr) 18rem; } }
 @media (min-width: 1200px) {

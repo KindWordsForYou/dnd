@@ -32,7 +32,7 @@ export function renderGraph(main) {
     main.innerHTML = `${worldNav('graph')}<div class="world mapview">${groups.length ? `<div class="checks groups" role="group" aria-label="Sections">${groups.map((g) => `<button type="button" class="chip g-${g}" data-group="${g}" aria-pressed="${!off.has(g)}"><i></i>${g}</button>`).join('')}</div>` : ''}
       ${nodes.length ? `<div class="mapbox"><div class="stage graph" tabindex="0" role="group" aria-label="Connections. Arrow keys move it, plus and minus zoom."><div class="layer" style="width:${w}px;height:${h}px"><svg viewBox="0 0 ${w} ${h}" aria-hidden="true">${edges.map((e) => { const [x1, y1] = p(e.a); const [x2, y2] = p(e.b); return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" class="${e.kind ? '' : 'soft'}${e.dm ? ' dm' : ''}" data-a="${esc(e.a)}" data-b="${esc(e.b)}"/>`; }).join('')}</svg></div>
         <div class="pins">${nodes.map((e) => { const [x, y] = p(e.id); return `<button type="button" class="pin node g-${e.group}${e.hidden ? ' dm' : ''}" data-node="${esc(e.id)}" style="--px:${x};--py:${y}"><i></i><span>${esc(e.name)}</span></button>`; }).join('')}</div>${zoomButtons}</div><div class="card" hidden></div></div>
-      <p class="hint">Tap a page to see what it is connected with. Thin lines are mentions.</p>` : '<p class="empty">Nothing to connect yet. Pages appear here with their relations and the pages they mention.</p>'}</div>`;
+      <p class="hint">Tap a page to see its connections. Thin lines are mentions.</p>` : '<p class="empty">Nothing to connect yet. Pages appear here with their relations and the pages they mention.</p>'}</div>`;
     const root = main.querySelector('.mapview');
     watch(root, key, draw);
     const el = root.querySelector('.stage');
@@ -52,7 +52,7 @@ export function renderGraph(main) {
       const say = (e) => (!e.kind ? (e.a === id ? `mentions ${name(e.b)}` : `mentioned by ${name(e.a)}`) : e.a === id ? `${e.kind} ${name(e.b)}` : `${name(e.a)} ${e.kind} this`);
       const me = nodes.find((e) => e.id === id);
       card.innerHTML = `<button type="button" class="rm" data-close aria-label="Close">${icon('x')}</button><h3>${esc(me.name)}</h3><p class="dim">${esc(me.group)}${me.hidden ? ', hidden from players' : ''}</p>
-        ${mine.length ? `<ul>${mine.map((e) => `<li><button type="button" class="linkbtn" data-to="${esc(e.a === id ? e.b : e.a)}">${esc(say(e))}</button>${e.dm ? ' <span class="tag only">Only you</span>' : ''}</li>`).join('')}</ul>` : '<p>Not connected with anything yet.</p>'}
+        ${mine.length ? `<ul>${mine.map((e) => `<li><button type="button" class="linkbtn" data-to="${esc(e.a === id ? e.b : e.a)}">${esc(say(e))}</button>${e.dm ? ' <span class="tag only">Only you</span>' : ''}</li>`).join('')}</ul>` : '<p>No connections yet.</p>'}
         <div class="actions"><a class="btn primary" href="#/e/${esc(id)}">Open the page</a></div>`;
     };
     el.addEventListener('click', (ev) => { if (ev.target.closest('.zoom')) return; const id = ev.target.closest('[data-node]')?.dataset.node; choose(id && id !== open ? id : null); });

@@ -10,7 +10,7 @@ import { errorText } from './party.js';
 import { renderPlanner } from './planner.js';
 import { renderBook, nameOf } from './book.js';
 import { renderWorld } from './world.js';
-import { maps } from '../atlas.js';
+import { maps, ownMap } from '../atlas.js';
 import { shareInvite } from './join.js';
 import { redraw, toast } from './charui.js';
 
@@ -47,11 +47,11 @@ function frontHtml(p) {
   const own = Object.values(getChars()).some((c) => c.levels?.length && !isShared(c.id));
   return `${campaignTabs('')}<div class="campaign">${hero(f)}
     <div class="lead"><div class="telling"><h2>${esc(p.name)}</h2>
-      ${f.text ? `<div class="content syn">${writtenHtml(f.text)}</div>` : p.dm ? '<p class="syn dim">Tell your players where the story stands: a few sentences, a picture and the date you meet next.</p>' : ''}
+      ${f.text ? `<div class="content syn">${writtenHtml(f.text)}</div>` : p.dm ? '<p class="syn dim">Tell your players where the story stands. You can also add a picture and the date of your next session.</p>' : ''}
       ${p.dm ? `<div class="actions more"><button type="button" class="btn${f.text ? '' : ' primary'}" data-a="edit">Edit this page</button></div>` : ''}</div>
       <section class="next"><span class="lbl">Next session</span>${when ? `<b>${esc(when)}</b><span class="dim">${esc([inDays(f.next.day), f.next.note].filter(Boolean).join('. '))}</span>` : '<b>No date yet</b>'}</section>
       <section class="heroes"><h3>The party</h3>${all.length ? `<div class="party">${all.map(card).join('')}</div>` : '<p class="hint">Nobody has shared a character yet.</p>'}
-        <p class="links"><a href="#/party">${own ? 'Share a character' : p.dm ? 'Hit Points and sending things' : 'Hit Points and conditions'}</a></p><button type="button" class="btn" data-a="invite">Invite a player</button></section>
+        <p class="links"><a href="#/party">${own ? 'Share a character' : p.dm ? 'See Hit Points and send things' : 'See Hit Points and conditions'}</a></p><button type="button" class="btn" data-a="invite">Invite a player</button></section>
       <section class="feed"><h3>Lately</h3>${news.map((x) => `<div class="line"><span><a href="${esc(x.href)}">${esc(x.name)}</a><br><span class="dim">${x.made === x.at ? 'New' : 'Changed'}, ${esc(inDays(today(new Date(x.at))).toLowerCase() + x.note)}</span></span></div>`).join('')
         || `<p class="hint">${p.dm ? 'Pages you show to your players and new journal entries appear here.' : 'Pages from the DM and new journal entries appear here.'}</p>`}</section></div></div>`;
 }
@@ -64,7 +64,7 @@ function editHtml(p) {
     <div class="heroedit"><label class="btn file" tabindex="0">${has ? 'Choose another picture' : 'Choose a picture'}<input type="file" accept="image/*" hidden></label>${has ? '<button type="button" class="btn" data-a="nopic">Remove picture</button>' : ''}</div>
     <div class="lead"><div class="telling"><h2>${esc(p.name)}</h2>
       <label class="field">Where the story stands<textarea name="text" rows="7" maxlength="3500">${esc(f.text)}</textarea></label>
-      <p class="hint">Use **bold**, *italic* and - for a list. Campaign names become links by themselves.</p>
+      <p class="hint">Use **bold**, *italic* and - for a list. Names from your campaign turn into links automatically.</p>
       <fieldset><legend class="lbl">Color</legend><div class="swatches">${TINTS.map((t) => `<label class="swatch" data-tint="${t}"><input type="radio" name="tint" value="${t}"${t === edit.tint ? ' checked' : ''}>${t[0].toUpperCase()}${t.slice(1)}</label>`).join('')}</div></fieldset></div>
       <section class="next"><span class="lbl">Next session</span><label class="field">Day<input type="date" name="day" value="${esc(n.day)}"></label><label class="field">Time<input type="time" name="time" value="${esc(n.time)}"></label>
         <label class="field">Note<input name="note" maxlength="120" value="${esc(n.note)}" placeholder="Where, or what to bring" autocomplete="off"></label></section>
@@ -143,6 +143,7 @@ function renderFront(main) {
 }
 
 export function renderCampaign(main, tab, a, b, c) {
+  if (!party() && tab === 'world' && a === 'map' && b === ownMap()?.id && !c) return renderWorld(main, a, b);
   if (!party()) {
     main.innerHTML = `<p class="empty">${!accountsOn() ? 'Campaigns need accounts, and those aren\'t set up on this site yet.' : !account() ? 'See your party, the next session and what the DM hands out. <a href="#/account">Sign in</a> to start.' : 'You aren\'t in a party yet. <a href="#/party">Start or join one</a>.'}</p>`;
     return 'Campaign';

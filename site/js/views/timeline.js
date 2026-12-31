@@ -31,7 +31,7 @@ function listHtml() {
         ${isDM() && !x.session ? `<div class="tools"><button type="button" data-show="${esc(x.id)}">${x.shown ? 'Hide from players' : 'Show to players'}</button><a class="chip" href="${HERE}/${esc(x.id)}" aria-label="Edit ${esc(x.title)}">Edit</a></div>` : ''}</li>`;
   }).join('');
   return `${worldNav('timeline')}<div class="world">${isDM() ? `<div class="actions"><a class="btn${all.length ? '' : ' primary'}" href="${HERE}/new">New event</a><a class="btn" href="${HERE}/calendar">Calendar</a></div>` : ''}
-    ${all.length ? `<ol class="age" tabindex="0" aria-label="Timeline">${items}</ol>` : `<p class="empty">${isDM() ? 'Add what happened in your world and when. Sessions from the journal appear here too, once their entry says which day it was.' : 'Nothing here yet. Events appear once the DM shows them.'}</p>`}</div>`;
+    ${all.length ? `<ol class="age" tabindex="0" aria-label="Timeline">${items}</ol>` : `<p class="empty">${isDM() ? 'Add what happened in your world and when. Sessions from the journal also appear here if their entry has a date in the world.' : 'Nothing here yet. Events appear once the DM shows them.'}</p>`}</div>`;
 }
 
 export function renderTimeline(main, id) {
@@ -63,7 +63,7 @@ function renderEvent(main, id) {
   const rules = (store.byType.get('rule') || []).filter((e) => e.id.startsWith('campaign/')).sort(byName);
   main.innerHTML = `${worldNav('timeline')}<form class="write" data-draft><label class="field">What happened<input name="title" value="${esc(x.title)}" maxlength="120" required autocomplete="off"></label>
     ${dateFields(cal, x.date)}<p class="hint">Only the year is needed.</p>
-    <label class="field">More about it<textarea name="text" rows="4" maxlength="3500">${esc(x.text)}</textarea></label>
+    <label class="field">Details<textarea name="text" rows="4" maxlength="3500">${esc(x.text)}</textarea></label>
     <label class="field">Belongs to<select name="to"><option value="">No page</option>${PAGE_GROUPS.map((g) => [g, rules.filter((e) => e.group === g)]).filter(([, l]) => l.length).map(([g, l]) => `<optgroup label="${g}">${l.map((e) => `<option value="${esc(e.id)}"${e.id === x.to ? ' selected' : ''}>${esc(e.name)}</option>`).join('')}</optgroup>`).join('')}</select></label>
     <label class="chk"><input type="checkbox" name="shown"${x.shown ? ' checked' : ''}> Players can see it</label>
     <div class="actions more"><button type="submit" class="btn primary">Save</button><button type="button" class="btn" id="cancel">Cancel</button>${fresh ? '' : `<button type="button" class="btn" id="del">${icon('x')}Delete</button>`}</div></form>`;
@@ -88,9 +88,9 @@ function renderEvent(main, id) {
 
 function renderCalendar(main) {
   const cal = calendar();
-  main.innerHTML = `${worldNav('timeline')}<form class="write" data-draft><label class="field">Months, one on each line, with their days<textarea name="months" rows="12" maxlength="1200">${esc(monthsText(cal))}</textarea></label>
+  main.innerHTML = `${worldNav('timeline')}<form class="write" data-draft><label class="field">Months, one per line, with the number of days<textarea name="months" rows="12" maxlength="1200">${esc(monthsText(cal))}</textarea></label>
     <label class="field">Name of the era<input name="era" value="${esc(cal.era)}" maxlength="40" placeholder="after the first tide" autocomplete="off"></label><p class="hint">Dates read like this: <b id="sample"></b></p>
-    <p class="hint">Dates already entered keep the number of their month, whatever you call it.</p>
+    <p class="hint">If you rename or reorder months, dates you've already entered keep their month number.</p>
     <div class="actions more"><button type="submit" class="btn primary">Save</button><button type="button" class="btn" id="cancel">Cancel</button></div></form>`;
   const form = main.querySelector('form');
   watch(form, () => '', () => {});

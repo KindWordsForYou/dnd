@@ -2,7 +2,7 @@ import { esc } from '../util.js';
 import { portrait, setPortrait, removePortrait, faceHtml } from '../portraits.js';
 import { toast } from './charui.js';
 
-const ERRORS = { image: 'This browser can\'t open that file. Try a JPEG or PNG.', bigpic: 'That picture doesn\'t get small enough. Try another one.' };
+const ERRORS = { image: 'This browser can\'t open that file. Try a JPEG or PNG.', bigpic: 'That picture is too big, even after shrinking it. Try another one.' };
 
 // The portrait on a sheet: a button that opens the dialog below, on whatever page it is
 export const faceButton = (ch) => `<button type="button" class="face" data-portrait="${esc(ch.id)}" aria-label="Portrait of ${esc(ch.name)}: ${portrait(ch.id)?.data ? 'change' : 'add a picture'}">${faceHtml(ch.id)}</button>`;
@@ -14,7 +14,7 @@ function portraitDialog(id, name) {
   const draw = () => {
     const has = !!portrait(id)?.data;
     dlg.innerHTML = `<h3 id="portrait-title">${esc(name)}</h3><div class="face">${faceHtml(id)}</div>
-      <p class="hint">Cut to an upright picture. Everyone in your party sees it once you share this character.</p>
+      <p class="hint">The picture is cropped to an upright shape. Everyone in your party sees it once you share this character.</p>
       <div class="actions"><label class="btn primary file" tabindex="0">${has ? 'Choose another' : 'Choose a picture'}<input type="file" accept="image/*" hidden></label>
         ${has ? '<button type="button" class="btn" data-x="remove">Remove</button>' : ''}<button type="button" class="btn" data-x="close">Close</button></div>`;
   };
@@ -48,5 +48,5 @@ export function startPortraitDialog() {
     const b = ev.target.closest('[data-portrait]');
     if (b) portraitDialog(b.dataset.portrait, b.dataset.name || document.querySelector('.charhead h2')?.textContent || 'Portrait');
   });
-  window.addEventListener('dnd-portrait-error', (ev) => toast(ev.detail === 'imagesfull' ? 'The party has as many pictures as fit, so your portrait stays on your devices.' : 'Your portrait couldn\'t be shared with the party.'));
+  window.addEventListener('dnd-portrait-error', (ev) => toast(ev.detail === 'imagesfull' ? 'The party has no room for more pictures, so your portrait stays on your devices.' : 'Your portrait couldn\'t be shared with the party.'));
 }

@@ -87,7 +87,7 @@ export function renderDetail(main, e, { framed = false } = {}) {
   main.innerHTML = `<div class="detail-head"><h2>${esc(e.name)}</h2>${starBtn(e, getFavorites().has(e.id))}</div>
     <div class="metaline">${esc(m)}${e.source === 'Unknown' ? '' : ` <span class="tag">${esc(e.source)}</span>`}</div>
     ${e.href ? `<p class="links"><a href="${esc(e.href)}">Open in the ${esc(e.classes[0])} page</a></p>` : ''}
-    ${world && ownMap()?.from === e.id ? `<p class="links"><a href="#/campaign/world/map/${ownMap().id}">Open it as a map with pins</a></p>` : ''}
+    ${ownMap()?.from === e.id ? `<p class="links"><a href="#/campaign/world/map/${ownMap().id}">Open as an interactive map</a></p>` : ''}
     ${e.brew && !e.by ? `<p class="links"><a href="#/brew/${esc(e.brew)}">Edit this homebrew</a></p>` : ''}
     ${world ? `<div class="worldbit">${p && isDM() ? `<div class="actions"><a class="btn" href="#/campaign/world/edit/${esc(p.id)}">Edit</a><label class="chk"><input type="checkbox" id="open"${p.shown ? ' checked' : ''}> Players can read this</label></div>` : ''}${p ? topPic(p) + factsHtml(p) : ''}</div>` : actions(e)}
     <div class="content t-${e.type}">${e.html || ''}</div>

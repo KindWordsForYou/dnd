@@ -48,7 +48,7 @@ function listHtml() {
   return `${worldNav('')}<div class="world">${isDM() ? `<div class="actions"><a class="btn primary" href="${WORLD}/new">New page</a></div>` : ''}
     ${open.map((x) => `<p>Not saved yet: <a href="${WORLD}/edit/${esc(x.id)}">${esc(x.name || 'Untitled')}</a></p>`).join('')}
     ${grouped(entries()).map(([g, l]) => `<section class="char"><h3>${g}</h3><div class="worldlist">${l.map((e) => `<a class="wrow" href="#/e/${esc(e.id)}"><span class="thumb">${pics.get(e.page) ? picHtml(pics.get(e.page)) : `<b aria-hidden="true">${esc(e.name.replace(/^The /, '')[0])}</b>`}</span><span>${esc(e.name)}</span>${e.hidden ? '<span class="tag">Hidden</span>' : ''}</a>`).join('')}</div></section>`).join('')
-      || `<p class="empty">${isDM() ? 'Write about a place, a person or a god. Players read a page once you show it.' : 'Nothing here yet. Pages appear once the DM shows them.'}</p>`}</div>`;
+      || `<p class="empty">${isDM() ? 'Write about a place, a person or a god. Players can read a page once you show it to them.' : 'Nothing here yet. Pages appear once the DM shows them.'}</p>`}</div>`;
 }
 function renderList(main) {
   for (const x of drafts.all()) if (![x.name, x.text, x.secret].some((t) => t.trim()) && !x.facts.length && !x.rels.length) drafts.drop(x.id); // started and left empty
@@ -65,7 +65,7 @@ const treeHtml = (cur) => `<nav class="tree" aria-label="Pages">${isDM() ? `<a c
 export function renderWorldPage(main, e) {
   keepUp();
   const id = e.id;
-  main.innerHTML = `${campaignTabs('world')}<div class="world atlas">${treeHtml(id)}<article class="wpage"></article><aside class="side" aria-label="What belongs to it"></aside></div>`;
+  main.innerHTML = `${campaignTabs('world')}<div class="world atlas">${treeHtml(id)}<article class="wpage"></article><aside class="side" aria-label="Related pages"></aside></div>`;
   const article = main.querySelector('article');
   const side = main.querySelector('aside');
   const keep = main.querySelector('.tree');
@@ -108,8 +108,8 @@ function renderWrite(main, id) {
     <label class="field secret">Only you see this<textarea name="secret" rows="4" maxlength="50000">${esc(d.secret)}</textarea></label>
     <fieldset><legend class="lbl">Facts</legend><div data-rows="facts">${d.facts.map(factRow).join('')}</div><button type="button" class="chip" data-a="fact">Add a fact</button></fieldset>
     <fieldset><legend class="lbl">Relations</legend><div data-rows="rels">${d.rels.map(relRow).join('')}</div><button type="button" class="chip" data-a="rel">Add a relation</button>
-      <p class="hint">Choose one or use your own words. Players see a relation once they can read both pages, never a secret one.</p></fieldset>
-    <fieldset><legend class="lbl">Pictures</legend><div class="picrows"></div><label class="btn file" tabindex="0">Add pictures<input type="file" accept="image/*" multiple hidden></label><p class="hint">The first stands at the top of the page. New ones are kept once you save.</p></fieldset>
+      <p class="hint">Choose a relation or type your own. Players see it once they can read both pages. They never see secret ones.</p></fieldset>
+    <fieldset><legend class="lbl">Pictures</legend><div class="picrows"></div><label class="btn file" tabindex="0">Add pictures<input type="file" accept="image/*" multiple hidden></label><p class="hint">The first picture goes at the top of the page. New ones are only kept if you save.</p></fieldset>
     <label class="chk"><input type="checkbox" name="shown"${d.shown ? ' checked' : ''}> Players can read this page</label>
     <div class="actions more"><button type="submit" class="btn primary">Save</button><button type="button" class="btn" data-a="preview">Preview</button><button type="button" class="btn" data-a="drop">${p ? 'Cancel' : 'Discard'}</button>${p ? `<button type="button" class="btn" data-a="del">${icon('x')}Delete</button>` : ''}</div>
     <div class="content" id="look" aria-live="polite"></div>
@@ -128,7 +128,7 @@ function renderWrite(main, id) {
     rels: rows('rels').map((el) => ({ kind: val(el, 'kind'), name: val(el, 'to'), dm: el.querySelector('[name=dm]').checked })).filter((r) => r.kind || r.name) });
   const keep = () => drafts.set(id, read());
   const drawPics = () => {
-    form.querySelector('.picrows').innerHTML = pics.map((x, i) => `<div class="picrow"><span class="thumb">${x.url ? `<img src="${x.url}" alt="">` : picHtml(x.id)}</span><input data-pic-name="${i}" value="${esc(x.name)}" maxlength="80" placeholder="Caption" aria-label="Caption of picture ${i + 1}" autocomplete="off">${i ? `<button type="button" class="chip" data-first="${i}">To the top</button>` : ''}<button type="button" class="rm" data-unpic="${i}" aria-label="Remove picture ${i + 1}">${icon('x')}</button></div>`).join('');
+    form.querySelector('.picrows').innerHTML = pics.map((x, i) => `<div class="picrow"><span class="thumb">${x.url ? `<img src="${x.url}" alt="">` : picHtml(x.id)}</span><input data-pic-name="${i}" value="${esc(x.name)}" maxlength="80" placeholder="Caption" aria-label="Caption of picture ${i + 1}" autocomplete="off">${i ? `<button type="button" class="chip" data-first="${i}">Move to top</button>` : ''}<button type="button" class="rm" data-unpic="${i}" aria-label="Remove picture ${i + 1}">${icon('x')}</button></div>`).join('');
     fillPics(form);
   };
   drawPics();
@@ -146,7 +146,7 @@ function renderWrite(main, id) {
     const files = [...ev.target.files];
     ev.target.value = '';
     for (const file of files) {
-      if (pics.length >= PICS) { toast(`A page holds ${PICS} pictures.`); break; }
+      if (pics.length >= PICS) { toast(`A page can have up to ${PICS} pictures.`); break; }
       try { const blob = await shrink(file); if (!form.isConnected) return; pics.push({ blob, url: URL.createObjectURL(blob), name: '' }); drawPics(); } catch (e) { toast(errorText(e.message)); }
     }
   });
@@ -168,10 +168,10 @@ function renderWrite(main, id) {
       drafts.drop(id);
       free();
       swapTo(p ? `#/e/${pageRef(id)}` : WORLD);
-      if (was) toast(p ? 'Changes dropped.' : 'Draft discarded.', () => { drafts.set(id, was); swapTo(`${WORLD}/edit/${id}`); });
+      if (was) toast(p ? 'Changes discarded.' : 'Draft discarded.', () => { drafts.set(id, was); swapTo(`${WORLD}/edit/${id}`); });
     }
     if (a === 'del') {
-      if (!await ask({ title: `Delete ${p.name}?`, text: 'This also deletes its pictures and what only you see. You can\'t undo this.', ok: 'Delete', danger: true })) return;
+      if (!await ask({ title: `Delete ${p.name}?`, text: 'This also deletes its pictures and the part only you can see. You can\'t undo this.', ok: 'Delete', danger: true })) return;
       removePage(id);
       drafts.drop(id);
       free();
@@ -183,12 +183,12 @@ function renderWrite(main, id) {
     const n = read();
     if (!n.name.trim()) { toast('Give the page a name first.'); f.name.focus(); return; }
     const half = n.rels.find((r) => !r.kind || !r.name);
-    if (half) { toast(half.kind ? `Who or what does "${esc(half.kind)}" lead to?` : `How is it related to ${esc(half.name)}?`); return; }
+    if (half) { toast(half.kind ? `Which page goes with "${esc(half.kind)}"?` : `How is it related to ${esc(half.name)}?`); return; }
     const byNames = new Map(entries().map((e) => [e.name.toLowerCase(), e.id]).reverse());
     const go = form.querySelector('[type=submit]');
     for (const name of new Set(n.rels.map((r) => r.name))) {
       if (byNames.has(name.toLowerCase())) continue;
-      if (!await ask({ title: `There is no page called ${name}`, text: 'Make an empty one? Players don\'t see it until you show it.', ok: 'Make the page' })) return;
+      if (!await ask({ title: `There is no page called ${name}`, text: 'Create an empty one? Players won\'t see it until you show it to them.', ok: 'Create page' })) return;
       byNames.set(name.toLowerCase(), pageRef(savePage({ name, group: 'People', text: '', shown: false })));
     }
     go.disabled = true;
@@ -221,7 +221,7 @@ export function renderWorld(main, a, b, c) {
   if (a === 'timeline') return renderTimeline(main, b);
   if (a === 'graph') return renderGraph(main);
   if (a === 'new' || a === 'edit') {
-    if (!isDM()) { main.innerHTML = `${worldNav('')}<p class="empty">Only the DM writes pages.</p>`; return 'Not found'; }
+    if (!isDM()) { main.innerHTML = `${worldNav('')}<p class="empty">Only the DM can write pages.</p>`; return 'Not found'; }
     if (a === 'edit') return renderWrite(main, b);
     const id = newId();
     drafts.set(id, { name: '', group: PAGE_GROUPS.includes(b) ? b : 'Lore', text: '', secret: '', facts: [], rels: [], shown: false });
