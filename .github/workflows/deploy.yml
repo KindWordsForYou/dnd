@@ -24,37 +24,71 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url || steps.retry.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
+      # GitHub Pages only takes the whole site at once. So the finished app is kept, and a push that changed nothing but the
+      # map workshop or texts publishes it again as it is. Weekly runs and runs by hand always build it anew.
+      - uses: actions/cache/restore@v4
+        with:
+          path: built
+          key: app-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: app-
+      - name: Has the app changed?
+        id: app
+        run: |
+          git ls-tree -r HEAD | grep -vE $'\t(workshop/|docs/|[^/]+\.md$)' | sha256sum > stamp
+          if [ "$GITHUB_EVENT_NAME" = push ] && cmp -s stamp built/stamp; then
+            rm -rf site && cp -r built/site site
+            echo "build=no" >> "$GITHUB_OUTPUT"; echo "The app is the same: only the workshop is new."
+          else
+            echo "build=yes" >> "$GITHUB_OUTPUT"; echo "The app is built."
+          fi
       - uses: actions/setup-python@v5
+        if: steps.app.outputs.build == 'yes'
         with:
           python-version: "3.13"
       - run: pip install -r requirements.txt
+        if: steps.app.outputs.build == 'yes'
       - run: pytest -q
+        if: steps.app.outputs.build == 'yes'
       - uses: actions/setup-node@v4
+        if: steps.app.outputs.build == 'yes'
         with:
           node-version: "22"
       - run: node --test "tests/js/*.test.mjs"
+        if: steps.app.outputs.build == 'yes'
       - name: Week key
         id: week
+        if: steps.app.outputs.build == 'yes'
         run: echo "week=$(date +%G-%V)" >> "$GITHUB_OUTPUT"
       - uses: actions/cache@v4
+        if: steps.app.outputs.build == 'yes'
         with:
           path: .cache
           # unique key per run: an exact-hit key is never re-saved, so a partial cache would stick all week
           key: wiki-cache-${{ steps.week.outputs.week }}-${{ github.run_id }}
           restore-keys: wiki-cache-${{ steps.week.outputs.week }}-
       - name: Scrape and encrypt
+        if: steps.app.outputs.build == 'yes'
         run: python -m scraper.build
         env:
           DATA_PASSWORD: ${{ secrets.DATA_PASSWORD }}
       - uses: actions/configure-pages@v5
         id: pages
       - name: Accounts server
+        if: steps.app.outputs.build == 'yes'
         run: bash server/deploy.sh
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           DATA_PASSWORD: ${{ secrets.DATA_PASSWORD }}
           SITE_ORIGIN: ${{ steps.pages.outputs.origin }}
+      - name: Keep the finished app
+        if: steps.app.outputs.build == 'yes'
+        run: rm -rf built && mkdir built && cp -r site built/site && cp stamp built/stamp
+      - uses: actions/cache/save@v4
+        if: steps.app.outputs.build == 'yes'
+        with:
+          path: built
+          key: app-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Add the map workshop
         run: mkdir -p site/workshop && cp workshop/*.html workshop/*.css workshop/*.js site/workshop/
       - uses: actions/upload-pages-artifact@v3

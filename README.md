@@ -58,6 +58,9 @@ node --test "tests/js/*.test.mjs"
 4. The map workshop (`workshop/`, a tool of its own) is published along with the site at `workshop/`. "World building" on the home page and in the menu opens it.
 5. Run the "Build and deploy" workflow (Actions tab). It also runs weekly (Monday 04:00 UTC).
 
+A push that changes only `workshop/`, `docs/` or the texts here publishes the app as it was last built, without scraping, tests or
+the accounts server. Everything else builds the app, and so do weekly runs and runs by hand. After changing a secret, run the workflow by hand.
+
 ### Accounts (optional, free)
 
 With accounts, characters and their portraits, the journal, homebrew, saved encounters, lists and favorites follow their owner to every device. They need a Cloudflare account on the
