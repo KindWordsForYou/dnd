@@ -147,3 +147,33 @@ test('the graph spreads out and stays the same', () => {
   assert.ok(p.flat().every(Number.isFinite));
   assert.equal(R.spread([], []).size, 0);
 });
+
+test('the campaign\'s own map is there from the start, only its pins are the party\'s', async () => {
+  const { loadData } = await import('../../site/js/store.js');
+  const rule = (id, name, html, more = {}) => ({ id, type: 'rule', group: 'Lore', name, html, ...more });
+  const img = (alt) => `<p><img alt="${alt}" src="data:image/png;base64,UE5H"></p>`;
+  assert.equal(A.mapPage([rule('campaign/a', 'Crest', img('A crest')), rule('rules/map', 'Map', img('Map')), rule('campaign/page-x', 'Map', img('Map'), { page: 'x' }), rule('campaign/map', 'Map', '<p>none</p>')]), null);
+  assert.equal(A.mapPage([rule('campaign/a', 'Geography', img('Map of the realm')), rule('campaign/map', 'Map', img(''))]).from, 'campaign/map');
+  assert.equal(A.mapPage([rule('campaign/a', 'Geography', img('Map of the realm'))]).name, 'Geography');
+
+  await loadWorld('w7', 'Dana');
+  loadData({ entries: [rule('campaign/map', 'Map', img('Map'))] });
+  await A.findWorldMap(); // no Image here, as in a browser that can't read the picture
+  assert.deepEqual(A.maps(), []);
+  globalThis.Image = class { naturalWidth = 800; naturalHeight = 600; set src(_) { queueMicrotask(() => this.onload()); } };
+  await A.findWorldMap();
+  assert.deepEqual(A.maps().map((m) => [m.id, m.name, m.w, m.h, m.shown]), [[A.WORLD_MAP, 'World map', 800, 600, true]]);
+  assert.deepEqual(worldDocs('map'), []); // nothing is uploaded for it
+  A.savePin({ map: A.WORLD_MAP, x: 0.5, y: 0.5, to: '', label: 'Capital', open: true });
+  A.savePin({ map: A.WORLD_MAP, x: 0.2, y: 0.5, to: '', label: 'Hideout', open: false });
+  assert.ok(sent().includes('Capital') && !sent().includes('Hideout'));
+  const camp = A.savePin({ map: A.WORLD_MAP, x: 0.3, y: 0.3, to: '', label: 'Camp', open: true, text: 'Our fire', kind: 'camp', color: 'green', free: true });
+  A.movePin(camp, 0.41239, 7);
+  const c = A.pins(A.WORLD_MAP).find((p) => p.id === camp);
+  assert.deepEqual([c.x, c.y, c.text, c.kind, c.color, c.free, c.mine, c.shown], [0.4124, 1, 'Our fire', 'camp', 'green', true, true, true]);
+  putWorld('pin/odd', { map: A.WORLD_MAP, x: 'a', y: null, kind: 'constructor', color: '"><b>', text: 5, free: 1 }, true);
+  const odd = A.pins(A.WORLD_MAP).find((p) => p.id === 'odd');
+  assert.deepEqual([odd.x, odd.kind, odd.color, odd.free], [0, 'dot', 'red', false]);
+  await loadWorld('w8', 'Dana'); // another party: the same map without these pins
+  assert.deepEqual([A.maps().length, A.pins(A.WORLD_MAP).length], [1, 0]);
+});

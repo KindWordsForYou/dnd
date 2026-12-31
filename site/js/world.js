@@ -23,10 +23,11 @@ const keep = (put, gone, clear) => { saving = saving.then(() => dbWrite('world',
 // Everything of a kind, with changes on their way already applied: [{id, user, shown, body}]
 export function worldDocs(kind) {
   const all = { ...W.docs };
-  for (const [id, x] of Object.entries(out())) { if (x.body === null) delete all[id]; else all[id] = { user: W.user, shown: x.shown, body: x.body }; }
+  for (const [id, x] of Object.entries(out())) { if (x.body === null) delete all[id]; else all[id] = { user: all[id]?.user ?? W.user, shown: x.shown, body: x.body }; }
   return Object.entries(all).filter(([id, x]) => id.split('/')[0] === kind && x.body && typeof x.body === 'object').map(([id, x]) => ({ id: id.split('/')[1] || id, ...x }));
 }
 export const hasWorldDoc = (id) => { const x = out()[id]; return x ? x.body !== null : Object.hasOwn(W.docs, id); };
+export const worldMe = () => W.user;
 export const worldRev = () => W.rev;
 export const worldPending = () => Object.keys(out()).length > 0 || W.after !== undefined;
 
@@ -105,7 +106,7 @@ export async function syncWorld(ask, rev) {
     const o = out();
     for (const { id, x } of sent) {
       if (res.refused.includes(id)) changed = true; // back to what the server has
-      else if (x.body === null) drop(id); else set(id, { user: W.user, shown: x.shown, body: x.body });
+      else if (x.body === null) drop(id); else set(id, { user: W.docs[id]?.user ?? W.user, shown: x.shown, body: x.body });
       if (same(o[id], x)) delete o[id]; // changed again since: stays
     }
     saveOut(o);

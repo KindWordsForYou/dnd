@@ -2,7 +2,7 @@ import { esc } from '../util.js';
 import { store } from '../store.js';
 import { pages, writtenHtml } from '../party.js';
 import { outgoing, incoming, mentions, eventsOf, placesOf, family, cap } from '../relations.js';
-import { calendar } from '../atlas.js';
+import { calendar, PIN_COLORS } from '../atlas.js';
 import { worldDate } from '../calendar.js';
 import { picHtml, imageUrl } from '../images.js';
 import { icon } from './charui.js';
@@ -49,12 +49,13 @@ export function familyHtml(id) {
 
 const lines = (title, list) => (list.length ? `<section><h3>${title}</h3>${list.map((x) => `<div class="line"><span>${x}</span></div>`).join('')}</section>` : '');
 const PLACES = ['Cities', 'Nations', 'Regions'];
+export const mapPic = (m) => (m.src ? `<img src="${m.src}" alt="">` : picHtml(m.pic));
 // A map in small with the pin on it. Of a tall one only the part around the pin
 const miniMap = ({ map, pin }) => {
   const high = map.h / map.w;
   const box = Math.min(2 / 3, high);
   const top = Math.min(0, Math.max(box - high, box / 2 - pin.y * high));
-  return `<a class="mini" style="aspect-ratio:${1 / box}" href="#/campaign/world/map/${esc(map.id)}/${esc(pin.id)}"><div style="aspect-ratio:${1 / high};top:${(top / box) * 100}%">${picHtml(map.pic)}<i class="${pin.open ? '' : 'dm'}" style="left:${pin.x * 100}%;top:${pin.y * 100}%"></i></div><span>${esc(map.name)}</span></a>`;
+  return `<a class="mini" style="aspect-ratio:${1 / box}" href="#/campaign/world/map/${esc(map.id)}/${esc(pin.id)}"><div style="aspect-ratio:${1 / high};top:${(top / box) * 100}%">${mapPic(map)}<i class="${pin.open ? '' : 'dm'}" style="--c:${PIN_COLORS[pin.color]};left:${pin.x * 100}%;top:${pin.y * 100}%"></i></div><span>${esc(map.name)}</span></a>`;
 };
 export function sideHtml(e) {
   const cal = calendar();

@@ -19,6 +19,7 @@ import { startPortraits } from './portraits.js';
 import { startPortraitDialog } from './views/portrait.js';
 import { renderCampaign, refreshCampaign } from './views/campaign.js';
 import { refreshBook } from './views/book.js';
+import { findWorldMap } from './atlas.js';
 import { renderWorldPage, refreshWorld } from './views/world.js';
 import { renderJoin, isInvite } from './views/join.js';
 import { isNight, refreshPlanner, focusFind } from './views/planner.js';
@@ -300,6 +301,7 @@ async function boot() {
   }
   if (!data) data = await unlockScreen(blob);
   loadData(data);
+  await findWorldMap();
   fillMenu();
   enter();
   started = true;

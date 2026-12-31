@@ -51,7 +51,7 @@ test('only members reach a world, and only the DM writes the DM\'s part', async 
   assert.equal((await world('eve')).error, 'party');
   assert.equal((await image('eve', 'i')).error, 'party');
   assert.equal((await imageput('eve', 'i', 'log/a')).error, 'party');
-  const dms = ['front', 'calendar', 'page/x', 'note/x', 'session/x', 'map/x', 'pin/x', 'event/x'];
+  const dms = ['front', 'calendar', 'page/x', 'note/x', 'session/x', 'map/x', 'event/x'];
   assert.deepEqual((await world('mira', dms.map((id) => doc(id, '{}', true)))).refused, dms);
   assert.deepEqual((await world('dm')).ids, []);
 });
@@ -63,6 +63,28 @@ test('journal entries belong to their author; the DM may only take them out', as
   assert.deepEqual((await world('dm', [doc('log/a', '"changed"')])).refused, ['log/a']);
   assert.deepEqual((await world('tom')).docs.map((x) => [x.id, x.user, x.body]), [['log/a', 'Mira', '"mine"'], ['log/z', 'Mira', '{}'], ['remark/z-b', 'Mira', '{}']]);
   assert.deepEqual((await world('dm', [doc('log/a', null)])).ids, ['log/z', 'remark/z-b']);
+});
+
+test('pins: everyone places their own, and only "free" ones can be moved by others', async () => {
+  const { world } = await table();
+  const pin = (o) => JSON.stringify({ map: 'world', x: 0.1, y: 0.1, label: 'Camp', free: true, ...o });
+  const body = async (who, id) => (await world(who)).docs.find((x) => x.id === id);
+  assert.deepEqual((await world('mira', [doc('pin/a', pin()), doc('pin/b', pin({ free: false }))])).refused, []); // shown, though not asked for
+  assert.equal((await body('tom', 'pin/a')).user, 'Mira');
+  await world('dm', [doc('pin/d', pin(), true), doc('pin/h', pin())]);
+  assert.equal(await body('mira', 'pin/h'), undefined);
+  const { rev } = await world('mira');
+  assert.deepEqual((await world('tom', [doc('pin/a', pin({ x: 0.7 })), doc('pin/d', pin({ y: 0.9 })), doc('pin/b', pin({ free: false, x: 0.7 })), doc('pin/h', pin({ x: 0.7 }))])).refused, ['pin/b', 'pin/h']);
+  const got = (await world('mira', [], rev)).docs.map((x) => [x.id, x.user, x.shown, JSON.parse(x.body).x, JSON.parse(x.body).y]);
+  assert.deepEqual(got, [['pin/a', 'Mira', 1, 0.7, 0.1], ['pin/d', 'Dana', 1, 0.1, 0.9]]);
+  const now = pin({ x: 0.7 });
+  const bad = [pin({ label: 'Trap' }), pin({ x: 2 }), pin({ x: '0.5' }), pin({ to: 'x' }), pin({ free: false }), 'null', '{'];
+  for (const b of bad) assert.deepEqual((await world('tom', [doc('pin/a', b)])).refused, ['pin/a'], b);
+  assert.deepEqual((await world('dm', [doc('pin/a', pin({ label: 'Trap' }))])).refused, ['pin/a']);
+  assert.equal((await body('dm', 'pin/a')).body, now);
+  assert.deepEqual((await world('tom', [doc('pin/a', null)])).refused, ['pin/a']);
+  assert.deepEqual((await world('dm', [doc('pin/a', null)])).refused, []);
+  assert.equal(await body('mira', 'pin/a'), undefined);
 });
 
 test('remarks go with their entry, whoever wrote them', async () => {

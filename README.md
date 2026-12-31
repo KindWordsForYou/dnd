@@ -99,8 +99,10 @@ also takes the group password on a device that has never opened the app. Removin
 
 World (`#/campaign/world`) holds the campaign's pages, maps, timeline and connections. A page has a text, facts, pictures and relations
 ("lives in", "parent of" or any other words), and a part only the DM sees. "Belongs here", "Mentioned in" and the family tree are
-filled from those. Maps are uploaded pictures with pins that open pages or other maps. Players get a page, map, pin or event once
-the DM shows it. What is hidden, the DM's part of a page and secret relations never leave the server for them.
+filled from those. Maps are uploaded pictures with pins that open pages or other maps. The picture on the page "Map" in
+`campaign/aphios.md` is there as a map from the start, in every party; everyone sees it, only its pins can be hidden. Players place pins with notes as well (right-click, or hold a finger on the
+map); everyone sees those at once. A pin can be dragged by whoever placed it, and by all if it is set so. The rest of the DM's pages, maps, pins and events reach players once
+the DM shows them. What is hidden, the DM's part of a page and secret relations never leave the server for them.
 
 The DM's pages and pictures are kept apart from what a fight changes, and a phone only asks for them when they changed. Pictures
 are scaled down and re-encoded on the phone, which also removes the place they were taken: up to 300 KB each (maps 520 KB), 200 per party, 1,000 in total.

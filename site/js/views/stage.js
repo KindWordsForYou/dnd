@@ -24,7 +24,12 @@ export function mountStage(el, { w, h, max = 3, full = 0.02 }) {
   const show = (px, py, k = v.k) => { v.k = Math.min(limit(), Math.max(min, v.k, k)); v.x = el.clientWidth / 2 - px * v.k; v.y = el.clientHeight / 2 - py * v.k; apply(); };
   const at = (ev) => { const r = el.getBoundingClientRect(); return [ev.clientX - r.left - el.clientLeft, ev.clientY - r.top - el.clientTop]; };
   // The place under the pointer, 0 to 1 each way, or null beside it
-  const place = (ev) => { const [cx, cy] = at(ev); const p = [(cx - v.x) / v.k / w, (cy - v.y) / v.k / h]; return p.every((n) => n >= 0 && n <= 1) ? p : null; };
+  const place = (ev) => { const p = raw(ev); return p.every((n) => n >= 0 && n <= 1) ? p : null; };
+
+  // Where the pointer is, also beside it, and where on the screen a place is
+  const raw = (ev) => { const [cx, cy] = at(ev); return [(cx - v.x) / v.k / w, (cy - v.y) / v.k / h]; };
+  const screen = (px, py) => [px * v.k + v.x, py * v.k + v.y];
+  const middle = () => [(el.clientWidth / 2 - v.x) / v.k / w, (el.clientHeight / 2 - v.y) / v.k / h];
 
   const down = new Map(); // pointer -> where it is
   let moved = false;
@@ -32,6 +37,7 @@ export function mountStage(el, { w, h, max = 3, full = 0.02 }) {
   el.addEventListener('pointerdown', (ev) => {
     if (ev.button || ev.target.closest('.zoom')) return;
     if (!down.size) { moved = false; from = at(ev); }
+    if (ev.held) return; // something on it is being dragged
     down.set(ev.pointerId, at(ev));
   });
   el.addEventListener('pointermove', (ev) => {
@@ -69,5 +75,5 @@ export function mountStage(el, { w, h, max = 3, full = 0.02 }) {
   });
   new ResizeObserver(() => { const all = v.k <= min * 1.001; const k = v.k; fit(); if (!all) { v.k = Math.max(min, k); apply(); } }).observe(el);
   fit();
-  return { show, place, fit };
+  return { show, place, raw, screen, middle, fit };
 }

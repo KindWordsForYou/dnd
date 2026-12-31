@@ -100,7 +100,7 @@ New in `server/schema.sql`. New tables only, because the file runs on every depl
 | `note/<page id>`: the DM-only part of a page, and all its relations | DM | DM only, always |
 | `session/<id>`: notes, checklists, encounter ids | DM | DM only, always |
 | `map/<id>`: picture, size | DM | DM, everyone once shown |
-| `pin/<id>`: a place on a map, and what it opens | DM | DM, everyone once it is revealed and its map is shown |
+| `pin/<id>`: a place on a map: name, icon, color, note, and what it opens | Its author; everyone may move it if its author allows that | Players' pins: everyone. The DM's: everyone once revealed and its map is shown |
 | `event/<id>` | DM | DM, everyone once shown |
 | `calendar`: months, name of the era | DM | Everyone |
 | `log/<id>`: journal entry | Its author | Everyone |
@@ -161,6 +161,9 @@ Each step can be used by itself. Sizes compare the steps with each other.
 - Upload a map, drag, zoom, place pins that open pages. Hidden pins until revealed. A map inside a map (region, city, house).
 - **Done when** revealing a pin makes it appear on a player's phone.
 - Maps may be larger than other pictures: 2,200 pixels and about 520 KB. A pin leads to a page or to another map.
+- The campaign's own map (the picture on the page "Map" in `campaign/aphios.md`) is there by default, without an upload. Its pins belong to the party, like all others.
+- Players place pins too, seen by everyone at once. Right-click or hold a finger to place, drag to move, with an icon, a color and a note. A list under the map finds pins and hides whole kinds.
+- The DM can remove a player's pin but not change it. The server takes a move of someone else's pin only if it is marked as movable, and only if nothing but its place changed.
 
 ### 7. Tree, timeline, graph (medium): built
 - Family tree and graph, drawn from relations and links. Nothing to maintain by hand.

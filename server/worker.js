@@ -23,7 +23,7 @@ const WORLD = {
   note: { by: 'dm', see: 'dm', max: 110_000 }, // the DM's own part of the page with the same id: text, and all its relations
   session: { by: 'dm', see: 'dm', max: 110_000 },
   map: { by: 'dm', see: 'shown', max: 20_000 },
-  pin: { by: 'dm', see: 'shown', max: 2_000 },
+  pin: { by: 'all', see: 'shown', max: 6_000 }, // players' own pins are always shown. One with "free" may be moved by everyone
   event: { by: 'dm', see: 'shown', max: 8_000 },
   log: { by: 'all', see: 'all', max: 110_000 }, // journal entries, and remarks on them: remark/<entry>-<id>
   remark: { by: 'all', see: 'all', max: 8_000 },
@@ -270,14 +270,21 @@ const userCalls = {
       for (const x of docs) {
         const { by, see } = WORLD[kindOf(x.id)];
         const owner = have.get(x.id);
+        const mine = owner === undefined || owner === user.id;
+        if (!mine && x.body !== null && kindOf(x.id) === 'pin') {
+          const was = await db.prepare('SELECT body, shown FROM world_docs WHERE party_id = ? AND id = ?').bind(p.id, x.id).first();
+          if (!was || !(was.shown || dm) || !onlyMoved(was.body, x.body)) refused.push(x.id);
+          else write.push(db.prepare('UPDATE world_docs SET body = ?, rev = (SELECT rev FROM world WHERE party_id = ?) WHERE party_id = ? AND id = ? AND body = ?').bind(x.body, p.id, p.id, x.id, was.body));
+          continue;
+        }
         // the DM may also take out what players wrote, but not change it
-        if (by === 'dm' ? !dm : owner !== undefined && owner !== user.id && !(dm && x.body === null)) { refused.push(x.id); continue; }
+        if (by === 'dm' ? !dm : !mine && !(dm && x.body === null)) { refused.push(x.id); continue; }
         if (x.body === null) { write.push(...dropDoc(db, 'world_docs', p.id, x.id)); have.delete(x.id); continue; }
         if (owner === undefined && have.size >= LIMITS.worldDocs) throw new Fail(403, 'worldfull');
         have.set(x.id, user.id);
         write.push(db.prepare(`INSERT INTO world_docs (party_id, id, user_id, shown, rev, body) VALUES (?, ?, ?, ?, (SELECT rev FROM world WHERE party_id = ?), ?)
           ON CONFLICT (party_id, id) DO UPDATE SET shown = excluded.shown, rev = excluded.rev, body = excluded.body WHERE world_docs.user_id = excluded.user_id`)
-          .bind(p.id, x.id, user.id, see === 'all' || (see === 'shown' && x.shown) ? 1 : 0, p.id, x.body));
+          .bind(p.id, x.id, user.id, see === 'all' || (see === 'shown' && (x.shown || !dm)) ? 1 : 0, p.id, x.body));
       }
       if (docs.some((x) => x.body === null && x.id.startsWith('log/'))) write.push(db.prepare(`${LOST_REMARKS} = ?`).bind(p.id));
       if (write.length) await db.batch([db.prepare('INSERT INTO world (party_id, rev) VALUES (?, 1) ON CONFLICT (party_id) DO UPDATE SET rev = rev + 1').bind(p.id), ...write]);
@@ -337,6 +344,14 @@ const userCalls = {
 const LOST_REMARKS = `DELETE FROM world_docs WHERE id >= 'remark/' AND id < 'remark0' AND NOT EXISTS (SELECT 1 FROM world_docs AS l
   WHERE l.party_id = world_docs.party_id AND l.id = 'log/' || substr(world_docs.id, 8, instr(world_docs.id, '-') - 8)) AND party_id`;
 const codeOf = (body) => String(body.code ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+// Whether a pin that everyone may move is only in another place now
+function onlyMoved(was, now) {
+  try {
+    const { x, y, ...a } = JSON.parse(now);
+    const { x: _x, y: _y, ...b } = JSON.parse(was);
+    return b.free === true && [x, y].every((n) => typeof n === 'number' && n >= 0 && n <= 1) && JSON.stringify(a) === JSON.stringify(b);
+  } catch { return false; }
+}
 const kindOf = (id) => /^\w+/.exec(id)[0];
 // The documents a request wants to write: [{id, body: JSON or null}]
 function docsOf(body, pattern, max) {
