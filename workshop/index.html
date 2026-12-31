@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Map workshop</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main id="view">
+  <canvas id="world" tabindex="0" aria-label="The world. Drag or use the arrow keys to move, wheel or plus and minus to zoom, right button to tilt."></canvas>
+  <div id="ring" hidden></div>
+</main>
+<nav class="bar">
+  <div class="seg" id="mode" role="group" aria-label="View"><button type="button" data-mode="globe" aria-pressed="true">Globe</button><button type="button" data-mode="map" aria-pressed="false">Map</button></div>
+  <button type="button" id="tilt" aria-pressed="false">3D</button>
+  <label class="pick"><span class="sr">Show</span><select id="style"><option value="nature">Nature</option><option value="atlas">Atlas</option><option value="biomes">Biomes</option><option value="climate">Climate</option><option value="rock">Rock</option><option value="soil">Soil and fish</option><option value="wood">Timber</option><option value="height">Height</option><option value="rain">Rain</option><option value="warmth">Warmth</option></select></label>
+  <label class="pick"><span class="sr">Moving streams</span><select id="flow"><option value="">No streams</option><option value="sea">Currents</option><option value="0">Wind in January</option><option value="1">Wind in July</option></select></label>
+  <button type="button" id="goods" aria-pressed="false">Resources</button>
+  <button type="button" id="panel" aria-expanded="true" aria-controls="side">Tools</button>
+</nav>
+<aside id="side">
+  <details open><summary>World</summary>
+    <label class="row">Seed<input id="seed" inputmode="numeric" maxlength="9" autocomplete="off"></label>
+    <label>Land<input type="range" id="land" min="0.1" max="0.6" step="0.02"></label>
+    <label>Plates<input type="range" id="plates" min="6" max="20" step="1"></label>
+    <label>Time to drift<input type="range" id="years" min="100" max="300" step="20"></label>
+    <label>Mountains<input type="range" id="mountains" min="0" max="1" step="0.05"></label>
+    <label>Warmth<input type="range" id="warm" min="0" max="1" step="0.05"></label>
+    <label>Rain<input type="range" id="wet" min="0" max="1" step="0.05"></label>
+    <label>Ice age<input type="range" id="ice" min="0" max="1" step="0.05"></label>
+    <label>Seasons<input type="range" id="tilt0" min="0" max="45" step="1"></label>
+    <div class="acts"><button type="button" class="main" id="grow">Grow</button><button type="button" id="fresh">New world</button><button type="button" id="watch" title="Plays the birth of this world again, slowly">Watch it grow</button></div>
+  </details>
+  <details id="paint"><summary>Paint</summary>
+    <div class="seg wrap" id="brush" role="group" aria-label="Brush"><button type="button" data-brush="" aria-pressed="true">Off</button><button type="button" data-brush="up">Raise</button><button type="button" data-brush="down">Lower</button><button type="button" data-brush="peaks">Mountains</button><button type="button" data-brush="even">Smooth</button></div>
+    <label>Size<input type="range" id="size" min="2" max="24" step="0.5" value="8"></label>
+    <label>Strength<input type="range" id="force" min="0.1" max="1" step="0.05" value="0.4"></label>
+    <p>Zoom in for small brushes. Two fingers or Shift move the map while a brush is on.</p>
+  </details>
+  <details><summary>Weather</summary>
+    <label>Million years<output id="yearsout">4</output><input type="range" id="age" min="1" max="12" step="1" value="4"></label>
+    <p>Rivers go on wearing the whole planet down. This gives painted mountains their valleys.</p>
+    <div class="acts"><button type="button" id="weather">Let it weather</button></div>
+  </details>
+  <details id="tallbox"><summary>3D</summary><label>Height<input type="range" id="tall" min="1" max="8" step="0.5" value="3"></label></details>
+  <details><summary>Save</summary>
+    <div class="acts"><button type="button" id="saveview">This view</button><button type="button" id="savepic">Whole map</button><button type="button" id="savefile">World file</button><label class="btn" tabindex="0">Open a file<input type="file" id="open" accept=".json,application/json" hidden></label></div>
+    <p>The pictures can be used as a map anywhere. The world file keeps what you painted.</p>
+  </details>
+  <div class="acts foot"><button type="button" id="undo" disabled>Undo</button></div>
+</aside>
+<p id="spot" hidden></p>
+<div id="legend" hidden></div>
+<div id="finds" role="group" aria-label="Resources on the map" hidden></div>
+<div id="busy" role="status" hidden><span></span><i></i></div>
+<div id="scale" aria-hidden="true"><span></span></div>
+<div class="zoom"><button type="button" data-zoom="in" aria-label="Zoom in">+</button><button type="button" data-zoom="out" aria-label="Zoom out">−</button><button type="button" data-zoom="all">All</button></div>
+<script type="module" src="app.js"></script>
+</body>
+</html>
