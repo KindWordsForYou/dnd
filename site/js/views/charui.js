@@ -68,7 +68,7 @@ export function dropUndo() {
   document.getElementById('toast').classList.remove('show');
 }
 
-// A small form in a dialog. fields: [{name, label, type, min, max, value, options: [[value, label]], roll: die size}]
+// A small form in a dialog. fields: [{name, label, type, min, max, value, options: [[value, label]], suggest: [text], roll: die size}]
 // Resolves to {name: value}, or null when cancelled or left with the back button.
 export function ask({ title, text = '', fields = [], ok = 'OK', danger = false }) {
   return new Promise((resolve) => {
@@ -78,7 +78,7 @@ export function ask({ title, text = '', fields = [], ok = 'OK', danger = false }
     dlg.innerHTML = `<form method="dialog"><h3 id="ask-title">${esc(title)}</h3>${text ? `<p>${esc(text)}</p>` : ''}
       ${fields.map((f) => `<label class="field">${esc(f.label)}<span class="tools">${f.options
     ? `<select name="${f.name}">${f.options.map(([v, l]) => `<option value="${esc(v)}">${esc(l)}</option>`).join('')}</select>`
-    : `<input name="${f.name}" type="${f.type || 'text'}"${f.type === 'number' ? ' inputmode="numeric"' : ' maxlength="80"'} required autocomplete="off"${f.min != null ? ` min="${f.min}"` : ''}${f.max != null ? ` max="${f.max}"` : ''} value="${esc(f.value ?? '')}">`}
+    : `<input name="${f.name}" type="${f.type || 'text'}"${f.type === 'number' ? ' inputmode="numeric"' : ' maxlength="80"'} required autocomplete="off"${f.min != null ? ` min="${f.min}"` : ''}${f.max != null ? ` max="${f.max}"` : ''} value="${esc(f.value ?? '')}"${f.suggest ? ` list="ask-${f.name}"` : ''}>${f.suggest ? `<datalist id="ask-${f.name}">${f.suggest.map((x) => `<option value="${esc(x)}">`).join('')}</datalist>` : ''}`}
         ${f.roll ? `<button type="button" data-roll="${f.roll}" data-for="${f.name}">Roll d${f.roll}</button>` : ''}</span></label>`).join('')}
       <div class="actions"><button type="submit" class="btn primary${danger ? ' danger' : ''}" value="ok">${esc(ok)}</button>
         <button type="submit" class="btn" value="" formnovalidate>Cancel</button></div></form>`;

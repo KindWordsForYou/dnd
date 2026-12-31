@@ -6,6 +6,10 @@ import { effectText, liveText, advText, itemNotes, setCharges, dawn } from '../i
 import { rollDice } from '../dice.js';
 import { journal, byDate, heading, dateText } from '../journal.js';
 import { shareChar, isShared, tellInitiative } from '../party.js';
+import { fitsShape, SHIFTS, shiftInto, endForm, formOver, castBlock, summonsFor, addPet, hurtPet, makeRoom } from '../forms.js';
+import { spiritsOf, statsOf } from '../statblock.js';
+import { pickShift } from './shift.js';
+import { usesLeft, setUses } from '../fight.js';
 import { addCombatant } from './combat.js';
 import { show as showRoll, rollCheck, rollDamage, conditionChips, conditionLinks, toggled, concentrationLost } from './playui.js';
 import { keptLine } from './account.js';
@@ -84,7 +88,7 @@ export function renderChars(main) {
 
 /* ---------- character ---------- */
 
-const ui = { spellQ: '', spellLv: null, itemQ: '', hpN: '', at: '', cast: null }; // view state kept while the app stays open
+const ui = { spellQ: '', spellLv: null, itemQ: '', hpN: '', petN: {}, at: '', cast: null }; // view state kept while the app stays open
 
 export function renderChar(main, id, tab = 'sheet', step = '') {
   const ch = C.getChar(id);
@@ -93,14 +97,16 @@ export function renderChar(main, id, tab = 'sheet', step = '') {
     return 'Not found';
   }
   if ([C.adoptHandPicks(ch, get), C.adoptGear(ch)].some(Boolean)) C.saveChar(ch);
+  if (tab === 'levelup' && ch.form) { endForm(ch); C.saveChar(ch); } // level up out of the form
   if (tab === 'levelup') return renderLevelUp(main, ch, head);
   let cur = tab === 'setup' ? 'build' : TABS.some(([k]) => k === tab) ? tab : 'sheet';
   if (!ch.levels.length && cur === 'sheet') cur = 'build'; // nothing to show yet
   if (ui.at !== `${id}/${cur}`) Object.assign(ui, { at: `${id}/${cur}`, spellQ: '', spellLv: null, itemQ: '', cast: null });
   const at = STEPS.some(([k]) => k === step) ? step : 'class';
   const save = () => C.saveChar(ch);
+  const derive = () => { const d = C.derive(ch, get); return (cur === 'build' && d.own) || d; }; // Build shows the character, not its form
   const view = () => {
-    const d = C.derive(ch, get);
+    const d = derive();
     const body = cur === 'build' ? buildView(ch, d, at) : { sheet: sheetTab, features: featuresTab, spells: spellsTab, gear: gearTab, notes: notesTab }[cur](ch, d);
     return `${head(ch, d)}${ch.levels.length ? `<nav class="tabs" aria-label="Character">${TABS.map(([k, n]) => `<a href="#/char/${esc(ch.id)}/${k}"${k === cur ? ' class="on" aria-current="page"' : ''}>${n}</a>`).join('')}</nav>` : ''}
       <div class="char">${body}</div>`;
@@ -111,7 +117,7 @@ export function renderChar(main, id, tab = 'sheet', step = '') {
     const t = ev.target.closest('[data-act]');
     if (!t || ['INPUT', 'SELECT', 'TEXTAREA', 'LABEL'].includes(t.tagName)) return;
     dropUndo();
-    const d = C.derive(ch, get);
+    const d = derive();
     const r = await buildClick(ch, d, t) ?? await handle(ch, d, t);
     if (r === 'gone' || r === false) return;
     if (r !== 'view') save();
@@ -121,7 +127,7 @@ export function renderChar(main, id, tab = 'sheet', step = '') {
     const t = ev.target;
     if (!t.dataset.act && !t.dataset.f && !t.dataset.asi && !t.dataset.pick && !t.dataset.kit && !t.dataset.kittool) return;
     dropUndo();
-    const d = C.derive(ch, get);
+    const d = derive();
     if (!buildChange(ch, d, t) && set(ch, d, t) === false) return;
     save();
     // typed fields only refresh the numbers that depend on them: a full redraw would swallow the tap that ended the typing
@@ -132,6 +138,7 @@ export function renderChar(main, id, tab = 'sheet', step = '') {
     const t = ev.target;
     if (buildInput(main, t)) return;
     if (t.dataset.f === 'hpN') { ui.hpN = t.value; return; }
+    if (t.dataset.petn) { ui.petN[t.dataset.petn] = t.value; return; }
     const box = main.querySelector('#results');
     if (!box) return;
     if (t.dataset.act === 'spellq') { ui.spellQ = t.value; box.innerHTML = spellResults(ch, C.derive(ch, get)); }
@@ -207,6 +214,7 @@ async function handle(ch, d, t) {
     else if (a === 'healtake') C.heal(ch, d, x);
     else ch.hp.temp = Math.max(ch.hp.temp || 0, x); // Temporary Hit Points don't stack: keep the higher
     ui.hpN = '';
+    if (d.form && formOver(ch) && !ch.conc) toast('You\'re back in your own form.', undo);
   } else if (a === 'slot') {
     ch.slotsUsed[n] = ch.slotsUsed[n] >= Number(t.dataset.i) + 1 ? Number(t.dataset.i) : Number(t.dataset.i) + 1;
   } else if (a === 'pact') {
@@ -248,6 +256,47 @@ async function handle(ch, d, t) {
     const name = (await ask({ title: 'Add your own item', ok: 'Add item', fields: [{ name: 'name', label: 'Item name' }] }))?.name.trim();
     if (!name) return false;
     ch.items.push({ name, qty: 1, eq: false, att: false, bonus: 0 });
+  } else if (a === 'shape') {
+    const use = d.resources.find((r) => r.name === 'Wild Shape');
+    if (use && use.used >= use.max) { toast('No uses of <b>Wild Shape</b> left.'); return false; }
+    if (use) ch.used['Wild Shape'] = (ch.used['Wild Shape'] || 0) + 1;
+    shiftInto(ch, d, get(v));
+    toast(`You're a <b>${esc(get(v).name)}</b>, with ${ch.hp.temp} Temporary Hit Points.`, undo);
+  } else if (a === 'othershift') {
+    if (!await shiftBy(ch, d, shiftWays(d), undo)) return false;
+  }
+  else if (a === 'leaveform') { endForm(ch); toast(`Back in your own form.${ch.hp.temp ? ` You keep the ${ch.hp.temp} Temporary Hit Points.` : ''}`, undo); }
+  else if (a === 'rmform') ch.forms = ch.forms.filter((x) => x !== v);
+  else if (a === 'summon') {
+    const src = get(v);
+    const i = Number(t.dataset.i);
+    const fields = petFields(d, src, i);
+    const got = fields.length ? await ask({ title: `Add ${spiritsOf(src)[i].name}`, text: 'This doesn\'t use a spell slot. To use one, cast the spell on the Spells tab.', ok: 'Add', fields }) : {};
+    if (!got) return false;
+    addPet(ch, src, { i, kind: got.kind, lvl: Number(got.lvl) || src.level || 0 });
+  } else if (a === 'addpet') {
+    const list = all('monster');
+    const name = (await ask({ title: 'Add a creature', ok: 'Add', fields: [{ name: 'name', label: 'Any monster or animal', suggest: list.map((e) => e.name) }] }))?.name.trim().toLowerCase();
+    if (!name) return false;
+    const e = list.find((x) => x.name.toLowerCase() === name) || ranked(list, name)[0];
+    if (!e) { toast('No creature has that name.'); return false; }
+    addPet(ch, e);
+  } else if (a === 'rmpet') { const p = d.pets.find((x) => x.id === v); ch.pets = ch.pets.filter((x) => x.id !== v); toast(`<b>${esc(p?.name)}</b> is gone.`, undo); }
+  else if (a === 'namepet') {
+    const p = d.pets.find((x) => x.id === v);
+    const got = await ask({ title: `Name of the ${p.e?.name || 'creature'}`, ok: 'Save', fields: [{ name: 'name', label: 'Name', value: p.name }] });
+    if (!got?.name.trim()) return false;
+    ch.pets.find((x) => x.id === v).name = got.name.trim();
+  } else if (a === 'pethurt' || a === 'petheal') {
+    const x = Number(ui.petN[v]);
+    if (!(x > 0)) return false;
+    hurtPet(ch, d.pets.find((p) => p.id === v), a === 'pethurt' ? -x : x);
+    ui.petN[v] = '';
+  } else if (a === 'petcond') { const p = ch.pets.find((x) => x.id === t.dataset.p); p.conds = toggled(p.conds || [], v); }
+  else if (a === 'petuse') {
+    const p = ch.pets.find((x) => x.id === t.dataset.p);
+    const u = d.pets.find((x) => x.id === t.dataset.p).uses.find((x) => x.name === v);
+    setUses(p, u, usesLeft(p, u) + Number(t.dataset.by));
   } else if (a === 'rmextra') ch.extras = ch.extras.filter((x) => x !== v);
   else if (a === 'addres') {
     const got = await ask({ title: 'Add a limited use', ok: 'Add', fields: [{ name: 'name', label: 'Name' }, { name: 'max', label: 'Uses', type: 'number', min: 1, max: 99, value: 1 },
@@ -296,7 +345,8 @@ function set(ch, d, t) {
     const it = ch.items[Number(t.dataset.i)];
     it[a] = ['eq', 'att', 'live'].includes(a) ? t.checked : a === 'qty' ? Math.max(0, num) : num;
     C.capHp(ch, get);
-  } else if (['kind', 'base'].includes(a)) {
+  } else if (a === 'addform') { if (t.value) ch.forms = [...new Set([...(ch.forms || []), t.value])]; }
+  else if (['kind', 'base'].includes(a)) {
     ch.items[Number(t.dataset.i)][a] = t.value;
     C.capHp(ch, get);
   } else return false;
@@ -335,6 +385,7 @@ function sheetTab(ch, d) {
       <div class="hpbar"><i data-bar="hp" style="transform:scaleX(${share(hp, d.hpMax)})"></i></div>
       <div class="tools"><input type="number" min="1" inputmode="numeric" placeholder="Amount" data-f="hpN" value="${esc(ui.hpN)}" aria-label="Amount">
       <button type="button" data-act="dmgtake">Damage</button><button type="button" data-act="healtake">Heal</button><button type="button" data-act="temp">Temp</button></div>
+      ${d.form ? `<p class="conc">In the form of <b>${link(d.form)}</b>${ch.form.by ? ` (${esc(SHIFTS[ch.form.by].name)})` : ''} <button type="button" class="chip" data-act="leaveform">Leave</button></p>` : ''}
       ${down ? `<div class="death"><span>Death Save successes ${pips(3, ch.death.s, 'data-act="death" data-k="s"', 'Success ')}</span>
         <span>Failures ${pips(3, ch.death.f, 'data-act="death" data-k="f"', 'Failure ')}</span>
         ${ch.death.f >= 3 ? '<b>Dead</b>' : ch.death.s >= 3 ? '<b>Stable</b>' : '<button type="button" class="chip" data-act="deathroll">Roll Death Save</button>'}</div>` : ''}</section>
@@ -361,9 +412,12 @@ function sheetTab(ch, d) {
     <p class="legend"><span>Tap to roll</span> <a href="#/dice">Past rolls</a> <span class="pr p1"></span> Proficient <span class="pr p2"></span> Expertise</p>
     <dl class="facts">${[['Languages', d.langs], ['Tools', d.tools], ...[['Advantage', false], ['Disadvantage', true]].map(([k, bad]) => [`${k} from items`, d.adv.filter((x) => x.bad === bad).map((x) => `${advText(x)} (${x.name})`)])].filter(([, l]) => l.length).map(([k, l]) => `<div><dt>${k}</dt><dd>${esc(l.join(', '))}</dd></div>`).join('')}</dl>
     ${section('sources', 'Proficiencies by source', '', sourcesHtml(d) || '<p class="empty">None yet.</p>', false)}
+    ${d.form ? `<h3>Attacks</h3>${actsHtml(P.monsterActions(d.form.html), d.form.name, !ch.form.by && d.shape?.radiant)}${!ch.form.by && d.shape?.extra ? `<div class="atk"><b>Improved Lunar Radiance</b>${damageBtn('Improved Lunar Radiance', d.shape.extra, `${d.shape.extra} Radiant`)}<span class="dim">extra, once per turn on a hit</span></div>` : ''}${details('Stat block', `<div class="t-monster">${d.form.html}</div>`)}` : ''}
     ${d.attacks.length ? `<h3>Attacks</h3>${d.attacks.map((w) => `<div class="atk"><a href="#/e/${esc(w.id)}">${esc(w.name)}</a>
       ${rollBtn(`${w.name} attack`, w.hit, 'attack', w.crit, w.at)} ${w.ways.length > 1 ? `<div class="ways">${w.ways.map((x) => `<span><span class="dim">${esc(x.label)}</span> ${damageBtn(`${w.name} damage, ${x.label.toLowerCase()}`, x.roll, x.dmg)}</span>`).join('')}</div>` : damageBtn(`${w.name} damage`, w.ways[0].roll, w.dmg)}
       <span class="dim">${esc([w.mastery && `Mastery: ${w.mastery}`, w.props, ...w.notes].filter(Boolean).join('; '))}</span></div>`).join('')}` : ''}
+    ${shapeHtml(ch, d)}${petsHtml(ch, d)}
+    ${section('othershift', 'Polymorph and other forms', d.form && ch.form.by ? SHIFTS[ch.form.by].name : '', `<div class="checks"><button type="button" class="chip" data-act="othershift">Change form</button></div><p class="hint">For spells that change your form. Your sheet uses the new stats until the form ends.</p>`, false)}
     ${resourcesHtml(d)}
     ${d.slots.some(Boolean) || d.pact ? `<h3>Spell slots <a class="small" href="#/char/${esc(ch.id)}/spells">Open spells</a></h3>${slotsHtml(ch, d)}` : ''}`;
 }
@@ -376,6 +430,54 @@ function chargesHtml(it, i, c, p) {
   return `<span class="charges"><span class="stepper">${step(-1, !c.left, 'minus', 'Spend')}<b>${c.left}/${c.max}</b>${step(1, c.left >= c.max, 'plus', 'Regain')}</span>${c.max > 5 ? `<button type="button" class="chip" data-act="spendcharges" data-v="${i}" data-p="${p}"${c.left ? '' : ' disabled'} aria-label="Spend charges of ${name}">Spend</button>` : ''}</span>`;
 }
 const regainText = (c) => (c.roll ? '' : !c.regain ? 'Doesn\'t recharge' : `Regains ${c.regain} at dawn`);
+
+const crText = (e) => `CR ${e.cr}`;
+// Attacks and saves of a form or companion. radiant: also offers Radiant damage
+function actsHtml(acts, who, radiant = false) {
+  return acts.map((a) => {
+    const parts = a.parts.map((p) => damageBtn(`${who}: ${a.name}${p.only ? ' extra' : ''} damage`, p.dice, `${p.dice} ${p.type}`, a.hit != null ? 'crit' : a.half ? 'half' : 'none') + (p.only ? ` <span class="dim">${esc(p.only)}</span>` : '')).join(' ');
+    const main = a.parts.filter((p) => !p.only);
+    const moon = radiant && a.hit != null && main.length ? `${damageBtn(`${who}: ${a.name} damage, Radiant`, main.map((p) => p.dice).join(' + '), 'or Radiant')}` : '';
+    return `<div class="atk"><b>${esc(a.name)}</b>${a.hit != null ? rollBtn(`${who}: ${a.name}`, a.hit, 'attack') : ''}${parts}${moon}${a.save ? `<span class="dim">DC ${a.save.dc} ${a.save.ability} save${a.half ? ', half on a success' : ''}</span>` : ''}</div>`;
+  }).join('');
+}
+function shapeHtml(ch, d) {
+  if (!d.shape) return '';
+  const forms = (ch.forms || []).map(get).filter(Boolean).sort(byName);
+  const s = d.shape;
+  const more = all('monster').filter((e) => fitsShape(s, e) && !forms.includes(e)).sort((a, b) => b.cr_num - a.cr_num || byName(a, b));
+  const use = d.resources.find((r) => r.name === 'Wild Shape');
+  return section('shape', 'Wild Shape', use ? `${use.max - use.used} of ${use.max} uses left` : '', `${forms.map((e) => `<div class="line">${details(`${esc(e.name)} <span class="dim">${esc([crText(e), `AC ${Math.max(e.ac, s.ac)}`, !fitsShape(s, e) && 'too strong for your level'].filter(Boolean).join(', '))}</span>`, `<div class="t-monster">${e.html}</div>`)}
+      ${d.form?.id === e.id ? '<b>Now</b>' : `<button type="button" class="chip" data-act="shape" data-v="${esc(e.id)}"${fitsShape(s, e) ? '' : ' disabled'} aria-label="Take the form of ${esc(e.name)}">Shift</button>`}${removeBtn('rmform', e.id, e.name)}</div>`).join('')}
+    <div class="tools"><select data-act="addform" aria-label="Add a form you know"><option value="">Add a form you know…</option>${more.map((e) => `<option value="${esc(e.id)}">${esc(e.name)}, ${crText(e)}</option>`).join('')}</select></div>
+    <p class="hint">${forms.length > s.known ? `<b class="over">${forms.length} forms, but you know only ${s.known}.</b>` : `You know ${forms.length} of ${s.known} forms`}: Beasts up to CR ${{ 0.25: '1/4', 0.5: '1/2' }[s.cr] || s.cr}${s.fly ? '' : ' without a Fly Speed'}. Shifting gives ${s.temp} Temporary Hit Points and lasts ${Math.floor(s.level / 2)} ${s.level < 4 ? 'hour' : 'hours'}.</p>`, true);
+}
+
+// Dialog fields for a new creature: its kind, and the spell level if unknown
+function petFields(d, src, i, lvl = null) {
+  const { kinds } = spiritsOf(src)[i];
+  const top = Math.max(src.level || 0, maxSlot(d));
+  return [...(kinds.length ? [{ name: 'kind', label: 'Which kind', options: kinds.map((k) => [k, k]) }] : []),
+    ...(lvl == null && src.level && top > src.level ? [{ name: 'lvl', label: 'Spell level', options: Array.from({ length: top - src.level + 1 }, (_, k) => [src.level + k, String(src.level + k)]) }] : [])];
+}
+function petHtml(p) {
+  const st = p.e && statsOf(p.e);
+  const uses = p.uses.map((u) => { const left = usesLeft(p, u); const b = (by, off, what, word) => `<button type="button" data-act="petuse" data-p="${esc(p.id)}" data-v="${esc(u.name)}" data-by="${by}"${off ? ' disabled' : ''} aria-label="${word} ${esc(u.name)}">${icon(what)}</button>`;
+    return `<div class="res"><span>${esc(u.name)}</span><span class="stepper">${b(-1, !left, 'minus', 'Use')}<b>${left}/${u.max}</b>${b(1, left >= u.max, 'plus', 'Give back')}</span></div>`; }).join('');
+  return `<div class="box pet"><div class="phead"><b>${esc(p.name)}</b> <span class="hpof"><b>${p.hp}</b>/${p.max}</span></div>
+    <p class="dim">${esc([p.e && p.e.name !== p.name && p.e.name, p.kind, p.lvl && p.e?.source ? `level ${p.lvl}` : '', p.e && `AC ${p.e.ac}`, st && `Speed ${st.speed}`, ...Object.entries(st?.speeds || {}).map(([k, x]) => `${k} ${x.ft}`), p.hp === 0 && 'at 0 Hit Points'].filter(Boolean).join(', '))}</p>
+    ${p.conds.length ? `<p class="warn">${conditionLinks(p.conds)}</p>` : ''}
+    <div class="tools"><input type="number" min="1" inputmode="numeric" placeholder="Amount" data-petn="${esc(p.id)}" value="${esc(ui.petN[p.id] || '')}" aria-label="Amount for ${esc(p.name)}"><button type="button" data-act="pethurt" data-v="${esc(p.id)}">Damage</button><button type="button" data-act="petheal" data-v="${esc(p.id)}">Heal</button></div>
+    ${p.e ? actsHtml(p.acts, p.name) : '<p class="hint">Its stat block is missing.</p>'}${uses}
+    ${details('Conditions', conditionChips(p.conds, `data-act="petcond" data-p="${esc(p.id)}"`))}${p.e ? details('Stat block', `<div class="t-monster">${p.e.html}</div>`) : ''}
+    <div class="actions"><button type="button" class="chip" data-act="namepet" data-v="${esc(p.id)}">Rename</button><button type="button" class="chip" data-act="rmpet" data-v="${esc(p.id)}">Dismiss</button></div></div>`;
+}
+function petsHtml(ch, d) {
+  const can = summonsFor(ch, d, get);
+  return section('pets', 'Companions', d.pets.map((p) => p.name).join(', '), `${d.pets.map(petHtml).join('')}
+    <div class="checks">${can.map((x) => `<button type="button" class="chip" data-act="summon" data-v="${esc(x.src.id)}" data-i="${x.i}">${icon('plus')}${esc(x.name)}</button>`).join('')}<button type="button" class="chip" data-act="addpet">${icon('plus')}Any creature</button></div>
+    <p class="hint">Familiars, summoned spirits and other creatures you control. Casting a summoning spell adds its creature here.</p>`, !!d.pets.length);
+}
 
 function resourcesHtml(d) {
   const charged = d.items.flatMap((it, i) => (it.attuned ? it.charges.map((c, p) => [it, i, c, p]) : []));
@@ -457,7 +559,9 @@ function spellsTab(ch, d) {
   const line = (s) => `${esc(s.e.name)} <span class="dim">${esc([s.own && s.feat, s.e.casting_time.split(',')[0], s.e.range, s.e.concentration && 'Concentration', s.ritualOnly ? 'only as a Ritual' : s.e.ritual && 'Ritual'].filter(Boolean).join(', '))}</span>`;
   const fromFeats = [...new Map(d.ownSpells.concat(d.anySpells).filter((s) => s.ability && !(s.cls && d.casting.some((c) => c.ability === s.ability))).map((s) => [`${s.feat} ${s.ability}`, s])).values()];
   const todo = openChoices(d).filter((c) => c.kind === 'spell' || (c.kind === 'one' && /\bSpells\b/.test(c.label))); // Circle of the Land Spells
-  return `${d.casting.length ? `<div class="cast">${d.casting.map((c) => `<div><b>${esc(c.name)}</b>${c.ability ? ` ${ab(c.ability)}, save DC <b>${c.dc}</b>, attack ${rollBtn(`${c.name} spell attack`, c.attack, 'attack')}` : ''}
+  const blocked = (s) => castBlock(ch, d, s.e, s.own === true ? s : null);
+  const some = d.form && Object.values(groups).flat().some((s) => blocked(s));
+  return `${some ? `<p class="warn">${SHIFTS[ch.form.by] ? `You can't cast spells under ${esc(SHIFTS[ch.form.by].name)}.` : 'In Wild Shape, you can only cast spells with an active Cast button.'}</p>` : ''}${d.casting.length ? `<div class="cast">${d.casting.map((c) => `<div><b>${esc(c.name)}</b>${c.ability ? ` ${ab(c.ability)}, save DC <b>${c.dc}</b>, attack ${rollBtn(`${c.name} spell attack`, c.attack, 'attack')}` : ''}
 </div>`).join('')}</div>
       <div class="tally">${tally('Cantrips', d.spellCount.cantrips, d.casting.reduce((t, c) => t + c.cantrips, 0))}${tally('Prepared', d.spellCount.prepared, d.casting.reduce((t, c) => t + c.prepared, 0))}</div>
       ${spells.some((s) => s.e.level > 0) ? '<p class="hint">Tick your prepared spells to cast them.</p>' : ''}` : '<p class="dim">No spellcasting class, but you can add spells from items and other sources.</p>'}
@@ -467,10 +571,10 @@ function spellsTab(ch, d) {
     ${Object.keys(groups).sort((a, b) => a - b).map((lv) => `<h3>${lv === '0' ? 'Cantrips' : `${ORD[lv - 1]} level`}</h3>${groups[lv].map((s) => `<div class="line">
       ${lv === '0' || s.own ? '' : `<input type="checkbox" data-act="prep" data-v="${esc(s.id)}"${s.prep ? ' checked' : ''} aria-label="${esc(s.e.name)} prepared" title="Prepared">`}
       ${details(line(s),
-    `${s.e.html}<p>${link(s.e, 'Open spell')}</p>`)}${s.own || s.prep || !s.e.level || s.e.ritual ? `<button type="button" class="chip" data-act="cast" data-v="${esc(s.id)}"${s.own ? ` data-k="${esc(s.key)}"` : ''} aria-label="Cast ${esc(s.e.name)}">Cast</button>` : ''}${s.own ? '' : removeBtn('rmspell', s.id, s.e.name)}</div>${ui.cast?.id === s.id && ui.cast.own === (s.own ? s.key : undefined) ? castHtml(ch, d, s.e) : ''}`).join('')}`).join('')}
+    `${s.e.html}<p>${link(s.e, 'Open spell')}</p>`)}${s.own || s.prep || !s.e.level || s.e.ritual ? `<button type="button" class="chip" data-act="cast" data-v="${esc(s.id)}"${s.own ? ` data-k="${esc(s.key)}"` : ''} aria-label="Cast ${esc(s.e.name)}"${blocked(s) ? ` disabled title="${esc(blocked(s))}"` : ''}>Cast</button>` : ''}${s.own ? '' : removeBtn('rmspell', s.id, s.e.name)}</div>${ui.cast?.id === s.id && ui.cast.own === (s.own ? s.key : undefined) ? castHtml(ch, d, s.e) : ''}`).join('')}`).join('')}
     ${d.anySpells.map((a) => { // Genie Magic, Divine Intervention: any spell of a list, chosen when it is cast
     const left = a.max - (ch.used[a.use] || 0);
-    return section(a.key, esc(a.feat), left > 0 ? `${a.lists.join(' or ')} spell${a.lo < a.hi ? ` up to level ${a.hi}` : `, level ${a.hi}`}` : 'Used, back after a Long Rest', all('spell').filter((e) => e.level >= a.lo && e.level <= a.hi && (a.casting === 'Action' ? /^Action\b/ : /^(?!Reaction)/).test(e.casting_time) && a.lists.some((l) => e.classes.includes(l))).sort((x, y) => x.level - y.level).map((e) => `<div class="line">${details(`${line({ e })}${a.lo < a.hi ? ` <span class="dim">level ${e.level}</span>` : ''}`, `${e.html}<p>${link(e, 'Open spell')}</p>`)}<button type="button" class="chip" data-act="cast" data-v="${esc(e.id)}" data-k="${esc(a.key)}" aria-label="Cast ${esc(e.name)}"${left > 0 ? '' : ' disabled'}>Cast</button></div>${ui.cast?.id === e.id && ui.cast.own === a.key ? castHtml(ch, d, e) : ''}`).join(''), false);
+    return section(a.key, esc(a.feat), left > 0 ? `${a.lists.join(' or ')} spell${a.lo < a.hi ? ` up to level ${a.hi}` : `, level ${a.hi}`}` : 'Used, back after a Long Rest', all('spell').filter((e) => e.level >= a.lo && e.level <= a.hi && (a.casting === 'Action' ? /^Action\b/ : /^(?!Reaction)/).test(e.casting_time) && a.lists.some((l) => e.classes.includes(l))).sort((x, y) => x.level - y.level).map((e) => `<div class="line">${details(`${line({ e })}${a.lo < a.hi ? ` <span class="dim">level ${e.level}</span>` : ''}`, `${e.html}<p>${link(e, 'Open spell')}</p>`)}<button type="button" class="chip" data-act="cast" data-v="${esc(e.id)}" data-k="${esc(a.key)}" aria-label="Cast ${esc(e.name)}"${left > 0 && !castBlock(ch, d, e, a) ? '' : ' disabled'}>Cast</button></div>${ui.cast?.id === e.id && ui.cast.own === a.key ? castHtml(ch, d, e) : ''}`).join(''), false);
   }).join('')}
     <h3>Add spells</h3>${d.casting.length ? `<div class="seg wrap" role="group" aria-label="Spell level">${Array.from({ length: maxLvl + 1 }, (_, i) => `<button type="button" data-act="spelllv" data-v="${i}" aria-pressed="${ui.spellLv === i}">${i ? ORD[i - 1] : 'Cantrips'}</button>`).join('')}
         <button type="button" data-act="spelllv" data-v="all" aria-pressed="${ui.spellLv == null}">All spells</button></div>` : ''}
@@ -480,19 +584,36 @@ function spellsTab(ch, d) {
 
 // Pays for the spell and leaves its rolls under it
 const ownSpell = (d, key) => d.ownSpells.concat(d.anySpells).find((s) => s.key === key);
+// Spells anyone may cast on this character, plus its own feat
+const shiftWays = (d) => Object.keys(SHIFTS).filter((k) => !SHIFTS[k].self || k !== 'feat/boon-of-fluid-forms' || d.feats.some((f) => f.e?.id === k));
+async function shiftBy(ch, d, ways, undo) {
+  const got = await pickShift(ch.name, d.total, ways);
+  if (!got) return false;
+  shiftInto(ch, d, got.e, got.by);
+  toast(`You're a <b>${esc(got.e.name)}</b>, with ${ch.hp.temp || 0} Temporary Hit Points.`, undo);
+  return true;
+}
 async function cast(ch, d, e, undo, own) { // own: the feat or trait it comes from
   const ways = P.castOptions(ch, d, e, own);
   if (own && !ways.length && (own.any || own.slots === false)) { toast(`No uses of <b>${esc(own.feat)}</b> left.`); return false; }
   const old = e.concentration && ch.conc ? `You stop concentrating on ${ch.conc.name}.` : '';
   let how = '';
-  if (ways.length || old) {
-    const got = await ask({ title: `Cast ${e.name}`, text: old, ok: 'Cast', fields: ways.length ? [{ name: 'how', label: 'Use', options: ways }] : [] });
+  const spirit = spiritsOf(e).length > 0;
+  const animals = e.id === 'spell/find-familiar' ? all('monster').filter((x) => /Beast/.test(x.creature_type) && x.cr_num === 0 && !/Swarm/.test(x.name)) : [];
+  const changes = SHIFTS[e.id];
+  const call = changes && !changes.self ? [{ name: 'who', label: 'Who changes form', options: [['', 'Someone else'], ['me', 'Me']] }] : spirit ? petFields(d, e, 0, 0) : animals.length ? [{ name: 'pet', label: 'Its form', options: animals.map((x) => [x.id, x.name]) }] : [];
+  let got = {};
+  if (ways.length || old || call.length) {
+    got = await ask({ title: `Cast ${e.name}`, text: old, ok: 'Cast', fields: [...(ways.length ? [{ name: 'how', label: 'Use', options: ways }] : []), ...call] });
     if (!got) return false;
-    how = got.how;
+    how = got.how || '';
   }
   const slot = P.castSpell(ch, d, e, how, own);
+  if (spirit) { makeRoom(ch, e); addPet(ch, e, { kind: got.kind, lvl: slot }); }
+  else if (got.pet) { ch.pets = ch.pets.filter((p) => !p.familiar); addPet(ch, get(got.pet)).familiar = true; }
   ui.cast = { id: e.id, slot, how, own: own?.key };
-  if (how || e.concentration) toast(`Cast <b>${esc(e.name)}</b>${/^[spm]/.test(how) ? ` with a level ${slot} slot` : ''}.${e.concentration ? ' You\'re concentrating on it.' : ''}`, () => { ui.cast = null; undo(); });
+  if (changes && (changes.self || got.who)) await shiftBy(ch, d, [e.id], () => { ui.cast = null; undo(); });
+  else if (how || e.concentration || spirit || got.pet) toast(`Cast <b>${esc(e.name)}</b>${/^[spm]/.test(how) ? ` with a level ${slot} slot` : ''}.${e.concentration ? ' You\'re concentrating on it.' : ''}${spirit || got.pet ? ` <b>${esc(get(got.pet)?.name || spiritsOf(e)[0].name)}</b> is under Companions on the Sheet tab.` : ''}`, () => { ui.cast = null; undo(); });
   return true;
 }
 

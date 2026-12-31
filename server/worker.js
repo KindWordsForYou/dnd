@@ -13,8 +13,8 @@ const sha = async (s) => hex(await crypto.subtle.digest('SHA-256', new TextEncod
 const random = () => hex(crypto.getRandomValues(new Uint8Array(32)));
 const isKey = (k) => typeof k === 'string' && /^[0-9a-f]{64}$/.test(k);
 const DOC_ID = /^(?:[cjbn]\/[\w-]{1,40}|lists|favs)$/; // characters, journal, homebrew, encounters
-const PARTY_DOC = /^(?:(char|brew|page)\/[\w-]{1,40}|combat)$/;
-const PARTY_BODY = { char: 4_000, brew: 100_000, page: 110_000, combat: 20_000 };
+const PARTY_DOC = /^(?:(char|brew|page|send)\/[\w-]{1,40}|combat)$/;
+const PARTY_BODY = { char: 4_000, send: 2_000, brew: 100_000, page: 110_000, combat: 20_000 };
 
 function names(raw) {
   const name = typeof raw === 'string' ? raw.normalize('NFC').trim().replace(/\s+/g, ' ') : '';
@@ -117,7 +117,7 @@ const userCalls = {
     const own = 'IN (SELECT id FROM parties WHERE dm = ?)';
     await db.batch(['UPDATE parties SET rev = rev + 1 WHERE id IN (SELECT party_id FROM members WHERE user_id = ?)',
       `DELETE FROM party_docs WHERE party_id ${own}`, `DELETE FROM members WHERE party_id ${own}`, 'DELETE FROM parties WHERE dm = ?', // parties they run end
-      'DELETE FROM party_docs WHERE user_id = ?', 'DELETE FROM members WHERE user_id = ?',
+      'DELETE FROM party_docs WHERE user_id = ?', 'DELETE FROM party_docs WHERE shown = -?', 'DELETE FROM members WHERE user_id = ?',
       'DELETE FROM docs WHERE user_id = ?', 'DELETE FROM sessions WHERE user_id = ?', 'DELETE FROM users WHERE id = ?'].map((q) => db.prepare(q).bind(user.id)));
     return {};
   },
@@ -169,14 +169,15 @@ const userCalls = {
       if (!who || who === user.id) throw new Fail(400, 'name');
     }
     await db.batch([
-      db.prepare('DELETE FROM party_docs WHERE party_id = ? AND user_id = ?').bind(p.id, who),
+      db.prepare('DELETE FROM party_docs WHERE party_id = ? AND (user_id = ? OR shown = ?)').bind(p.id, who, -who),
       db.prepare('DELETE FROM members WHERE party_id = ? AND user_id = ?').bind(p.id, who),
       db.prepare('UPDATE parties SET rev = rev + 1, code = ? WHERE id = ?').bind(who === user.id ? p.code : newCode(), p.id),
     ]);
     return {};
   },
 
-  // {party, since, docs: [{id, body, shown}]}: writes what this user may write (body null: delete), then answers with what changed.
+  // 'send/<id>' goes from the DM to one player ({to: character id}). Only those two see it, and the player deletes it after answering.
+  // {party, since, docs: [{id, body, shown, to}]}: writes what this user may write (body null: delete), then answers with what changed.
   // `ids` lists everything they may see, so whatever is missing from it is gone. Players never hear of pages that aren't shown.
   async party(db, user, body) {
     const p = await partyOf(db, user, body.party);
@@ -191,30 +192,33 @@ const userCalls = {
     let { rev } = p;
     const refused = [];
     if (docs.length) {
-      const have = new Map((await db.prepare('SELECT id, user_id FROM party_docs WHERE party_id = ?').bind(p.id).all()).results.map((x) => [x.id, x.user_id]));
+      const { results } = await db.prepare('SELECT id, user_id, shown FROM party_docs WHERE party_id = ?').bind(p.id).all();
+      const have = new Map(results.map((x) => [x.id, x.user_id]));
+      const mine = new Set(results.filter((x) => x.shown === -user.id).map((x) => x.id)); // sent to this user
       const write = [];
       for (const x of docs) {
         const dmOnly = /^(?:page|combat)\b/.test(x.id);
         const owner = have.get(x.id);
         // everyone writes their own characters and homebrew; the DM may also take those out of the party
-        const may = dmOnly ? dm : owner === undefined || owner === user.id || (dm && x.body === null);
+        const to = x.id.startsWith('send/') ? have.get(`char/${x.to}`) : null; // who gets it
+        const may = to !== null ? (x.body === null ? dm || mine.has(x.id) : dm && to !== undefined) : dmOnly ? dm : owner === undefined || owner === user.id || (dm && x.body === null);
         if (!may || (x.body !== null && owner === undefined && have.size >= LIMITS.partyDocs)) { refused.push(x.id); continue; }
         if (x.body === null) { write.push(db.prepare('DELETE FROM party_docs WHERE party_id = ? AND id = ?').bind(p.id, x.id)); have.delete(x.id); continue; }
         have.set(x.id, user.id);
         write.push(db.prepare(`INSERT INTO party_docs (party_id, id, user_id, shown, rev, body) VALUES (?, ?, ?, ?, (SELECT rev FROM parties WHERE id = ?), ?)
           ON CONFLICT (party_id, id) DO UPDATE SET shown = excluded.shown, rev = excluded.rev, body = excluded.body WHERE party_docs.user_id = excluded.user_id`)
-          .bind(p.id, x.id, user.id, dmOnly && x.id !== 'combat' && !x.shown ? 0 : 1, p.id, x.body));
+          .bind(p.id, x.id, user.id, to ? -to : dmOnly && x.id !== 'combat' && !x.shown ? 0 : 1, p.id, x.body));
       }
       if (write.length) await db.batch([db.prepare('UPDATE parties SET rev = rev + 1 WHERE id = ?').bind(p.id), ...write]);
       rev = 0; // read it below, in one go with the documents
     }
     const since = Number(body.since) || 0;
     if (rev && rev === since) return { rev, same: true };
-    const see = 'party_id = ? AND (shown = 1 OR ?)';
+    const see = 'party_id = ? AND (shown = 1 OR shown = ? OR ?)';
     const [head, ids, changed, members] = await db.batch([
       db.prepare('SELECT rev, name, code, dm FROM parties WHERE id = ?').bind(p.id),
-      db.prepare(`SELECT id FROM party_docs WHERE ${see}`).bind(p.id, dm ? 1 : 0),
-      db.prepare(`SELECT party_docs.id, party_docs.shown, party_docs.rev, party_docs.body, users.name AS user FROM party_docs JOIN users ON users.id = party_docs.user_id WHERE ${see} AND party_docs.rev > ?`).bind(p.id, dm ? 1 : 0, since),
+      db.prepare(`SELECT id FROM party_docs WHERE ${see}`).bind(p.id, -user.id, dm ? 1 : 0),
+      db.prepare(`SELECT party_docs.id, party_docs.shown <> 0 AS shown, party_docs.rev, party_docs.body, users.name AS user FROM party_docs JOIN users ON users.id = party_docs.user_id WHERE ${see} AND party_docs.rev > ?`).bind(p.id, -user.id, dm ? 1 : 0, since),
       db.prepare('SELECT users.id, users.name FROM members JOIN users ON users.id = members.user_id WHERE members.party_id = ? ORDER BY users.name_key').bind(p.id),
     ]);
     const now = head.results[0];

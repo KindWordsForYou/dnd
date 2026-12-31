@@ -4,6 +4,7 @@ import * as F from './feats.js';
 import * as S from './subclass.js';
 import { wornItem, wornEffects, itemNotes } from './items.js';
 import { attunementMax, castingFor, MARK_SLOT } from './play.js';
+import { shapeRules, inForm, petsOf, settleForms, endForm, SHIFTS } from './forms.js';
 
 // Characters live in localStorage only ('dnd.chars': {id: character}). The stored character holds choices
 // (base scores, levels with their Hit Point rolls, feats with their ability increases, ...); derive() computes the sheet.
@@ -12,7 +13,7 @@ export const getChars = () => readJSON(KEY, {});
 export const getChar = (id) => { const c = getChars()[id]; return c ? normalize(c) : null; };
 export function saveChar(ch) {
   const all = getChars();
-  all[ch.id] = ch;
+  all[ch.id] = settleForms(ch);
   writeJSON(KEY, all);
 }
 export function deleteChar(id) {
@@ -42,6 +43,7 @@ export function newChar(name = 'New character') {
     extras: [], // other entry ids picked for this character (Invocations, Metamagic, ...)
     ac: { misc: 0, override: null }, speedMisc: 0, hpAdj: 0, insp: false, death: { s: 0, f: 0 }, exhaustion: 0, notes: '',
     conds: [], conc: null, // conditions by name; the spell concentrated on: {id, name}
+    forms: [], form: null, pets: [], // Wild Shape and summoned creatures, see forms.js
   };
 }
 export const normalize = (ch) => ({ ...newChar(ch.name), picks: null, start: null, ...ch }); // null: saved before these existed, see adoptHandPicks and adoptGear
@@ -869,7 +871,11 @@ export function derive(ch, get) {
   out.attuned = items.reduce((t, it) => t + (it.att ? it.kind === 'Eye and Hand' ? 2 : 1 : 0), 0);
   out.attuneMax = attunementMax(gained.map((f) => f.html));
   out.choices = collectChoices(ch, out);
-  return out;
+  out.shape = shapeRules(out);
+  const shaped = ch.form && get(ch.form.id);
+  const sheet = shaped ? inForm(out, shaped, out.shape, ch.form.by) : out;
+  sheet.pets = petsOf(ch, sheet, get);
+  return sheet;
 }
 
 /* ---------- changes ---------- */
@@ -941,6 +947,8 @@ export function longRest(ch, d) {
   ch.exhaustion = Math.max(0, (ch.exhaustion || 0) - 1);
   ch.conc = null; // sleeping ends it
   for (const it of ch.items) delete it.live;
+  if (!SHIFTS[ch.form?.by]?.long) endForm(ch);
+  for (const p of ch.pets || []) Object.assign(p, { hp: null, conds: [], used: {} });
   return ch;
 }
 

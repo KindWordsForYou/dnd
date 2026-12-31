@@ -72,6 +72,32 @@ def test_monster_entries():
     assert "Chromatic" not in w["html"] and "<h4>Actions</h4>" in w["html"]
 
 
+def test_animals_keep_their_actions():
+    w, b = monster_entries("""## Wolf
+
+_Medium Beast, Unaligned_
+
+**AC** 12
+**CR** 1/4 (XP 50; PB +2)
+
+### Traits
+
+**_Pack Tactics._** Advantage.
+
+### Actions
+
+**_Bite._** _Melee Attack Roll:_ +4.
+
+## Bat
+
+_Tiny Beast, Unaligned_
+
+**CR** 0 (XP 10; PB +2)
+""")
+    assert "<h4>Traits</h4>" in w["html"] and "<h4>Actions</h4>" in w["html"] and "Bite" in w["html"]
+    assert "Bite" not in b["html"]
+
+
 def test_link_glossary_terms_plural_and_actions():
     terms = glossary_terms(glossary_entries(GLOSSARY))
     assert terms == {"Advantage": "glossary/advantage", "Dash action": "glossary/dash"}

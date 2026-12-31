@@ -2,10 +2,12 @@ import { esc, swapTo } from '../util.js';
 import * as C from '../character.js';
 import { accountsOn, account } from '../sync.js';
 import { party, parties, partyOn, isDM, roster, isShared, shareChar, pages, savePage, removePage, writtenHtml, liveCombat, PAGE_GROUPS,
-  createParty, joinParty, leaveParty, select, pull, net } from '../party.js';
+  outbox, takeBack, createParty, joinParty, leaveParty, select, pull, net } from '../party.js';
 import { redraw, ask, toast, byName, icon } from './charui.js';
 import { conditionLinks } from './playui.js';
 import { linkHelper, linkBox } from './journal.js';
+import { sendDialog } from './inbox.js';
+import { sendText } from '../send.js';
 
 const ERRORS = { offline: 'Can\'t reach the server. Check your connection and try again.', code: 'No party has that code.', name: 'Names need 2 to 30 characters.',
   full: 'That party is full, or you\'re in too many parties.', session: 'You\'ve been signed out. Sign in again.', big: 'That was too long to share.' };
@@ -13,10 +15,13 @@ const errorText = (e) => esc(ERRORS[e] || 'Something went wrong on the server. T
 
 function member(x) {
   const share = Math.max(0, Math.min(1, x.max ? x.hp / x.max : 0));
-  const state = [x.conds.length && conditionLinks(x.conds), x.exh && `Exhaustion ${x.exh}`, x.conc && `Concentrating on ${esc(x.conc)}`,
+  const waiting = outbox().filter((o) => o.to === x.id);
+  const state = [x.form && `In the form of ${esc(x.form)}`, x.conds.length && conditionLinks(x.conds), x.exh && `Exhaustion ${x.exh}`, x.conc && `Concentrating on ${esc(x.conc)}`,
     x.hp <= 0 && (x.death.f >= 3 ? 'Dead' : x.death.s >= 3 ? 'Stable' : `Death Saves ${x.death.s} / ${x.death.f}`)].filter(Boolean);
   return `<div class="pc pmember"><div class="who"><div class="name">${x.mine ? `<a href="#/char/${esc(x.id)}">${esc(x.name)}</a>` : esc(x.name)}</div><div class="sub">${esc([x.line, x.user].filter(Boolean).join(', '))}</div>
-      ${state.length ? `<div class="warn">${state.join(', ')}</div>` : ''}</div>
+      ${state.length ? `<div class="warn">${state.join(', ')}</div>` : ''}${x.pets.length ? `<div class="sub">With ${x.pets.map((p) => `${esc(p.name)} (${p.hp}/${p.max})`).join(', ')}</div>` : ''}
+      ${waiting.map((o) => `<div class="sub">Waiting for an answer: ${esc(sendText(o))} <button type="button" class="chip" data-takeback="${esc(o.key)}">Take back</button></div>`).join('')}
+      ${isDM() && !x.mine ? `<button type="button" class="chip" data-sendto="${esc(x.id)}" aria-label="Send something to ${esc(x.name)}">Send</button>` : ''}</div>
     <div class="nums"><span><span class="lbl">AC</span><b>${x.ac}</b></span><span><span class="lbl">Pass. Perc.</span><b>${x.passive}</b></span></div>
     <div class="hp"><span class="sr">Hit Points</span><b>${x.hp}</b> / ${x.max}${x.temp ? ` <span class="temp">+${x.temp}</span>` : ''}<span class="meter"><i style="transform:scaleX(${share})"></i></span></div></div>`;
 }
@@ -30,7 +35,7 @@ function partyHtml(p) {
     ${net.error === 'offline' ? '<p class="hint">Offline. This is how things were the last time.</p>' : net.error ? `<p class="warn">${errorText(net.error)}</p>` : ''}
     ${all.length ? `<div class="chars">${all.map(member).join('')}</div>` : '<p class="empty">Nobody has shared a character yet.</p>'}
     <h3>Share your characters</h3>${own.map((c) => `<label class="chk share"><input type="checkbox" data-sharechar="${esc(c.id)}"${isShared(c.id) ? ' checked' : ''}> ${esc(c.name)}</label>`).join('') || '<p class="hint">You have no characters with a level yet.</p>'}
-    ${own.length ? '<p class="hint">Everyone in the party sees its Hit Points, Armor Class, Passive Perception and conditions. Nobody else can change it.</p>' : ''}
+    ${own.length ? '<p class="hint">Everyone in the party sees its Hit Points, Armor Class, Passive Perception and conditions. The DM can send it damage, healing, items and more. Nothing changes until you accept.</p>' : ''}
     ${p.dm || list.length ? `<h3>${p.dm ? 'Your pages' : 'From the DM'}</h3>` : ''}
     ${p.dm ? '<p class="hint">Players only get the pages you show. Those appear under Campaign for them.</p>' : ''}
     ${list.map(row).join('')}
@@ -72,6 +77,8 @@ export function renderParty(main, a, id) {
     const t = ev.target.closest('button');
     if (!t) return;
     if (t.dataset.pick) { await run(t, () => select(t.dataset.pick)); return; }
+    if (t.dataset.takeback) { takeBack(t.dataset.takeback); draw(); return; }
+    if (t.dataset.sendto) { const x = roster().find((y) => y.id === t.dataset.sendto); if (x) await sendDialog(x); return; }
     const what = t.dataset.a;
     if (what === 'new') {
       const got = await ask({ title: 'Start a party', text: 'You\'ll be its DM.', ok: 'Start', fields: [{ name: 'name', label: 'Name of the party or campaign' }] });

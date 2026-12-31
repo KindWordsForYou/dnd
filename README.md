@@ -68,12 +68,14 @@ sets the new password, so let them do it right away.
 #### Parties
 
 A party is a DM and the players who join with its code (Party in the menu). Players choose which characters to share; the
-DM can show the turn order and hand out pages. The server never sends a page to players until the DM shows it. Pages from
+DM can show the turn order, hand out pages and send a character damage, healing, conditions, items or coins, which the
+player accepts or declines. The server never sends a page to players until the DM shows it. Pages from
 `campaign/aphios.md` are different: they are part of `data.enc`, so everyone with the group password can read them. Write
 anything secret as a party page instead.
 
-Phones ask the server for changes every 4 to 6 seconds while Combat is open, every 10 on the Party page and every minute
-otherwise. Six phones in a four-hour fight make about 20,000 requests; the free plan allows 100,000 a day.
+Phones ask the server for changes every 4 to 6 seconds while Combat is open, every 10 on the Party page, every
+20 on a character sheet (6 in a fight) and every minute otherwise. Six phones in a four-hour fight make about 20,000
+requests; the free plan allows 100,000 a day.
 
 The salt is derived from the password, so phones keep their stored key across rebuilds.
 Changing `DATA_PASSWORD` makes every phone ask for the new password once.

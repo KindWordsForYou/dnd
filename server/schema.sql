@@ -39,9 +39,9 @@ CREATE TABLE IF NOT EXISTS members (
 CREATE INDEX IF NOT EXISTS members_party ON members (party_id);
 CREATE TABLE IF NOT EXISTS party_docs (
   party_id TEXT NOT NULL,
-  id TEXT NOT NULL,                -- 'char/<id>', 'brew/<id>', 'page/<id>' (DM only until shown) or 'combat'
+  id TEXT NOT NULL,                -- 'char/<id>', 'brew/<id>', 'page/<id>' (DM only until shown), 'send/<id>' (to one player) or 'combat'
   user_id INTEGER NOT NULL,        -- who wrote it
-  shown INTEGER NOT NULL,          -- 0: only the DM gets it
+  shown INTEGER NOT NULL,          -- 1: everyone, 0: DM only, -<user id>: the DM and that player
   rev INTEGER NOT NULL,
   body TEXT NOT NULL,              -- JSON
   PRIMARY KEY (party_id, id)

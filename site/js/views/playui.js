@@ -30,8 +30,19 @@ export function rollCheck(label, bonus, notes = [], crit = 20) {
 // alt: 'crit' also shows the Critical Hit total, 'half' the damage on a successful save
 export function rollDamage(label, expr, alt = 'crit') {
   const r = rollDice(expr);
-  if (!r) return;
+  if (!r) return null;
   show({ label, total: r.total, how: `Rolled ${r.how}`, alts: alt === 'crit' && /d/.test(expr) ? [['Critical Hit', r.crit]] : alt === 'half' ? [['Half', Math.floor(r.total / 2)]] : [] });
+  return r.total;
+}
+
+// Rolls each damage type separately, since Resistance may apply to only one: [{dice, type}] -> [{n, type}]
+export function rollParts(label, parts, alt = 'crit') {
+  const got = parts.map((p) => ({ ...p, r: rollDice(p.dice) })).filter((p) => p.r);
+  if (!got.length) return null;
+  const total = got.reduce((t, p) => t + p.r.total, 0);
+  show({ label, total, how: got.length > 1 ? got.map((p) => `${p.r.total} ${p.type}: ${p.r.how}`).join(', ') : `Rolled ${got[0].r.how}`,
+    alts: alt === 'crit' && got.some((p) => /d/.test(p.dice)) ? [['Critical Hit', got.reduce((t, p) => t + p.r.crit, 0)]] : alt === 'half' ? [['Half', Math.floor(total / 2)]] : [] });
+  return got.map((p) => ({ n: p.r.total, type: p.type }));
 }
 
 /* ---------- conditions ---------- */

@@ -97,3 +97,22 @@ test('party limits and bad input', async () => {
   for (let i = 0; i < LIMITS.parties; i++) assert.ok((await s.call('partynew', { name: `Party ${i}` }, t.eve)).id);
   assert.equal((await s.call('partynew', { name: 'One more' }, t.eve)).error, 'full');
 });
+
+test('what the DM sends reaches one player, who clears it', async () => {
+  const { s, t, id, code, ask } = await table();
+  await ask('mira', [{ id: 'char/a', body: '{}' }]);
+  const send = (x, to = 'a') => ({ id: `send/${x}`, to, body: `{"to":"${to}","kind":"damage","n":8}` });
+  assert.deepEqual((await ask('dm', [send(1), send(2), send(3, 'nobody')])).refused, ['send/3']);
+  assert.deepEqual((await ask('tom', [send(4)])).refused, ['send/4']);
+  const got = (await ask('mira')).docs.find((x) => x.id === 'send/1');
+  assert.deepEqual([got.body, got.shown], ['{"to":"a","kind":"damage","n":8}', 1]); // not the number of a user
+  assert.ok(!JSON.stringify(await ask('tom')).includes('send/'));
+  assert.deepEqual((await ask('tom', [{ id: 'send/1', body: null }])).refused, ['send/1']);
+  assert.deepEqual((await ask('mira', [send(1)])).refused, ['send/1']); // she can't rewrite it
+  assert.deepEqual((await ask('mira', [{ id: 'send/1', body: null }])).ids, ['char/a', 'send/2']);
+  assert.deepEqual((await ask('dm')).ids, ['char/a', 'send/2']);
+  await s.call('partyleave', { party: id }, t.mira);
+  assert.deepEqual((await ask('dm')).ids, []);
+  await s.call('partyjoin', { code }, t.mira);
+  assert.deepEqual((await ask('mira')).ids, []);
+});

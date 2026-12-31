@@ -3,6 +3,7 @@ import { account, accountsOn, call, inUse, status } from './sync.js';
 import { brews, newId } from './journal.js';
 import { entryOf } from './brew.js';
 import { toHtml } from './text.js';
+import { cleanSend, sendText } from './send.js';
 import * as C from './character.js';
 
 // Parties: a DM and their players share characters (a short summary), homebrew, the DM's pages and the turn order.
@@ -45,21 +46,68 @@ const num = (x, or = 0) => (Number.isFinite(Number(x)) && x !== null && x !== ''
 const str = (x, n = 80) => String(x ?? '').slice(0, n);
 export function summaryOf(ch, d, extra = {}) {
   return { name: ch.name, line: d.classes.map((c) => `${c.name} ${c.level}`).join(' / '), level: d.total, hp: ch.hp.cur ?? d.hpMax, max: d.hpMax, temp: ch.hp.temp || 0,
-    ac: d.ac, passive: d.passive, init: d.init, conds: ch.conds, exh: ch.exhaustion || 0, conc: ch.conc?.name || '', death: ch.death, ...extra };
+    ac: d.ac, passive: d.passive, init: d.init, ...(d.form ? { form: d.form.name } : {}),
+    ...(d.pets?.length ? { pets: d.pets.slice(0, 8).map((p) => ({ id: p.id, name: str(p.name, 40), hp: p.hp, max: p.max, ac: p.e?.ac ?? null, init: p.e?.init ?? 0, src: p.src, solo: !!p.solo, conds: p.conds })) } : {}),
+    conds: ch.conds, exh: ch.exhaustion || 0, conc: ch.conc?.name || '', death: ch.death, ...extra };
 }
+const condList = (l) => (Array.isArray(l) ? l : []).slice(0, 14).map((c) => str(c, 20));
+// Also shared: the last initiative roll and answers to things the DM sent
+const kept = (body) => ({ ...(body?.rolled ? { rolled: body.rolled } : {}), ...(body?.got ? { got: body.got } : {}) });
 // The party's characters as numbers and short strings, whatever was sent: [{id, user, mine, name, ...}]
 export const roster = () => docs('char').map(({ id, user, body: b }) => ({
   id, user, mine: user === me(), name: str(b.name) || 'Unnamed', line: str(b.line), level: num(b.level), hp: num(b.hp), max: num(b.max), temp: num(b.temp), ac: num(b.ac),
-  passive: num(b.passive), init: num(b.init), exh: num(b.exh), conc: str(b.conc), conds: (Array.isArray(b.conds) ? b.conds : []).slice(0, 14).map((c) => str(c, 20)),
+  passive: num(b.passive), init: num(b.init), exh: num(b.exh), conc: str(b.conc), conds: condList(b.conds),
+  form: str(b.form), pets: (Array.isArray(b.pets) ? b.pets : []).slice(0, 8).map((p) => ({ id: str(p?.id, 40), name: str(p?.name) || 'Companion', hp: num(p?.hp), max: num(p?.max), ac: num(p?.ac), init: num(p?.init), src: str(p?.src, 120), solo: !!p?.solo, conds: condList(p?.conds) })),
   death: { s: num(b.death?.s), f: num(b.death?.f) }, rolled: b.rolled && Date.now() - num(b.rolled.at) < 30 * 60_000 ? num(b.rolled.v) : null,
 })).sort((a, b) => a.name.localeCompare(b.name));
 export const isShared = (id) => docs('char').some((x) => x.id === id && x.user === me());
 export function shareChar(id, on, extra) {
   const ch = on && C.getChar(id);
-  put(`char/${id}`, ch ? summaryOf(ch, C.derive(ch, get), extra) : null);
+  put(`char/${id}`, ch ? summaryOf(ch, C.derive(ch, get), { ...kept(docs('char').find((x) => x.id === id)?.body), ...extra }) : null);
 }
 // The sheet's own initiative roll, so the DM doesn't have to ask for it
 export function tellInitiative(id, v) { if (isShared(id)) shareChar(id, true, { rolled: { v, at: Date.now() } }); }
+
+/* ---------- sent by the DM to one character ---------- */
+
+const sends = () => docs('send').map(({ id, body }) => ({ ...cleanSend(body), key: id, at: num(body.at) })).filter((x) => x.kind).sort((a, b) => a.at - b.at);
+export const outbox = () => (isDM() ? sends() : []);
+export function sendTo(to, what) {
+  const x = cleanSend({ ...what, to });
+  if (!x || !isDM()) return null;
+  const id = newId();
+  put(`send/${id}`, { ...x, at: Date.now() });
+  return id;
+}
+export const takeBack = (key) => put(`send/${key}`, null);
+// Items waiting for this player's characters. Clears those already accepted on another device.
+export function inbox() {
+  if (!party() || isDM()) return [];
+  return sends().filter((x) => {
+    const ch = C.getChar(x.to);
+    if (ch?.taken?.includes(x.key)) { put(`send/${x.key}`, null); return false; }
+    return !!ch;
+  });
+}
+// Removes the item and tells the DM whether it was accepted
+export function answer(x, ok) {
+  put(`send/${x.key}`, null);
+  if (!isShared(x.to)) return;
+  const got = docs('char').find((c) => c.id === x.to)?.body.got;
+  shareChar(x.to, true, { got: [...(Array.isArray(got) ? got : []), [x.key, ok ? 1 : 0]].slice(-10) });
+}
+// For the DM: new answers from players
+function answers(was, now) {
+  const list = [];
+  for (const [id, x] of Object.entries(was)) {
+    const s = id.startsWith('send/') && !now[id] && cleanSend(x.body);
+    if (!s) continue;
+    const c = now[`char/${s.to}`]?.body;
+    const got = (Array.isArray(c?.got) ? c.got : []).find((g) => g?.[0] === id.slice(5));
+    if (got) list.push({ who: str(c.name) || 'Unnamed', ok: !!got[1], what: sendText(s) });
+  }
+  if (list.length) window.dispatchEvent(new CustomEvent('dnd-answer', { detail: list }));
+}
 
 /* ---------- pages and homebrew: entries like any other ---------- */
 
@@ -118,7 +166,7 @@ let running = null;
 let again = false;
 let timer = 0;
 // How soon to look again: at the table turns, Hit Points and initiative rolls have to keep up, the rest can wait
-const pace = () => (/^#\/combat/.test(location.hash) && party() ? (liveCombat() ? 4000 : 6000) : /^#\/party/.test(location.hash) ? 10_000 : 60_000);
+const pace = () => (/^#\/combat/.test(location.hash) && party() ? (liveCombat() ? 4000 : 6000) : /^#\/char\//.test(location.hash) && party() ? (liveCombat() ? 6000 : 20_000) : /^#\/party/.test(location.hash) ? 10_000 : 60_000);
 export function poll(ms = pace()) {
   clearTimeout(timer);
   if (partyOn()) timer = setTimeout(() => { if (document.visibilityState === 'visible' || Object.keys(read().out).length) pull(); else poll(); }, ms);
@@ -138,7 +186,7 @@ async function round() {
   try {
     if (!st.cur) return;
     const sent = Object.entries(st.out).slice(0, MAX);
-    const res = await call('party', { party: st.cur, since: st.rev, docs: sent.map(([id, x]) => ({ id, body: x.body === null ? null : JSON.stringify(x.body), shown: !!x.shown })) }, token);
+    const res = await call('party', { party: st.cur, since: st.rev, docs: sent.map(([id, x]) => ({ id, body: x.body === null ? null : JSON.stringify(x.body), shown: !!x.shown, ...(id.startsWith('send/') && x.body ? { to: x.body.to } : {}) })) }, token);
     const now = read();
     if (account()?.token !== token || now.cur !== st.cur) return; // signed out or changed party meanwhile
     net.error = '';
@@ -148,10 +196,12 @@ async function round() {
     if (res.same) { if (sent.length) save(now); return; }
     const old = JSON.stringify([now.docs, now.info]);
     const keep = new Set(res.ids);
+    const was = now.docs;
     now.docs = Object.fromEntries(Object.entries(now.docs).filter(([id]) => keep.has(id)));
     for (const x of res.docs) { try { now.docs[x.id] = { user: x.user, shown: !!x.shown, body: JSON.parse(x.body) }; } catch { /* not JSON: ignored */ } }
     Object.assign(now, { rev: res.rev, info: { name: res.party.name, code: res.party.code, dm: res.party.dm, members: res.party.members } });
     save(now);
+    if (now.info.dm) answers(was, now.docs);
     if (JSON.stringify([now.docs, now.info]) !== old) changed();
   } catch (e) {
     net.error = e.message;
@@ -205,14 +255,14 @@ export function startParty() {
       for (const { id, user, body } of docs('char')) {
         const ch = user === me() && C.getChar(id);
         if (!ch) continue;
-        const next = summaryOf(ch, C.derive(ch, get), body.rolled ? { rolled: body.rolled } : {});
+        const next = summaryOf(ch, C.derive(ch, get), kept(body));
         if (JSON.stringify(next) !== JSON.stringify(body)) put(`char/${id}`, next);
       }
     }, 800);
   });
   const begin = () => { refreshEntries(); if (partyOn()) loadParties().catch(() => {}).then(pull); };
   window.addEventListener('dnd-account', begin);
-  window.addEventListener('hashchange', () => { if (/^#\/(combat|party)/.test(location.hash)) poll(200); });
+  window.addEventListener('hashchange', () => { if (/^#\/(combat|party|char\/)/.test(location.hash)) poll(200); });
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') poll(200); });
   window.addEventListener('online', () => poll(500));
   begin();

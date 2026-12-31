@@ -18,6 +18,7 @@ import { renderDice } from './views/dice.js';
 import { renderJournal } from './views/journal.js';
 import { renderBrew } from './views/brew.js';
 import { renderParty } from './views/party.js';
+import { startInbox } from './views/inbox.js';
 import { journal, heading } from './journal.js';
 import { toast, icon } from './views/charui.js';
 
@@ -298,6 +299,7 @@ async function boot() {
   window.addEventListener('dnd-entries', () => { fillMenu(); markMenu(); });
   startParty(); // before the first page: homebrew and the DM's pages are entries too
   route();
+  startInbox();
   startSync();
 }
 

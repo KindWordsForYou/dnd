@@ -1,20 +1,29 @@
 import { store, readJSON, writeJSON } from '../store.js';
 import { esc } from '../util.js';
 import { budgets, budgetsFor, difficulty, rollInit } from '../encounter.js';
-import { ABILITIES, signed } from '../rules.js';
+import { ABILITIES, DAMAGE_TYPES, signed } from '../rules.js';
+import { rollDice } from '../dice.js';
+import { statsOf, affinity, damageTaken, damageOf, halve } from '../statblock.js';
+import { ordered, usesLeft, maxUses, setUses, refreshUses, rollSave, ending, tick, keepEnds } from '../fight.js';
+import { hurtPet, SHIFTS } from '../forms.js';
+import { sendText, partsText } from '../send.js';
 import { monsterActions, monsterSaves, endsConcentration, rollNotes } from '../play.js';
 import * as C from '../character.js';
 import { encounters, newId } from '../journal.js';
-import { party, isDM, roster, liveCombat, publicCombat, put } from '../party.js';
+import { party, isDM, roster, liveCombat, publicCombat, put, sendTo, takeBack, outbox } from '../party.js';
 import { all, get, byName, ab, ranked, redraw, patch, icon, toast, dropUndo, ask, details, section, rememberSection, removeBtn } from './charui.js';
-import { rollCheck, rollDamage, conditionChips, conditionLinks, toggled, concentrationLost } from './playui.js';
+import { rollCheck, rollParts, conditionChips, conditionLinks, toggled, concentrationLost } from './playui.js';
+import { sendDialog } from './inbox.js';
+import { pickShift } from './shift.js';
 
 // { party: {size, level, pcs: [character ids]}, enc: [{id, n}], name, rows, turn: uid|null, round, live }
 // rows: {uid, name, init} and one of
 //   char: a character on this device; its Hit Points, conditions and concentration are the sheet's own
-//   remote: a character another player shares with the party; shown, not changed
-//   neither: {hp, max, conds, conc: {name}, id: monster entry}
-//   hid: not shown to the players
+//   remote: another player's shared character; the DM's changes are sent to that player
+//   pet: {char, id}: a companion of one of those characters
+//   none: {hp, max, conds, conc: {name}, id: monster entry}
+//   form: what the creature was turned into: {id, by: key in SHIFTS, temp: Temporary Hit Points}
+//   hid: hidden from players. follows, used, lair, ends: see fight.js
 const KEY = 'dnd.combat';
 const load = () => {
   const s = { enc: [], rows: [], turn: null, round: 1, next: 1, name: '', live: false, ...readJSON(KEY, {}) };
@@ -24,10 +33,12 @@ const load = () => {
 function save(s) {
   writeJSON(KEY, s);
   if (!isDM()) return;
-  put('combat', s.live && s.rows.length ? publicCombat(s, [...s.rows].sort(byInit).map((r) => { const v = look(r); return { ...r, name: v.name, hp: v.hp, conds: v.conds, pc: r.char || r.remote }; })) : null);
+  put('combat', s.live && s.rows.length ? publicCombat(s, ordered(s.rows).map((r) => { const v = look(r); return { ...r, name: v.name, hp: v.hp, conds: v.conds, pc: r.char || r.remote }; })) : null);
 }
-const byInit = (a, b) => b.init - a.init || a.name.localeCompare(b.name);
-const ui = { q: '', open: null, amount: '' }; // monster search, opened row and typed amount, kept while the app stays open
+// Kept while the app is open: monster search, open row, amount and damage type
+// group: damage to several: {parts: [{n, type}], save, dc, pass: 'half' | 'none', who: {uid: 'full' | 'half' | 'none' | 'ask'}, aff: {'uid|part': '' | 'resist' | 'immune' | 'weak'}, rolled: {uid: text}}
+const NOBODY = () => ({ who: {}, aff: {}, rolled: {} });
+const ui = { q: '', open: null, amount: '', type: '', group: { parts: [{ n: '', type: '' }], save: '', dc: '', pass: 'half', ...NOBODY() } };
 
 // What a row shows, wherever it is kept
 function look(r) {
@@ -38,8 +49,29 @@ function look(r) {
   }
   const far = r.remote && roster().find((x) => x.id === r.remote);
   if (far) return { ...far, far: true };
-  const e = r.id ? get(r.id) : null;
-  return { name: r.name, hp: r.hp ?? null, max: r.max ?? e?.hp ?? null, temp: 0, ac: e?.ac ?? null, conds: r.conds || [], conc: r.conc?.name || '', e };
+  if (r.pet) {
+    const owner = C.getChar(r.pet.char);
+    const o = owner ? C.derive(owner, get) : roster().find((x) => x.id === r.pet.char);
+    const p = o?.pets.find((x) => x.id === r.pet.id);
+    const e = owner ? p?.e : get(p?.src);
+    if (p) return { ...p, ac: p.e?.ac ?? p.ac ?? null, temp: 0, conc: '', e: e?.type === 'monster' ? e : null, of: o.name || owner.name, ...(owner ? { owner } : { far: true, user: o.user }) };
+  }
+  const own = r.id ? get(r.id) : null;
+  const e = (r.form && get(r.form.id)) || own;
+  return { name: r.name, hp: r.hp ?? null, max: r.max ?? own?.hp ?? null, temp: r.form?.temp || 0, own, form: r.form ? e : null, ac: e?.ac ?? null, conds: r.conds || [], conc: r.conc?.name || '', e };
+}
+
+// Removes companions that are no longer on their character's sheet
+function prune(s) {
+  const gone = (r) => {
+    const o = r.pet && (C.getChar(r.pet.char) || roster().find((x) => x.id === r.pet.char));
+    return !!o && !o.pets?.some((p) => p.id === r.pet.id);
+  };
+  if (!s.rows.some(gone)) return;
+  const rows = ordered(s.rows);
+  const i = rows.findIndex((r) => r.uid === s.turn);
+  if (i >= 0 && gone(rows[i])) s.turn = [...rows.slice(i), ...rows.slice(0, i)].find((r) => !gone(r))?.uid ?? null;
+  s.rows = s.rows.filter((r) => !gone(r));
 }
 
 export function addToEncounter(id) {
@@ -92,38 +124,100 @@ function encounterHtml(s) {
       <button type="button" data-inc="${esc(x.id)}" aria-label="One ${esc(x.e.name)} more">${icon('plus')}</button></span></div>`).join('')}
     ${mons.length ? `<p class="total" data-live="total"><b>${xp.toLocaleString()} XP</b>${d ? `, ${d.toLowerCase()} difficulty` : ''}</p>
       <div class="actions"><button type="button" class="btn${s.rows.length ? '' : ' primary'}" id="toinit">Roll initiative for these</button>
-      <button type="button" class="btn" id="encsave">Save</button><button type="button" class="btn" id="encclear">Clear</button></div>` : ''}
+      <button type="button" class="btn" id="encsave">Save</button><button type="button" class="btn" id="encclear">Clear</button></div>
+      <label class="chk"><input type="checkbox" data-rollhp${s.rollHp ? ' checked' : ''}> Roll their Hit Points too</label>` : ''}
     ${saved.length ? section('combat/saved', 'Saved encounters', String(saved.length), saved.map((x) => `<div class="line"><span><b>${esc(x.name)}</b> <span class="dim">${esc((x.enc || []).map((m) => `${m.n} × ${get(m.id)?.name || 'missing'}`).join(', '))}</span></span>
       <button type="button" class="chip" data-load="${esc(x.id)}">Load</button>${removeBtn('encrm', x.id, x.name)}</div>`).join(''), !mons.length) : ''}`;
 }
 
 const dmgText = (p) => `${p.dice} ${p.type}`;
 // A monster's attacks and saves as buttons, and its whole stat block to unfold
-function monsterHtml(e) {
+function usesHtml(r, e) {
+  const { uses } = statsOf(e);
+  if (!uses.length) return '';
+  const back = { turn: 'Back at the start of its turn', day: 'Per day', rest: 'Back after a rest' };
+  return `${uses.map((u) => { const left = usesLeft(r, u); const max = maxUses(u, r.lair);
+    const b = (by, off, what, word) => `<button type="button" data-do="use" data-uid="${r.uid}" data-v="${esc(u.name)}" data-by="${by}"${off ? ' disabled' : ''} aria-label="${word} ${esc(u.name)}">${icon(what)}</button>`;
+    return `<div class="res"><span>${esc(u.name)}</span><span class="stepper">${b(-1, !left, 'minus', 'Use')}<b>${left}/${max}</b>${b(1, left >= max, 'plus', 'Give back')}</span><span class="dim">${u.back === 'recharge' ? `Recharges on ${u.on === 6 ? '6' : `${u.on}–6`}, rolled at the start of its turn` : back[u.back]}</span></div>`; }).join('')}
+    ${uses.some((u) => u.lair) ? `<div class="checks"><button type="button" class="chip${r.lair ? ' p2' : ''}" data-do="lair" data-uid="${r.uid}" aria-pressed="${!!r.lair}">In its lair</button></div>` : ''}`;
+}
+function monsterHtml(r, e) {
   const saves = monsterSaves(e.html);
   const acts = monsterActions(e.html).map((a) => {
     const main = a.parts.filter((p) => !p.only);
     const alt = a.hit == null ? (a.half ? 'half' : 'none') : 'crit';
-    const btn = (list) => `<button type="button" class="rb" data-dmg="${esc(list.map((p) => p.dice).join(' + '))}" data-alt="${alt}" data-label="${esc(a.name)} damage">${esc(list.map(dmgText).join(' + '))}</button>`;
+    const btn = (list) => `<button type="button" class="rb" data-dmg="${esc(list.map((p) => p.dice).join(' + '))}" data-alt="${alt}" data-label="${esc(a.name)} damage" data-parts="${esc(JSON.stringify(list.map(({ dice, type }) => ({ dice, type }))))}"${a.save ? ` data-save="${a.save.ability}" data-dc="${a.save.dc}"` : ''}>${esc(list.map(dmgText).join(' + '))}</button>`;
     return `<div class="atk"><b>${esc(a.name)}</b>${a.hit != null ? `<button type="button" class="rb" data-hit="${a.hit}" data-label="${esc(a.name)}">${signed(a.hit)}</button>` : ''}
       ${main.length ? btn(main) : ''}${a.save ? `<span class="dim">DC ${a.save.dc} ${a.save.ability} save${a.half ? ', half on a success' : ''}</span>` : ''}
       ${a.parts.filter((p) => p.only).map((p) => `<span class="dim">${btn([p])} ${esc(p.only)}</span>`).join('')}</div>`;
   }).join('');
-  return `${acts}${Object.keys(saves).length ? `<div class="msaves"><span class="lbl">Saves</span>${ABILITIES.map((a) => `<button type="button" class="chip" data-msave="${saves[a]}" data-a="${a}">${ab(a)} ${signed(saves[a])}</button>`).join('')}</div>` : ''}
+  return `${acts}${usesHtml(r, e)}${Object.keys(saves).length ? `<div class="msaves"><span class="lbl">Saves</span>${ABILITIES.map((a) => `<button type="button" class="chip" data-msave="${saves[a]}" data-a="${a}">${ab(a)} ${signed(saves[a])}</button>`).join('')}</div>` : ''}
     ${details('Stat block', `<div class="t-monster">${e.html}</div>`)}`;
 }
 
-function panelHtml(r, v) {
+// Lets the DM choose when each condition ends
+function endsHtml(s, r, v) {
+  if (!v.conds.length) return '';
+  const rows = ordered(s.rows);
+  const opts = (x) => [['start', 'Start'], ['end', 'End']].map(([at, w]) => [`${at}|${x.uid}`, `${w} of ${x === r ? 'its' : `${look(x).name}'s`} next turn`]);
+  const cur = rows.find((x) => x.uid === s.turn);
+  const first = [r, ...(cur && cur !== r ? [cur] : [])];
+  const list = [...first.flatMap(opts), [`minute|${r.uid}`, 'In 1 minute'], ...rows.filter((x) => !first.includes(x)).flatMap(opts)];
+  return `<div class="ends">${v.conds.map((c) => {
+    const t = r.ends?.[c];
+    const long = t && t.left > 2;
+    const on = t && !long ? `${t.at}|${t.who}` : '';
+    return `<label>${esc(c)} ends <select data-ends="${esc(c)}" data-uid="${r.uid}">${[['', 'When you remove it'], ...(long ? [['keep', `In ${t.left} rounds`]] : []), ...list].map(([x, l]) => `<option value="${x}"${x === (long ? 'keep' : on) ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select></label>`;
+  }).join('')}</div>`;
+}
+// Sent to the player and not answered yet
+const waiting = (r) => outbox().filter((x) => x.to === (r.remote || r.pet?.char) && (x.pet || '') === (r.pet?.id || ''));
+
+const AFF = [['', 'Normal'], ['resist', 'Resistant'], ['immune', 'Immune'], ['weak', 'Vulnerable']];
+const affOf = (r, v, i) => ui.group.aff[`${r.uid}|${i}`] ?? affinity(v.e && statsOf(v.e), ui.group.parts[i].type);
+const groupParts = () => ui.group.parts.map((p) => ({ n: Math.max(0, Math.round(Number(p.n)) || 0), type: p.type }));
+const canHit = (v) => v.hp != null && (!v.far || isDM());
+function groupHtml(rows) {
+  const g = ui.group;
+  const list = rows.map((r) => [r, look(r)]).filter(([, v]) => canHit(v));
+  if (!list.length) return '';
+  const opt = (l, cur) => l.map(([x, t]) => `<option value="${x}"${x === String(cur) ? ' selected' : ''}>${t}</option>`).join('');
+  const line = ([r, v]) => {
+    const w = g.who[r.uid];
+    const chip = (x, t) => `<button type="button" class="chip${w === x ? ' p2' : ''}" data-hitwho="${r.uid}" data-v="${x}" aria-pressed="${w === x}" aria-label="${t}, ${esc(v.name)}">${t}</button>`;
+    const notes = [g.rolled[r.uid] && `Save ${g.rolled[r.uid]}`, w === 'none' && 'no damage', g.save && v.e && /Magic Resistance/.test(v.e.html) && 'Magic Resistance'].filter(Boolean);
+    return `<div class="line gt"><span>${esc(v.name)}${notes.length ? ` <span class="dim">${esc(notes.join(', '))}</span>` : ''}</span>
+      ${w && !v.far && g.parts.length < 2 ? `<select data-aff="${r.uid}|0" aria-label="How ${esc(v.name)} takes this damage">${opt(AFF, affOf(r, v, 0))}</select>` : ''}${chip('full', 'Full')}${chip('half', 'Half')}${v.far && g.save && !r.pet ? chip('ask', 'They roll') : ''}
+      ${w && !v.far && g.parts.length > 1 ? `<div class="kinds">${g.parts.map((p, i) => `<label>${esc(p.type || `Part ${i + 1}`)} <select data-aff="${r.uid}|${i}">${opt(AFF, affOf(r, v, i))}</select></label>`).join('')}</div>` : ''}</div>`;
+  };
+  const beasts = list.some(([, v]) => v.e);
+  return section('combat/group', 'Damage several at once', g.parts.some((p) => p.n) ? partsText(groupParts().filter((p) => p.n)) : '', `${g.parts.map((p, i) => `<div class="tools gtop"><input type="number" min="1" inputmode="numeric" placeholder="Amount" aria-label="Amount" data-g="n" data-i="${i}" value="${esc(p.n)}">
+      <select data-g="type" data-i="${i}" aria-label="Damage type">${opt([['', 'Any type'], ...DAMAGE_TYPES.map((x) => [x, x])], p.type)}</select>${i ? removeBtn('rmpart', String(i), 'this damage') : ''}</div>`).join('')}
+    ${g.parts.length < 4 ? `<div class="actions"><button type="button" class="chip" id="addpart">${icon('plus')}Another damage type</button></div>` : ''}
+    <div class="tools gtop"><select data-g="save" aria-label="Saving throw">${opt([['', 'No save'], ...ABILITIES.map((x) => [x, `${x} save`])], g.save)}</select>${g.save ? `<input type="number" min="1" inputmode="numeric" placeholder="DC" aria-label="DC" data-g="dc" value="${esc(g.dc)}">
+      <select data-g="pass" aria-label="On a success">${opt([['half', 'Half if saved'], ['none', 'None if saved']], g.pass)}</select>` : ''}</div>
+    ${list.map(line).join('')}
+    <div class="actions more"><button type="button" class="btn primary" id="hitall">Apply damage</button>${g.save && beasts ? '<button type="button" class="btn" id="rollsaves">Roll saves for creatures</button>' : ''}<button type="button" class="btn" id="hitnone">Clear</button></div>
+    <p class="hint">Damage you roll from a stat block is filled in here. Monsters' Resistances are already set; for characters, set them yourself.</p>`, false);
+}
+
+function panelHtml(s, r, v) {
   const u = `data-uid="${r.uid}"`;
+  const st = v.e ? statsOf(v.e) : null;
+  const cares = st ? [...new Set([...st.resist, ...st.immune, ...st.weak])].sort() : [];
   const hp = v.hp == null ? `<div class="actions"><button type="button" class="chip" data-do="track" ${u}>Track Hit Points</button></div>`
     : `<div class="tools hptools"><input type="number" min="1" inputmode="numeric" placeholder="Amount" data-amount value="${esc(ui.amount)}" aria-label="Amount">
-      <button type="button" data-do="hurt" ${u}>Damage</button><button type="button" data-do="heal" ${u}>Heal</button>${v.ch ? `<button type="button" data-do="temp" ${u}>Temp</button>` : ''}</div>`;
+      <button type="button" data-do="hurt" ${u}>Damage</button><button type="button" data-do="heal" ${u}>Heal</button>${v.ch || (v.far && !r.pet) ? `<button type="button" data-do="temp" ${u}>Temp</button>` : ''}</div>
+      ${cares.length && !v.far ? `<label class="dtype">Damage type <select data-dtype>${['', ...cares].map((x) => `<option value="${x}"${x === ui.type ? ' selected' : ''}>${x ? `${x} (${{ resist: 'half', immune: 'none', weak: 'double' }[affinity(st, x)] || 'normal'})` : 'Any other'}</option>`).join('')}</select></label>` : ''}`;
   const live = isDM();
-  const attacks = v.e?.type === 'monster' ? monsterHtml(v.e) : '';
-  return `<div class="cpanel">${v.far ? `<p class="dim">${esc(v.user)} keeps track of this character. ${v.passive ? `Passive Perception ${v.passive}.` : ''}</p>` : `${hp}${attacks}
-      ${v.conc ? `<p class="conc">Concentrating on <b>${esc(v.conc)}</b> <button type="button" class="chip" data-do="endconc" ${u}>End</button></p>` : v.ch ? '' : `<div class="actions"><button type="button" class="chip" data-do="conc" ${u}>Concentrating on a spell</button></div>`}
-      ${conditionChips(v.conds, `data-do="cond" ${u}`)}`}
-    <div class="actions more">${v.ch ? `<a class="btn" href="#/char/${esc(r.char)}">Open sheet</a>` : ''}${live && !r.char && !r.remote ? `<button type="button" class="btn${r.hid ? ' on' : ''}" data-do="hide" aria-pressed="${!!r.hid}" ${u}>Hidden from players</button>` : ''}
+  const attacks = v.e?.type === 'monster' ? monsterHtml(v.owner ? { ...r, used: v.used } : r, v.e) : '';
+  const wait = waiting(r);
+  return `<div class="cpanel">${v.of ? `<p class="dim">${esc(v.of)}'s companion.</p>` : ''}${v.form ? `<p class="conc">${esc(SHIFTS[r.form.by].name)}: now <b>${esc(v.form.name)}</b> <button type="button" class="chip" data-do="unshift" ${u}>Back to its own form</button></p>` : ''}${v.far ? `<p class="dim">${esc(v.user)} keeps track of this ${r.pet ? 'companion' : 'character'}. ${live ? 'Your changes are sent to them.' : ''} ${v.passive ? `Passive Perception ${v.passive}.` : ''}</p>
+      ${wait.map((x) => `<div class="line"><span class="dim">Waiting for an answer: ${esc(sendText(x))}</span><button type="button" class="chip" data-takeback="${esc(x.key)}">Take back</button></div>`).join('')}
+      ${live ? `${hp}${conditionChips(v.conds, `data-do="cond" ${u}`)}${endsHtml(s, r, v)}` : ''}` : `${hp}${attacks}
+      ${v.owner ? '' : v.conc ? `<p class="conc">Concentrating on <b>${esc(v.conc)}</b> <button type="button" class="chip" data-do="endconc" ${u}>End</button></p>` : v.ch ? '' : `<div class="actions"><button type="button" class="chip" data-do="conc" ${u}>Concentrating on a spell</button></div>`}
+      ${conditionChips(v.conds, `data-do="cond" ${u}`)}${endsHtml(s, r, v)}`}
+    <div class="actions more">${v.own?.type === 'monster' && v.hp != null ? `<button type="button" class="btn" data-do="shift" ${u}>Change form</button>` : ''}${v.far && live && !r.pet ? `<button type="button" class="btn" data-do="send" ${u}>Send something else</button>` : ''}${v.ch ? `<a class="btn" href="#/char/${esc(r.char)}">Open sheet</a>` : ''}${v.owner ? `<a class="btn" href="#/char/${esc(r.pet.char)}">Open sheet</a>` : ''}${live && !r.char && !r.remote && !r.pet ? `<button type="button" class="btn${r.hid ? ' on' : ''}" data-do="hide" aria-pressed="${!!r.hid}" ${u}>Hidden from players</button>` : ''}
       <button type="button" class="btn" data-rm="${r.uid}">Remove</button></div></div>`;
 }
 
@@ -131,16 +225,18 @@ function rowHtml(s, r) {
   const v = look(r);
   const open = ui.open === r.uid;
   const down = v.hp != null && v.hp <= 0;
-  const notes = [v.ac != null && `AC ${v.ac}`, v.temp && `+${v.temp} temp`, v.conc && `Concentrating: ${esc(v.conc)}`, v.conds.length && `<b>${esc(v.conds.join(', '))}</b>`, v.exh && `Exhaustion ${v.exh}`, r.hid && 'Hidden',
+  const notes = [v.form && `As ${esc(v.form.name)}`, v.ac != null && `AC ${v.ac}`, v.temp && `+${v.temp} temp`, v.conc && `Concentrating: ${esc(v.conc)}`, v.conds.length && `<b>${esc(v.conds.join(', '))}</b>`, v.exh && `Exhaustion ${v.exh}`, r.hid && 'Hidden',
     down && v.death && (v.death.f >= 3 ? 'Dead' : v.death.s >= 3 ? 'Stable' : `Death Saves ${v.death.s} / ${v.death.f}`)].filter(Boolean);
   return `<div class="cwrap${r.uid === s.turn ? ' cur' : ''}"><div class="row init${down ? ' down' : ''}"${r.uid === s.turn ? ' aria-current="true"' : ''}>
       <input type="number" inputmode="numeric" data-u="${r.uid}" data-f="init" value="${r.init}" aria-label="Initiative of ${esc(v.name)}">
       <button type="button" class="who" data-open="${r.uid}" aria-expanded="${open}"><span class="name">${esc(v.name)}</span>${notes.length ? `<span class="sub">${notes.map((x) => `<span>${x}</span>`).join('')}</span>` : ''}</button>
       ${v.hp == null ? '' : v.far ? `<span class="hpof"><b>${v.hp}</b>/${v.max}</span>` : `<label class="hpof"><input type="number" inputmode="numeric" data-u="${r.uid}" data-f="hp" value="${v.hp}" aria-label="Hit Points of ${esc(v.name)}">${v.max ? `/${v.max}` : ''}</label>`}</div>
-    ${open ? panelHtml(r, v) : ''}</div>`;
+    ${open ? panelHtml(s, r, v) : ''}</div>`;
 }
 
 function initHtml(s, rows) {
+  const kept = (p, id) => s.rows.some((r) => r.pet?.id === p.id && r.pet.char === id);
+  const pets = rows.filter((r) => r.char || r.remote).flatMap((r) => { const v = look(r); return (v.d || v).pets?.filter((p) => !kept(p, r.char || r.remote)).map((p) => [r, p]) || []; });
   const free = pcs().filter((p) => !s.rows.some((r) => r.char === p.id || r.remote === p.id));
   return `<h2>Initiative</h2>
     ${isDM() ? `<label class="chk live"><input type="checkbox" data-livecheck${s.live ? ' checked' : ''}> Show the turn order to the party</label>` : ''}
@@ -148,6 +244,7 @@ function initHtml(s, rows) {
     ${rows.length ? '<p class="hint">Tap a name for damage, conditions and attacks.</p>' : '<p class="hint">Add everyone in the fight.</p>'}
     <form class="tools" id="addrow"><input id="rname" placeholder="Name" aria-label="Name" autocomplete="off" required><input id="rinit" type="number" inputmode="numeric" placeholder="Roll" aria-label="Initiative" required>
     <button type="submit">Add</button></form>
+    ${pets.length ? `<div class="checks">${pets.map(([r, p]) => `<button type="button" class="chip" data-pet="${esc(p.id)}" data-of="${r.uid}">${icon('plus')}${esc(p.name)}</button>`).join('')}</div><p class="hint">Companions act right after their character. Familiars roll their own Initiative.</p>` : ''}
     ${free.length ? `<div class="checks">${free.map((p) => `<button type="button" class="chip" data-join="${esc(p.id)}">${icon('plus')}${esc(p.name)}${p.far?.rolled != null ? ` (rolled ${p.far.rolled})` : ''}</button>`).join('')}</div><p class="hint">Initiative is rolled for you, unless they already rolled.</p>` : ''}
     ${rows.length ? '<div class="actions"><button type="button" class="btn" id="initclear">Clear initiative</button></div>' : ''}`;
 }
@@ -168,60 +265,128 @@ function liveHtml(l) {
 
 export function renderCombat(main) {
   const s = load();
+  prune(s);
   const view = () => {
-    const rows = [...s.rows].sort(byInit);
+    const rows = ordered(s.rows);
     const cur = rows.find((r) => r.uid === s.turn);
     const live = party() && !isDM() ? liveCombat() : null;
     const foot = rows.length ? `<div class="foot"><button type="button" class="btn primary" id="next">${cur ? 'Next turn' : 'Start combat'}</button><span role="status">${cur ? `Round ${s.round}: <b>${esc(look(cur).name)}</b>` : ''}</span></div>` : '';
     // a running fight comes first; before that the encounter does
-    const own = rows.length ? initHtml(s, rows) + encounterHtml(s) : encounterHtml(s) + initHtml(s, rows);
+    const own = rows.length ? initHtml(s, rows) + groupHtml(rows) + encounterHtml(s) : encounterHtml(s) + initHtml(s, rows);
     if (live) return `<div class="combat char">${liveHtml(live)}${section('combat/own', 'Your own tracker', '', own + foot.replace('class="foot"', 'class="actions"'), false)}</div>`;
     return `<div class="combat char">${own}${foot}</div>`;
   };
-  const draw = () => { save(s); redraw(main, view()); };
+  const draw = () => { prune(s); for (const r of s.rows) keepEnds(r, r.ends && !look(r).far ? look(r).conds : Object.keys(r.ends || {}), s.rows); save(s); redraw(main, view()); };
   const refresh = () => window.dispatchEvent(new CustomEvent('dnd-refresh'));
-  // Puts back these parts of the state as they are now, and a character's sheet
-  const undo = (keys, ch) => {
+  // Returns an undo that restores these parts of the state and the sheets, and takes back what was sent since
+  const undo = (keys, sheets = [], sent = []) => {
     const was = JSON.stringify(Object.fromEntries(keys.map((k) => [k, s[k]])));
-    const sheet = ch && JSON.stringify(ch);
+    const old = sheets.filter(Boolean).map((ch) => JSON.stringify(ch));
     return () => {
       const now = load();
       Object.assign(now, JSON.parse(was));
-      if (sheet) C.saveChar(JSON.parse(sheet));
+      for (const x of old) C.saveChar(JSON.parse(x));
+      sent.filter(Boolean).forEach(takeBack);
       save(now);
       refresh();
     };
   };
-  const step = () => {
-    const rows = [...s.rows].sort(byInit);
+  // Sends to the player who owns this row. Returns the key for takeBack
+  const tell = (r, what) => sendTo(r.remote || r.pet.char, { ...what, ...(r.pet ? { pet: r.pet.id, petName: look(r).name } : {}) });
+  // Returns the key if it was sent to a player
+  function setConds(r, conds) {
+    const v = look(r);
+    if (v.far) { const c = conds.find((x) => !v.conds.includes(x)) || v.conds.find((x) => !conds.includes(x)); return c ? tell(r, { kind: 'cond', name: c, on: conds.includes(c) }) : null; }
+    const end = v.conc && endsConcentration(conds);
+    if (v.ch) { v.ch.conds = conds; if (end) v.ch.conc = null; C.saveChar(v.ch); }
+    else if (v.owner) { v.owner.pets.find((p) => p.id === v.id).conds = conds; C.saveChar(v.owner); }
+    else { r.conds = conds; if (end) r.conc = null; }
+    if (end) toast(`<b>${esc(v.name)}</b> loses concentration on ${esc(v.conc)}.`);
+    return null;
+  }
+  // Uses are stored on the row, or on the character's sheet for a companion
+  function changeUses(r, fn) {
+    const { owner, id } = look(r);
+    const own = owner?.pets.find((p) => p.id === id);
+    const out = fn(own || r);
+    if (own) C.saveChar(owner);
+    return out;
+  }
+  const sheets = () => s.rows.map((r) => C.getChar(r.char || r.pet?.char)).filter(Boolean);
+  // Moves to the next turn, ends conditions and rolls recharges. Returns what happened
+  const step = (sent = []) => {
+    const rows = ordered(s.rows);
     const i = rows.findIndex((r) => r.uid === s.turn);
+    const over = i >= 0 ? tick(s.rows, s.turn, 'end') : [];
     if (i >= 0 && i === rows.length - 1) s.round += 1;
     s.turn = rows[(i + 1) % rows.length].uid;
-  };
-  // Damage to a row, then the save for a spell it was concentrating on
-  async function hurt(r, n) {
+    over.push(...tick(s.rows, s.turn, 'start'));
+    const says = [];
+    for (const [r, c] of over) {
+      const v = look(r);
+      if (!v.conds.includes(c)) continue;
+      sent.push(setConds(r, v.conds.filter((x) => x !== c)));
+      says.push(`<b>${esc(v.name)}</b>: ${esc(c)} ends`);
+    }
+    const r = rows[(i + 1) % rows.length];
     const v = look(r);
-    const back = undo(['rows'], v.ch);
-    let end = false;
-    if (v.ch) {
-      const { fails } = C.damage(v.ch, v.d, n);
-      end = v.ch.hp.cur === 0;
-      if (end) v.ch.conc = null;
-      C.saveChar(v.ch);
-      if (fails) toast(`<b>${esc(v.name)}</b> fails ${fails === 1 ? 'a Death Save' : `${fails} Death Saves`}.`, back);
-    } else {
-      r.hp = Math.max(0, v.hp - n);
-      end = r.hp === 0;
-      if (end) r.conc = null;
+    if (v.e && v.hp !== 0) for (const x of changeUses(r, (k) => refreshUses(k, statsOf(v.e).uses))) says.push(`<b>${esc(v.name)}</b>: ${esc(x.name)} ${x.back ? 'is back' : 'isn\'t back yet'} (rolled ${x.die})`);
+    return says;
+  };
+  // list: [[row, damage, extra fields to send]]. Also rolls saves to keep concentration
+  async function hurt(list, say = '') {
+    const sent = [];
+    const back = undo(['rows'], list.flatMap(([r]) => { const v = look(r); return [v.ch, v.owner]; }), sent);
+    const says = say ? [say] : [];
+    const tests = [];
+    for (const [r, n, more] of list) {
+      if (!(n > 0)) continue;
+      const v = look(r); // fresh: a character and its companion share a sheet
+      let end = false;
+      if (v.far) { sent.push(tell(r, { kind: 'damage', n, ...more })); if (list.length === 1) says.push(`Sent to ${esc(v.user)}.`); continue; }
+      if (v.ch) {
+        const { fails } = C.damage(v.ch, v.d, n);
+        end = v.ch.hp.cur === 0;
+        if (end) v.ch.conc = null;
+        C.saveChar(v.ch);
+        if (fails) says.push(`<b>${esc(v.name)}</b> fails ${fails === 1 ? 'a Death Save' : `${fails} Death Saves`}.`);
+      } else if (v.owner) { hurtPet(v.owner, v, -n); C.saveChar(v.owner); }
+      else {
+        const soaked = Math.min(v.temp, n); // the form's Temporary Hit Points go first
+        if (soaked) r.form = { ...r.form, temp: v.temp - soaked };
+        if (v.form && !r.form.temp && SHIFTS[r.form.by].zero) { r.form = null; says.push(`<b>${esc(v.name)}</b> is back in its own form.`); }
+        r.hp = Math.max(0, v.hp - (n - soaked));
+        end = r.hp === 0;
+        if (end) r.conc = null;
+      }
+      if (!v.conc) continue;
+      if (end) says.push(`<b>${esc(v.name)}</b> is down and loses concentration on ${esc(v.conc)}.`); else tests.push([r, n, v]);
     }
     draw();
-    if (!v.conc) return;
-    if (end) { toast(`<b>${esc(v.name)}</b> is down and loses concentration on ${esc(v.conc)}.`, back); return; }
-    const lost = await concentrationLost({ who: v.name, spell: v.conc, damage: n, bonus: v.ch ? v.d.saves.Constitution.bonus : v.e ? monsterSaves(v.e.html).Constitution || 0 : 0,
-      advantage: !!v.d?.feats.some((f) => f.e?.name === 'War Caster') });
-    if (lost) setConc(r, null);
+    if (says.length) toast(says.join('<br>'), back);
+    for (const [r, n, v] of tests) {
+      const lost = await concentrationLost({ who: v.name, spell: v.conc, damage: n, bonus: v.ch ? v.d.saves.Constitution.bonus : v.e ? monsterSaves(v.e.html).Constitution || 0 : 0,
+        advantage: !!v.d?.feats.some((f) => f.e?.name === 'War Caster') });
+      if (lost) setConc(r, null);
+    }
+    if (!tests.length) return;
     Object.assign(s, load());
     if (main.querySelector('.combat')) draw();
+  }
+  async function hurtGroup() {
+    const g = ui.group;
+    const parts = groupParts().filter((p) => p.n);
+    const list = s.rows.filter((r) => ['full', 'half', 'ask'].includes(g.who[r.uid])).map((r) => [r, look(r)]).filter(([, v]) => canHit(v));
+    if (!parts.length) { main.querySelector('[data-g=n]')?.focus(); return; }
+    if (!list.length) { toast('Choose who is hit.'); return; }
+    const hits = list.map(([r, v]) => {
+      const how = g.who[r.uid];
+      const affs = groupParts().map((p, i) => [p, v.far ? '' : affOf(r, v, i)]).filter(([p]) => p.n).map(([, a]) => a);
+      const halved = v.far && how === 'half' ? halve(parts) : parts;
+      return [r, damageOf(parts, { half: how === 'half', affs }), v.far ? { parts: halved, ...(how === 'ask' ? { save: g.save, dc: g.dc, pass: g.pass } : {}) } : null, v];
+    });
+    Object.assign(g, { parts: [{ n: '', type: '' }], ...NOBODY() });
+    await hurt(hits, hits.map(([, x, more, v]) => `<b>${esc(v.name)}</b> ${x}${more ? ' (sent)' : ''}`).join(', '));
   }
   function setConc(r, conc) {
     const ch = r.char && C.getChar(r.char);
@@ -233,19 +398,29 @@ export function renderCombat(main) {
     const what = t.dataset.do;
     const v = look(r);
     const n = Number(ui.amount);
+    if (what === 'send') { await sendDialog({ ...v, id: r.remote }); return; }
     if (['hurt', 'heal', 'temp'].includes(what)) {
       if (!(n > 0)) { main.querySelector('[data-amount]')?.focus(); return; }
       ui.amount = '';
-      if (what === 'hurt') { await hurt(r, n); return; }
-      if (what === 'temp') v.ch.hp.temp = Math.max(v.ch.hp.temp || 0, n);
+      if (what === 'hurt') {
+        const aff = v.far ? '' : affinity(v.e && statsOf(v.e), ui.type);
+        const x = damageTaken(n, { aff });
+        await hurt([[r, x]], aff ? `<b>${esc(v.name)}</b> takes <b>${x}</b>: ${{ resist: 'Resistance', immune: 'Immunity', weak: 'Vulnerability' }[aff]} to ${ui.type}.` : '');
+        return;
+      }
+      if (v.far) { const key = tell(r, { kind: what, n }); toast(`Sent to ${esc(v.user)}: ${n} ${what === 'heal' ? 'Hit Points back' : 'Temporary Hit Points'}.`, () => { takeBack(key); refresh(); }); }
+      else if (what === 'temp') v.ch.hp.temp = Math.max(v.ch.hp.temp || 0, n);
       else if (v.ch) C.heal(v.ch, v.d, n);
+      else if (v.owner) { hurtPet(v.owner, v, n); C.saveChar(v.owner); }
       else r.hp = v.max ? Math.max(v.hp, Math.min(v.max, v.hp + n)) : v.hp + n;
       if (v.ch) C.saveChar(v.ch);
     } else if (what === 'cond') {
-      const conds = toggled(v.conds, t.dataset.v);
-      const end = v.conc && endsConcentration(conds);
-      if (v.ch) { v.ch.conds = conds; if (end) v.ch.conc = null; C.saveChar(v.ch); } else { r.conds = conds; if (end) r.conc = null; }
-      if (end) toast(`<b>${esc(v.name)}</b> loses concentration on ${esc(v.conc)}.`);
+      const key = setConds(r, toggled(v.conds, t.dataset.v));
+      if (key) toast(`Sent to ${esc(v.user)}: ${v.conds.includes(t.dataset.v) ? 'no longer ' : ''}${esc(t.dataset.v)}.`, () => { takeBack(key); refresh(); });
+    } else if (what === 'use') {
+      const use = statsOf(v.e).uses.find((x) => x.name === t.dataset.v);
+      if (use) changeUses(r, (k) => setUses(k, use, usesLeft({ ...k, lair: r.lair }, use) + Number(t.dataset.by)));
+    } else if (what === 'lair') { r.lair = !r.lair;
     } else if (what === 'endconc') { setConc(r, null); }
     else if (what === 'conc') {
       const got = (await ask({ title: 'Concentrating on', ok: 'Save', fields: [{ name: 'name', label: 'Spell' }] }))?.name.trim();
@@ -255,7 +430,15 @@ export function renderCombat(main) {
       const got = Number((await ask({ title: `Hit Points of ${v.name}`, ok: 'Save', fields: [{ name: 'hp', label: 'Hit Points', type: 'number', min: 1, max: 9999 }] }))?.hp);
       if (!(got > 0)) return;
       r.hp = got; r.max = got;
-    } else if (what === 'hide') r.hid = !r.hid;
+    } else if (what === 'shift') {
+      const got = await pickShift(v.name, v.own.cr_num, Object.keys(SHIFTS).filter((k) => !SHIFTS[k].self));
+      if (!got) return;
+      const back = undo(['rows']);
+      const again = r.form?.by === got.by && SHIFTS[got.by].again;
+      r.form = { id: got.e.id, by: got.by, temp: again ? r.form.temp : got.e.hp };
+      toast(`<b>${esc(v.name)}</b> is now a <b>${esc(got.e.name)}</b>.`, back);
+    } else if (what === 'unshift') r.form = null;
+    else if (what === 'hide') r.hid = !r.hid;
     draw();
   }
   main.onclick = async (ev) => {
@@ -265,15 +448,45 @@ export function renderCombat(main) {
     if (t.dataset.hit || t.dataset.dmg || t.dataset.msave) { // rolls change nothing here
       const r = s.rows.find((x) => x.uid === ui.open);
       const v = look(r);
-      if (t.dataset.dmg) rollDamage(`${v.name}: ${t.dataset.label}`, t.dataset.dmg, t.dataset.alt);
+      if (t.dataset.dmg) {
+        const parts = rollParts(`${v.name}: ${t.dataset.label}`, JSON.parse(t.dataset.parts), t.dataset.alt);
+        const { save = '', dc = '', alt } = t.dataset;
+        Object.assign(ui.group, { parts: parts || [{ n: '', type: '' }], save, dc, pass: alt === 'none' ? 'none' : 'half', ...NOBODY() });
+        redraw(main, view());
+      }
       else if (t.dataset.hit) rollCheck(`${v.name}: ${t.dataset.label}`, Number(t.dataset.hit), rollNotes(v.conds, 'attack'));
       else rollCheck(`${v.name}: ${t.dataset.a} save`, Number(t.dataset.msave), rollNotes(v.conds, 'save', t.dataset.a));
       return;
     }
     dropUndo();
     if (t.dataset.do) { await act(t); return; }
+    const g = ui.group;
+    if (t.dataset.hitwho) {
+      const uid = t.dataset.hitwho;
+      if (g.who[uid] === t.dataset.v) delete g.who[uid]; else g.who[uid] = t.dataset.v;
+      delete g.rolled[uid];
+      redraw(main, view());
+      return;
+    }
+    if (t.id === 'hitall') { await hurtGroup(); return; }
+    if (t.id === 'hitnone') { Object.assign(g, { parts: [{ n: '', type: '' }], save: '', dc: '', ...NOBODY() }); redraw(main, view()); return; }
+    if (t.id === 'addpart') { g.parts.push({ n: '', type: '' }); redraw(main, view()); return; }
+    if (t.dataset.act === 'rmpart') { g.parts.splice(Number(t.dataset.v), 1); g.aff = {}; redraw(main, view()); return; }
+    if (t.id === 'rollsaves') {
+      if (!(Number(g.dc) > 0)) { main.querySelector('[data-g=dc]')?.focus(); return; }
+      const picked = s.rows.filter((r) => g.who[r.uid] && g.who[r.uid] !== 'ask').map((r) => [r, look(r)]).filter(([, v]) => v.e && !v.far);
+      if (!picked.length) { toast('Choose the creatures in the area.'); return; }
+      for (const [r, v] of picked) {
+        const x = rollSave(monsterSaves(v.e.html)[g.save] || 0, g.save, v.conds);
+        g.who[r.uid] = x.auto || x.total < Number(g.dc) ? 'full' : g.pass;
+        g.rolled[r.uid] = x.how;
+      }
+      redraw(main, view());
+      return;
+    }
+    if (t.dataset.takeback) { takeBack(t.dataset.takeback); draw(); return; }
     const m = s.enc.find((x) => x.id === (t.dataset.inc || t.dataset.dec));
-    if (t.dataset.open) { ui.open = ui.open === Number(t.dataset.open) ? null : Number(t.dataset.open); ui.amount = ''; }
+    if (t.dataset.open) { ui.open = ui.open === Number(t.dataset.open) ? null : Number(t.dataset.open); ui.amount = ui.type = ''; }
     else if (t.dataset.inc) m.n += 1;
     else if (t.dataset.dec) { m.n -= 1; if (m.n < 1) s.enc = s.enc.filter((x) => x !== m); }
     else if (t.dataset.add) {
@@ -285,9 +498,15 @@ export function renderCombat(main) {
       if (!p) return;
       const init = p.far ? p.far.rolled ?? rollInit(p.far.init) : rollInit(C.derive(C.getChar(p.id), get).init);
       s.rows.push({ uid: s.next++, name: p.name, init, [p.far ? 'remote' : 'char']: p.id });
+    } else if (t.dataset.pet) {
+      const r = s.rows.find((x) => x.uid === Number(t.dataset.of));
+      const v = r && look(r);
+      const p = (v?.d || v)?.pets.find((x) => x.id === t.dataset.pet);
+      if (!p) return;
+      s.rows.push({ uid: s.next++, name: p.name, init: p.solo ? rollInit(p.e?.init ?? p.init ?? 0) : r.init, pet: { char: r.char || r.remote, id: p.id }, ...(p.solo ? {} : { follows: r.uid }) });
     } else if (t.dataset.rm) {
       const uid = Number(t.dataset.rm);
-      const back = undo(['rows', 'turn', 'round']);
+      const back = undo(['rows', 'turn', 'round'], sheets());
       const name = look(s.rows.find((r) => r.uid === uid)).name;
       if (uid === s.turn) { if (s.rows.length > 1) step(); else { s.turn = null; s.round = 1; } } // the turn passes on
       s.rows = s.rows.filter((r) => r.uid !== uid);
@@ -311,24 +530,28 @@ export function renderCombat(main) {
       if (!x) return;
       encounters.remove(x.id);
       toast(`Deleted <b>${esc(x.name)}</b>.`, () => { encounters.save(x); refresh(); });
-    } else if (t.id === 'initclear') { const back = undo(['rows', 'turn', 'round']); s.rows = []; s.turn = null; s.round = 1; toast('Initiative cleared.', back); }
+    } else if (t.id === 'initclear') { const back = undo(['rows', 'turn', 'round']); s.rows = []; s.turn = null; s.round = 1; Object.assign(ui.group, NOBODY()); toast('Initiative cleared.', back); }
     else if (t.id === 'toinit') {
       for (const x of s.enc) {
         const e = store.byId.get(x.id);
         if (!e) continue;
         const have = s.rows.filter((r) => r.id === x.id).length; // reinforcements get the next numbers
         for (let i = have + 1; i <= have + x.n; i++) {
-          s.rows.push({ uid: s.next++, name: have + x.n > 1 ? `${e.name} ${i}` : e.name, init: rollInit(e.init), hp: e.hp, max: e.hp, id: e.id });
+          const hp = s.rollHp && statsOf(e).hpDice ? Math.max(1, rollDice(statsOf(e).hpDice).total) : e.hp;
+          s.rows.push({ uid: s.next++, name: have + x.n > 1 ? `${e.name} ${i}` : e.name, init: rollInit(e.init), hp, max: hp, id: e.id });
         }
       }
       draw();
       window.scrollTo(0, 0);
       return;
     } else if (t.id === 'next') {
-      step();
+      const sent = [];
+      const back = undo(['rows', 'turn', 'round'], sheets(), sent);
+      const says = step(sent);
       const r = s.rows.find((x) => x.uid === s.turn);
-      ui.open = r.id ? r.uid : null; // a monster's attacks are ready on its turn
+      ui.open = r.id || r.pet ? r.uid : null; // show attacks on its turn
       draw();
+      if (says.length) toast(says.join('<br>'), back);
       main.querySelector('.cur')?.scrollIntoView({ block: 'nearest' });
       return;
     } else return;
@@ -336,6 +559,8 @@ export function renderCombat(main) {
   };
   main.oninput = (ev) => { // only the hits redraw, so the box keeps focus
     if ('amount' in ev.target.dataset) ui.amount = ev.target.value;
+    if (ev.target.dataset.g === 'n') ui.group.parts[ev.target.dataset.i].n = ev.target.value;
+    if (ev.target.dataset.g === 'dc') ui.group.dc = ev.target.value;
     if (!ev.target.dataset.mq) return;
     ui.q = ev.target.value;
     main.querySelector('#mhits').innerHTML = monsterHits();
@@ -343,6 +568,24 @@ export function renderCombat(main) {
   main.onchange = (ev) => {
     const t = ev.target;
     if ('livecheck' in t.dataset) { s.live = t.checked; save(s); return; }
+    if ('rollhp' in t.dataset) { s.rollHp = t.checked; save(s); return; }
+    if ('dtype' in t.dataset) { ui.type = t.value; return; }
+    if (t.dataset.aff) { ui.group.aff[t.dataset.aff] = t.value; return; }
+    if (t.dataset.g) {
+      if (t.tagName !== 'SELECT') return; // numbers are kept as they're typed
+      if (t.dataset.g === 'type') { ui.group.parts[t.dataset.i].type = t.value; ui.group.aff = {}; } else ui.group[t.dataset.g] = t.value;
+      redraw(main, view());
+      return;
+    }
+    if (t.dataset.ends) {
+      const r = s.rows.find((x) => x.uid === Number(t.dataset.uid));
+      if (!r || t.value === 'keep') return;
+      const { [t.dataset.ends]: was, ...rest } = r.ends || {};
+      const [at, who] = t.value.split('|');
+      r.ends = at ? { ...rest, [t.dataset.ends]: ending(at, Number(who), s.turn) } : rest;
+      draw();
+      return;
+    }
     // no full redraw: it would swallow the tap that ended the typing
     if (t.dataset.p) {
       t.value = s.party[t.dataset.p] = Math.max(1, Math.min(t.dataset.p === 'level' ? 20 : 12, Number(t.value) || 1));
@@ -350,18 +593,20 @@ export function renderCombat(main) {
     } else if (t.dataset.u) {
       const r = s.rows.find((x) => x.uid === Number(t.dataset.u));
       if (!r) return;
-      const el = t.closest('.cwrap');
       if (t.dataset.f === 'hp') {
         const v = look(r);
         const hp = Math.max(0, Number(t.value) || 0);
-        if (v.ch) { v.ch.hp.cur = Math.min(v.max, hp); if (hp > 0) v.ch.death = { s: 0, f: 0 }; C.saveChar(v.ch); t.value = v.ch.hp.cur; } else r.hp = hp;
-        el.querySelector('.row').classList.toggle('down', hp <= 0);
+        if (v.ch) { v.ch.hp.cur = Math.min(v.max, hp); if (hp > 0) v.ch.death = { s: 0, f: 0 }; C.saveChar(v.ch); t.value = v.ch.hp.cur; } else if (v.owner) { hurtPet(v.owner, v, hp - v.hp); C.saveChar(v.owner); t.value = Math.min(v.max, hp); } else r.hp = hp;
+        t.closest('.row').classList.toggle('down', hp <= 0);
       } else { // move the row to its new place in the order
         r.init = Number(t.value) || 0;
-        const order = [...s.rows].sort(byInit);
-        const next = order[order.indexOf(r) + 1];
-        if (next) main.querySelector(`[data-open="${next.uid}"]`).closest('.cwrap').before(el);
-        else [...main.querySelectorAll('.cwrap')].at(-1).after(el);
+        delete r.follows; // with its own number, a companion gets its own turn
+        const order = ordered(s.rows);
+        const group = order.filter((x) => x === r || x.follows === r.uid); // companions move with it
+        const next = order[order.indexOf(group.at(-1)) + 1];
+        const wrap = (x) => main.querySelector(`[data-open="${x.uid}"]`).closest('.cwrap');
+        if (next) wrap(next).before(...group.map(wrap)); else [...main.querySelectorAll('.cwrap')].at(-1).after(...group.map(wrap));
+        for (const x of group.slice(1)) { x.init = r.init; wrap(x).querySelector('[data-f=init]').value = r.init; }
       }
     } else return;
     dropUndo();

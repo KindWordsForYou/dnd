@@ -18,6 +18,8 @@ log = logging.getLogger("srd")
 SRD_RAW = "https://raw.githubusercontent.com/downfallx/dnd-5e-srd-markdown/1b4b99dcb786cdd1a2fb26f8acec1551191f1ca4"
 SOURCE = "Free Rules (SRD 5.2.1)"
 SIZES = "Tiny|Small|Medium|Large|Huge|Gargantuan"
+# animals.md has these headings one level too high, which would end the stat block early
+PART_RE = re.compile(r"^### (?=(?:Traits|(?:Bonus |Legendary )?Actions|Reactions)\s*$)", re.M)
 TYPE_RE = re.compile(rf"^((?:{SIZES})(?:(?:, | or )(?:{SIZES}))*) (.+?), (.+)$")
 
 
@@ -74,7 +76,7 @@ def _cr_num(cr):
 def monster_entries(md):
     """Stat blocks: any ##/### section whose first line is the italic size/type line and that has a CR."""
     out = []
-    for head, body in _sections(md, re.compile(r"^#{2,3} (.+)$", re.M)):
+    for head, body in _sections(PART_RE.sub("#### ", md), re.compile(r"^#{2,3} (.+)$", re.M)):
         body = body.strip()
         first, _, rest = body.partition("\n")
         m = TYPE_RE.match(first.strip().strip("_"))
