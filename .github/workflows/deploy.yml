@@ -55,6 +55,8 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           DATA_PASSWORD: ${{ secrets.DATA_PASSWORD }}
           SITE_ORIGIN: ${{ steps.pages.outputs.origin }}
+      - name: Add the map workshop
+        run: mkdir -p site/workshop && cp workshop/*.html workshop/*.css workshop/*.js site/workshop/
       - uses: actions/upload-pages-artifact@v3
         with:
           # a name per attempt: "Re-run all jobs" uploads again, and two uploads with one name can't be published

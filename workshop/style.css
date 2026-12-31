@@ -9,6 +9,7 @@ html, body { height: 100%; margin: 0; overflow: hidden; background: var(--bg); c
 #world.brush { cursor: none; }
 #ring { position: fixed; border: 2px solid #fff; border-radius: 50%; box-shadow: 0 0 0 1px #0008, inset 0 0 0 1px #0008; pointer-events: none; transform: translate(-50%, -50%); }
 .bar, aside, .zoom, #spot, #busy { position: fixed; background: var(--paper); border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 3px 14px #0006; }
+#home { padding: .3rem .6rem; }
 .bar { left: .75rem; top: .75rem; display: flex; gap: .5rem; padding: .4rem; align-items: center; }
 aside { left: .75rem; top: 4.5rem; width: 17rem; max-height: calc(100% - 5.5rem); overflow: auto; padding: .25rem .8rem .5rem; }
 .zoom { right: .75rem; bottom: .75rem; display: flex; flex-direction: column; overflow: hidden; }
@@ -51,6 +52,6 @@ output { float: right; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 @media (max-width: 640px) {
   aside { left: 0; right: 0; bottom: 0; top: auto; width: auto; max-height: 46%; border-radius: 10px 10px 0 0; padding-bottom: max(.5rem, env(safe-area-inset-bottom)); }
-  .zoom { bottom: auto; top: 8.6rem; } #scale { top: 8rem; right: .9rem; } #legend { right: .5rem; left: .5rem; max-width: none; bottom: .5rem; font-size: .75rem; } .bar button, .bar select { padding: .3rem .55rem; } #spot { top: auto; bottom: .75rem; } #busy { bottom: auto; top: 8.6rem; min-width: 12rem; max-width: 62%; } .bar { left: .5rem; right: .5rem; flex-wrap: wrap; } .bar > * { order: 2; } #mode, #tilt, #panel { order: 1; } #tilt, #panel { flex: 1; } .bar .pick { flex: 1 1 6rem; min-width: 0; } .bar .pick select { width: 100%; }
+  .zoom { bottom: auto; top: 8.6rem; } #scale { top: 8rem; right: .9rem; } #legend { right: .5rem; left: .5rem; max-width: none; bottom: .5rem; font-size: .75rem; } .bar button, .bar select { padding: .3rem .55rem; } #spot { top: auto; bottom: .75rem; } #busy { bottom: auto; top: 8.6rem; min-width: 12rem; max-width: 62%; } .bar { left: .5rem; right: .5rem; flex-wrap: wrap; } .bar > * { order: 2; } #home, #mode, #tilt, #panel { order: 1; } #tilt, #panel { flex: 1; } .bar .pick { flex: 1 1 6rem; min-width: 0; } .bar .pick select { width: 100%; }
   #finds { left: .5rem; right: .5rem; bottom: .5rem; max-width: none; flex-wrap: nowrap; overflow-x: auto; } #finds button { min-height: 2.75rem; flex: none; } #finds ~ #spot { bottom: 4.5rem; }
 }

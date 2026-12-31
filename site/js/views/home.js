@@ -21,8 +21,11 @@ const TABLE = [['Characters', '#/chars'], ['Combat', '#/combat'], ['Party', '#/p
 const OPTIONS = [['Classes', '#/list/class'], ['Class Features', '#/list/feature'], ['Species', '#/list/species'], ['Backgrounds', '#/list/background'], ['Feats', '#/list/feat']];
 export const SECTIONS = [...LOOKUP, ...TABLE, ...OPTIONS, ['Search', '#/search'], ['Settings', '#/settings']];
 
+// A tool of its own beside the app: it grows new worlds (workshop/README.md). "app" gives it a way back here
+const BUILD = [['Map workshop', 'workshop/?app']];
+
 // Sections by what they are for: [title, [[name, href]]]. Home and the menu show the same groups. A party's name is what its DM typed: escape names.
-export const groups = () => [['Look up', LOOKUP], ['At the table', TABLE], ['Campaign', [...(party() ? [[party().name, '#/campaign']] : []), ...mapLink(), ...CAMPAIGN.filter(([g]) => hasCampaign(g))]], ['Character options', OPTIONS]]
+export const groups = () => [['Look up', LOOKUP], ['At the table', TABLE], ['Campaign', [...(party() ? [[party().name, '#/campaign']] : []), ...mapLink(), ...CAMPAIGN.filter(([g]) => hasCampaign(g))]], ['Character options', OPTIONS], ['World building', BUILD]]
   .filter(([, list]) => list.length);
 
 const SHOWN = 4; // characters on the home page

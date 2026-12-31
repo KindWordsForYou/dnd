@@ -12,6 +12,7 @@ import { d1 } from '../tests/js/d1.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const SITE = join(ROOT, 'site');
+const WORKSHOP = join(ROOT, 'workshop'); // the deployment copies it to site/workshop
 const PORT = Number(process.argv[2] || 8001);
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json' };
 
@@ -35,8 +36,8 @@ async function answer(req, res) {
     if (req.url.startsWith('/api/')) { const r = await api(req); send(r.status, Buffer.from(await r.arrayBuffer()), 'application/json'); return; }
     const path = decodeURIComponent(new URL(req.url, 'http://localhost').pathname);
     if (path === '/js/config.js') { send(200, 'export const ACCOUNTS_URL = `${location.origin}/api`;\n', TYPES['.js']); return; }
-    const file = join(SITE, path.endsWith('/') ? `${path}index.html` : path);
-    if (!file.startsWith(SITE + sep)) { send(404, 'Not found'); return; }
+    const [dir, rest] = path.startsWith('/workshop/') ? [WORKSHOP, path.slice(9)] : [SITE, path], file = join(dir, rest.endsWith('/') ? `${rest}index.html` : rest);
+    if (!file.startsWith(dir + sep)) { send(404, 'Not found'); return; }
     send(200, await readFile(file), TYPES[extname(file)] || 'application/octet-stream');
   } catch (e) {
     if (e.code !== 'ENOENT' && e.code !== 'EISDIR') console.error(e);

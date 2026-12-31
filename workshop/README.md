@@ -1,6 +1,6 @@
 # Map workshop
 
-Grows a planet the way the Earth came about, and lets you paint on it. It stands alone: nothing in here uses the campaign app, and the app does not need it.
+Grows a planet the way the Earth came about, and lets you paint on it. It stands alone: nothing in here uses the campaign app, and the app does not need it. The app has it as a separate entry in its menu, and the deployment publishes this folder next to it at `workshop/`. Opened with `?app`, it shows an arrow that leads back to the page above its own.
 
 ## Start it
 

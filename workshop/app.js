@@ -168,5 +168,6 @@ if (view) {
   document.addEventListener('keydown', (ev) => { if ((ev.ctrlKey || ev.metaKey) && ev.key === 'z' && !ev.target.matches('input:not([type=range])')) { ev.preventDefault(); $('#undo').click(); } if (ev.target.matches('label.btn') && (ev.key === 'Enter' || ev.key === ' ')) { ev.preventDefault(); ev.target.querySelector('input').click(); } });
   if (narrow.matches) $('#panel').click();
   { const q = new URLSearchParams(location.hash.slice(1)), at = q.get('at')?.split(',').map(Number); if (at?.length === 3 && at.every(Number.isFinite)) goal = at; if (q.get('view') === 'map') $('[data-mode=map]').click(); }
+  if (new URLSearchParams(location.search).has('app')) $('#home').hidden = false; // opened from the app next to it
   view.fit(); const start = fromUrl(); show(start); grow(start);
 }

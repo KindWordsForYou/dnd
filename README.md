@@ -55,7 +55,8 @@ node --test "tests/js/*.test.mjs"
 1. Create a GitHub repo and push this code.
 2. Settings > Secrets and variables > Actions: add the secret `DATA_PASSWORD`.
 3. Settings > Pages: set Source to "GitHub Actions".
-4. Run the "Build and deploy" workflow (Actions tab). It also runs weekly (Monday 04:00 UTC).
+4. The map workshop (`workshop/`, a tool of its own) is published along with the site at `workshop/`. "World building" on the home page and in the menu opens it.
+5. Run the "Build and deploy" workflow (Actions tab). It also runs weekly (Monday 04:00 UTC).
 
 ### Accounts (optional, free)
 
