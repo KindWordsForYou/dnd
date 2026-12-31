@@ -151,8 +151,8 @@ function asiSteppers(scope, from, cur, total, d) {
     <div class="asi">${from.map((a) => {
     const v = cur[a] || 0;
     const btn = (by, off, word) => `<button type="button" data-act="asi" data-k="${scope}" data-a="${a}" data-v="${by}"${off ? ' disabled' : ''} aria-label="${word} ${a}">${icon(by > 0 ? 'plus' : 'minus')}</button>`;
-    return `<div class="asirow"><span>${a}</span><span class="num">${d.scores[a]} <span class="dim">(${R.signed(d.mods[a])})</span></span>
-      <span class="stepper">${btn(-1, v <= 0, 'Lower')}<b>${v ? `+${v}` : '0'}</b>${btn(1, v >= 2 || used >= total || d.scores[a] >= 20, 'Raise')}</span></div>`;
+    return `<div class="asirow"><span>${a}</span><span class="num">${d.ownScores[a]} <span class="dim">(${R.signed(R.mod(d.ownScores[a]))})</span></span>
+      <span class="stepper">${btn(-1, v <= 0, 'Lower')}<b>${v ? `+${v}` : '0'}</b>${btn(1, v >= 2 || used >= total || d.ownScores[a] >= 20, 'Raise')}</span></div>`;
   }).join('')}</div>`;
 }
 
@@ -171,7 +171,7 @@ function featBlock(c, ch, d) {
       : info.asi.from.length === 1 ? `<p>${info.asi.from[0]} +${info.asi.amount}.</p>`
         : `<p class="hint">Raise one ability by ${info.asi.amount}.</p><div class="opts" role="group" aria-label="Ability increase">${info.asi.from.map((a) => {
           const on = !!f.asi?.[a];
-          return `<label class="opt${on ? ' on' : ''}"><input type="radio" name="asi${c.idx}" data-asi="${c.idx}" value="${a}"${on ? ' checked' : ''}>${optText(a, on ? `now ${d.scores[a]}` : `${d.scores[a]} to ${Math.min(info.asi.max, d.scores[a] + info.asi.amount)}`)}</label>`;
+          return `<label class="opt${on ? ' on' : ''}"><input type="radio" name="asi${c.idx}" data-asi="${c.idx}" value="${a}"${on ? ' checked' : ''}>${optText(a, on ? `now ${d.ownScores[a]}` : `${d.ownScores[a]} to ${Math.min(info.asi.max, d.ownScores[a] + info.asi.amount)}`)}</label>`;
         }).join('')}</div>`;
     return `${asi}${details(`What ${esc(e?.name || f.id)} does`, e?.html)}
       ${d.grants.some((g) => g.feat === c.idx && !g.fixed) && c.step !== 'levelup' ? `<p class="hint">Choose its proficiencies under <a href="${stepHref(ch, 'skills')}">Skills</a>.</p>` : ''}
@@ -327,7 +327,7 @@ function abilitiesStep(ch, d) {
     }
     return `<input type="number" min="1" max="30" inputmode="numeric" data-f="base.${a}" value="${v}" aria-label="${a} base score">`;
   };
-  const parts = (a) => [ch.bgAsi[a] && `+${ch.bgAsi[a]} ${esc(d.bg?.name || 'background')}`, ...d.feats.filter((f) => f.asi?.[a]).map((f) => `+${f.asi[a]} ${esc(f.e?.name || 'feat')}`), ch.bonus[a] && `${R.signed(ch.bonus[a])} other`].filter(Boolean).join(', ');
+  const parts = (a) => [ch.bgAsi[a] && `+${ch.bgAsi[a]} ${esc(d.bg?.name || 'background')}`, ...d.feats.filter((f) => f.asi?.[a]).map((f) => `+${f.asi[a]} ${esc(f.e?.name || 'feat')}`), ch.bonus[a] && `${R.signed(ch.bonus[a])} other`, d.scores[a] !== d.ownScores[a] && `${R.signed(d.scores[a] - d.ownScores[a])} items`].filter(Boolean).join(', ');
   const help = { array: 'Picking a score swaps it with the ability that had it.', buy: `${left} of ${R.POINT_BUDGET} points left.`, manual: 'Enter your rolls without background or feat bonuses.' };
   return `<h3>Base scores</h3><div class="seg" role="group" aria-label="How to set base scores">${METHODS.map(([k, n]) => `<button type="button" data-act="method" data-v="${k}" aria-pressed="${m === k}">${n}</button>`).join('')}</div>
     ${!m ? `<p class="hint">Pick a method.</p>` : `<p class="hint">${help[m]}</p>

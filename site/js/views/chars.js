@@ -2,6 +2,8 @@ import { esc } from '../util.js';
 import * as R from '../rules.js';
 import * as C from '../character.js';
 import * as P from '../play.js';
+import { effectText, liveText, advText, itemNotes, setCharges, dawn } from '../items.js';
+import { rollDice } from '../dice.js';
 import { journal, byDate, heading, dateText } from '../journal.js';
 import { shareChar, isShared, tellInitiative } from '../party.js';
 import { addCombatant } from './combat.js';
@@ -147,7 +149,12 @@ async function handle(ch, d, t) {
   const n = Number(v);
   const before = JSON.stringify(ch);
   const undo = () => { C.saveChar(C.normalize(JSON.parse(before))); window.dispatchEvent(new CustomEvent('dnd-refresh')); };
-  if (a === 'roll') { rollCheck(t.dataset.label, n, t.dataset.kind ? P.rollNotes(ch.conds, t.dataset.kind, t.dataset.ab).concat(t.dataset.kind === 'initiative' ? d.initNotes : []) : [], Number(t.dataset.crit) || 20); return false; }
+  if (a === 'roll') {
+    const { kind, label, from } = t.dataset;
+    const worn = kind === 'initiative' ? d.initNotes : itemNotes(d.adv, kind === 'check' ? label : kind, from ? Number(from) : null);
+    rollCheck(label, n, kind ? P.rollNotes(ch.conds, kind, t.dataset.ab).concat(worn) : [], Number(t.dataset.crit) || 20);
+    return false;
+  }
   if (a === 'dmg') { rollDamage(t.dataset.label, v, t.dataset.alt); return false; }
   if (a === 'cast') return cast(ch, d, get(v), undo, ownSpell(d, t.dataset.k));
   if (a === 'castdone') { ui.cast = null; return 'view'; }
@@ -162,7 +169,22 @@ async function handle(ch, d, t) {
     showRoll({ label: 'Death Save', total: die - d.exh, how: `Rolled ${die}${d.exh ? `, −${d.exh} from Exhaustion` : ''}. ${what}`, d20: true, tone: die === 20 ? ' crit' : die === 1 ? ' fumble' : '', alts: [] });
   }
   else if (a === 'short') { C.shortRest(ch, d); toast('<b>Short Rest</b> finished.', undo); }
-  else if (a === 'long') { C.longRest(ch, d); toast('<b>Long Rest</b> finished.', undo); }
+  else if (a === 'long') {
+    const back = dawn(ch, d.items); // a Long Rest usually ends after dawn
+    C.longRest(ch, d);
+    toast(`<b>Long Rest</b> finished.${back.length ? ` Charges back at dawn: ${back.map(([name, x]) => `${esc(name)} <b>${x}</b>`).join(', ')}.` : ''}`, undo);
+  } else if (a === 'charge') { const c = d.items[n].charges[t.dataset.p]; setCharges(ch.items[n], c, c.left + Number(t.dataset.by)); }
+  else if (a === 'spendcharges') {
+    const { e } = d.items[n];
+    const c = d.items[n].charges[t.dataset.p];
+    const got = Number((await ask({ title: c.name ? `${e.name}: ${c.name}` : e.name, text: `${c.left} charges left.`, ok: 'Spend', fields: [{ name: 'n', label: 'Charges to spend', type: 'number', min: 1, max: c.left }] }))?.n);
+    if (!(got > 0)) return false;
+    setCharges(ch.items[n], c, c.left - got);
+  } else if (a === 'rollcharges') {
+    const got = rollDice(d.items[n].charges[0].roll);
+    Object.assign(ch.items[n], { max: got.total, spent: 0 });
+    showRoll({ label: `${d.items[n].e.name}, charges`, total: got.total, how: `Rolled ${got.how}`, alts: [] });
+  }
   else if (a === 'hd') {
     const got = await ask({ title: 'Spend a Hit Point Die', text: `Your Constitution modifier (${R.signed(d.mods.Constitution)}) gets added.`, ok: 'Heal',
       fields: [{ name: 'roll', label: `d${n} roll`, type: 'number', min: 1, max: n, roll: n }] });
@@ -220,7 +242,7 @@ async function handle(ch, d, t) {
     const room = d.casting.length && !d.casting.some((c) => c.name === 'Wizard') && d.spellCount.prepared < d.casting.reduce((t2, c) => t2 + c.prepared, 0);
     if (!ch.spells.some((s) => s.id === v)) ch.spells.push({ id: v, prep: !!room && get(v)?.level > 0 });
   }
-  else if (a === 'rmitem') { const [it] = ch.items.splice(n, 1); toast(`Removed <b>${esc(get(it.id)?.name || it.name)}</b>.`, undo); }
+  else if (a === 'rmitem') { const [it] = ch.items.splice(n, 1); C.capHp(ch, get); toast(`Removed <b>${esc(get(it.id)?.name || it.name)}</b>.`, undo); }
   else if (a === 'additem') ch.items.push({ id: v, qty: 1, eq: false, att: false, bonus: R.itemBonus(get(v)), ...(get(v)?.brew ? { name: get(v).name } : {}) }); // homebrew can disappear: keep its name
   else if (a === 'customitem') {
     const name = (await ask({ title: 'Add your own item', ok: 'Add item', fields: [{ name: 'name', label: 'Item name' }] }))?.name.trim();
@@ -270,9 +292,13 @@ function set(ch, d, t) {
   }
   const a = t.dataset.act;
   if (a === 'prep') { const s = ch.spells.find((x) => x.id === t.dataset.v); if (s) s.prep = t.checked; }
-  else if (['qty', 'eq', 'att', 'bonus'].includes(a)) {
+  else if (['qty', 'eq', 'att', 'live', 'bonus'].includes(a)) {
     const it = ch.items[Number(t.dataset.i)];
-    it[a] = a === 'eq' || a === 'att' ? t.checked : a === 'qty' ? Math.max(0, num) : num;
+    it[a] = ['eq', 'att', 'live'].includes(a) ? t.checked : a === 'qty' ? Math.max(0, num) : num;
+    C.capHp(ch, get);
+  } else if (['kind', 'base'].includes(a)) {
+    ch.items[Number(t.dataset.i)][a] = t.value;
+    C.capHp(ch, get);
   } else return false;
   return true;
 }
@@ -289,8 +315,14 @@ function download(name, obj) {
 
 const pips = (n, used, attrs, labels = '') => Array.from({ length: n }, (_, i) =>
   `<button type="button" class="pip${i < used ? ' on' : ''}" ${attrs} data-i="${i}" aria-label="${labels}${i + 1}"></button>`).join('');
-const rollBtn = (label, bonus, kind = '', crit = 0) => `<button type="button" class="rb" data-act="roll" data-label="${esc(label)}" data-v="${bonus}"${kind ? ` data-kind="${kind}"` : ''}${crit ? ` data-crit="${crit}"` : ''}>${R.signed(bonus)}</button>`;
+const rollBtn = (label, bonus, kind = '', crit = 0, from = null) => `<button type="button" class="rb" data-act="roll" data-label="${esc(label)}" data-v="${bonus}"${kind ? ` data-kind="${kind}"` : ''}${crit ? ` data-crit="${crit}"` : ''}${from != null ? ` data-from="${from}"` : ''}>${R.signed(bonus)}</button>`;
 const damageBtn = (label, dice, text, alt = 'crit') => `<button type="button" class="rb" data-act="dmg" data-label="${esc(label)}" data-v="${esc(dice)}" data-alt="${alt}">${esc(text)}</button>`;
+
+// Items that always give Advantage or Disadvantage on a skill, shown next to it
+const mark = (d, skill) => {
+  const all = d.adv.filter((x) => x.on === skill && !x.when);
+  return all.length ? `, ${all.some((x) => x.bad) ? 'Dis.' : 'Adv.'}` : '';
+};
 
 function sheetTab(ch, d) {
   const hp = ch.hp.cur ?? d.hpMax;
@@ -312,7 +344,7 @@ function sheetTab(ch, d) {
     <div class="stats">
       <div class="stat"><span class="lbl">AC</span><b>${d.ac}</b><span class="dim">${esc(d.acNote)}</span></div>
       <div class="stat"><span class="lbl">Initiative</span>${rollBtn('Initiative', d.init, 'initiative')}</div>
-      <div class="stat"><span class="lbl">Speed</span><b>${d.speed}</b><span class="dim">ft</span></div>
+      <div class="stat"><span class="lbl">Speed</span><b>${d.speed}</b><span class="dim">ft</span>${Object.entries(d.speeds).map(([k, x]) => `<span class="dim">${k} ${x.ft}</span>`).join('')}</div>
       <div class="stat"><span class="lbl">Prof. Bonus</span><b>${R.signed(d.pb)}</b></div>
       <div class="stat"><span class="lbl">Passive Perc.</span><b>${d.passive}</b></div>
       <div class="stat"><span class="lbl">Inspiration</span><button type="button" class="pip big${ch.insp ? ' on' : ''}" data-act="insp" aria-label="Heroic Inspiration"></button></div>
@@ -325,23 +357,33 @@ function sheetTab(ch, d) {
       ${rollBtn(`${a} check`, d.checks[a], 'check')}<span class="score">${d.scores[a]}</span>
       <button type="button" class="sv${d.saves[a].prof ? ' on' : ''}" data-act="roll" data-label="${a} save" data-kind="save" data-ab="${a}" data-v="${d.saves[a].bonus}">Save <b>${R.signed(d.saves[a].bonus)}</b></button></div>`).join('')}</div>
     <h3>Skills</h3><div class="skills">${Object.entries(d.skills).map(([s, k]) =>
-      `<button type="button" class="sk" data-act="roll" data-label="${esc(s)}" data-kind="check" data-v="${k.bonus}" title="${esc(k.src)}"><span class="pr p${k.prof}"></span><b class="rb">${R.signed(k.bonus)}</b> <span class="skn">${esc(s)}${k.prof ? `<span class="sr"> (${['', 'proficient', 'Expertise'][k.prof]})</span>` : ''}</span> <span class="dim">${ab(k.ability)}</span></button>`).join('')}</div>
+      `<button type="button" class="sk" data-act="roll" data-label="${esc(s)}" data-kind="check" data-v="${k.bonus}" title="${esc(k.src)}"><span class="pr p${k.prof}"></span><b class="rb">${R.signed(k.bonus)}</b> <span class="skn">${esc(s)}${k.prof ? `<span class="sr"> (${['', 'proficient', 'Expertise'][k.prof]})</span>` : ''}</span> <span class="dim">${ab(k.ability)}${mark(d, s)}</span></button>`).join('')}</div>
     <p class="legend"><span>Tap to roll</span> <a href="#/dice">Past rolls</a> <span class="pr p1"></span> Proficient <span class="pr p2"></span> Expertise</p>
-    <dl class="facts">${[['Languages', d.langs], ['Tools', d.tools]].filter(([, l]) => l.length).map(([k, l]) => `<div><dt>${k}</dt><dd>${esc(l.join(', '))}</dd></div>`).join('')}</dl>
+    <dl class="facts">${[['Languages', d.langs], ['Tools', d.tools], ...[['Advantage', false], ['Disadvantage', true]].map(([k, bad]) => [`${k} from items`, d.adv.filter((x) => x.bad === bad).map((x) => `${advText(x)} (${x.name})`)])].filter(([, l]) => l.length).map(([k, l]) => `<div><dt>${k}</dt><dd>${esc(l.join(', '))}</dd></div>`).join('')}</dl>
     ${section('sources', 'Proficiencies by source', '', sourcesHtml(d) || '<p class="empty">None yet.</p>', false)}
     ${d.attacks.length ? `<h3>Attacks</h3>${d.attacks.map((w) => `<div class="atk"><a href="#/e/${esc(w.id)}">${esc(w.name)}</a>
-      ${rollBtn(`${w.name} attack`, w.hit, 'attack', w.crit)} ${w.ways.length > 1 ? `<div class="ways">${w.ways.map((x) => `<span><span class="dim">${esc(x.label)}</span> ${damageBtn(`${w.name} damage, ${x.label.toLowerCase()}`, x.roll, x.dmg)}</span>`).join('')}</div>` : damageBtn(`${w.name} damage`, w.ways[0].roll, w.dmg)}
+      ${rollBtn(`${w.name} attack`, w.hit, 'attack', w.crit, w.at)} ${w.ways.length > 1 ? `<div class="ways">${w.ways.map((x) => `<span><span class="dim">${esc(x.label)}</span> ${damageBtn(`${w.name} damage, ${x.label.toLowerCase()}`, x.roll, x.dmg)}</span>`).join('')}</div>` : damageBtn(`${w.name} damage`, w.ways[0].roll, w.dmg)}
       <span class="dim">${esc([w.mastery && `Mastery: ${w.mastery}`, w.props, ...w.notes].filter(Boolean).join('; '))}</span></div>`).join('')}` : ''}
     ${resourcesHtml(d)}
     ${d.slots.some(Boolean) || d.pact ? `<h3>Spell slots <a class="small" href="#/char/${esc(ch.id)}/spells">Open spells</a></h3>${slotsHtml(ch, d)}` : ''}`;
 }
 
+// An item's charges: one less, one more, or several at once
+function chargesHtml(it, i, c, p) {
+  const name = esc(c.name || it.e.name);
+  if (c.roll) return `<button type="button" class="chip" data-act="rollcharges" data-v="${i}" aria-label="Roll the charges of ${name}">Roll ${esc(c.roll)} charges</button>`;
+  const step = (by, off, what, word) => `<button type="button" data-act="charge" data-v="${i}" data-p="${p}" data-by="${by}"${off ? ' disabled' : ''} aria-label="${word} a charge of ${name}">${icon(what)}</button>`;
+  return `<span class="charges"><span class="stepper">${step(-1, !c.left, 'minus', 'Spend')}<b>${c.left}/${c.max}</b>${step(1, c.left >= c.max, 'plus', 'Regain')}</span>${c.max > 5 ? `<button type="button" class="chip" data-act="spendcharges" data-v="${i}" data-p="${p}"${c.left ? '' : ' disabled'} aria-label="Spend charges of ${name}">Spend</button>` : ''}</span>`;
+}
+const regainText = (c) => (c.roll ? '' : !c.regain ? 'Doesn\'t recharge' : `Regains ${c.regain} at dawn`);
+
 function resourcesHtml(d) {
-  if (!d.resources.length) return '';
+  const charged = d.items.flatMap((it, i) => (it.attuned ? it.charges.map((c, p) => [it, i, c, p]) : []));
+  if (!d.resources.length && !charged.length) return '';
   return `<h3>Limited uses</h3>${d.resources.map((r) => `<div class="res"><span>${esc(r.name)}${r.die ? ` <span class="dim">${esc(r.die)}</span>` : ''}</span>
     ${r.pool ? `<span><b>${r.max - r.used}</b> / ${r.max} <button type="button" class="chip" data-act="usepool" data-v="${esc(r.name)}">Spend</button></span>`
     : `<span>${pips(r.max, r.used, `data-act="use" data-v="${esc(r.name)}"`, `${esc(r.name)} use `)}</span>`}
-    <span class="dim">${C.RESET_LABEL[r.reset] || ''}${r.custom ? removeBtn('rmres', r.name, r.name) : ''}</span></div>`).join('')}`;
+    <span class="dim">${C.RESET_LABEL[r.reset] || ''}${r.custom ? removeBtn('rmres', r.name, r.name) : ''}</span></div>`).join('')}${charged.map(([it, i, c, p]) => `<div class="res"><span>${link(it.e)}${c.name ? `: ${esc(c.name)}` : ''}</span>${chargesHtml(it, i, c, p)}<span class="dim">${regainText(c)}</span></div>`).join('')}`;
 }
 
 function slotsHtml(ch, d) {
@@ -483,18 +525,33 @@ function spellResults(ch, d) {
     + (hits.length > list.length ? `<p class="hint">${hits.length - list.length} more. Keep typing to narrow it down.</p>` : '') || '<p class="empty">No matches.</p>';
 }
 
+// What an item does for the numbers on the sheet, or what it still needs for that
+function itemNote(it) {
+  const text = effectText(it.fx, it.bonus);
+  const todo = [!it.eq && 'equip it', !it.attuned && 'attune to it'].filter(Boolean).join(' and ');
+  const ask1 = it.eq && it.bases.length > 1 && !it.armor && !it.weapon ? (it.baseOf === 'Armor' ? 'Choose which armor it is to get its Armor Class.' : 'Choose which weapon it is to get its attack.')
+    : it.on && it.kinds.length && !it.kind ? 'Choose which one it is to count what it does.' : '';
+  return `${text ? `<p class="inote${it.on ? '' : ' dim'}">${esc(text)}${it.on ? '' : `. To count it, ${todo}.`}</p>` : ''}${ask1 ? `<p class="inote warn">${ask1}</p>` : ''}`;
+}
+
 function gearTab(ch, d) {
-  const att = d.items.filter((it) => it.att).length;
+  const att = d.attuned;
   return `<div class="coins">${['cp', 'sp', 'ep', 'gp', 'pp'].map((k) => `<label>${k.toUpperCase()}<input type="number" min="0" inputmode="numeric" data-f="coins.${k}" value="${ch.coins[k] || 0}"></label>`).join('')}</div>
-    <p class="dim" data-live="ac">${att > d.attuneMax ? `<b class="over">Attuned to ${att} items, but you can only attune to ${d.attuneMax}.</b>` : `Attuned ${att} of ${d.attuneMax}.`} Armor Class ${d.ac} (${esc(d.acNote)}). Only equipped armor and shields count.</p>
+    <p class="dim" data-live="ac">${att > d.attuneMax ? `<b class="over">Attuned to ${att} items, but you can only attune to ${d.attuneMax}.</b>` : `Attuned ${att} of ${d.attuneMax}.`} Armor Class ${d.ac} (${esc(d.acNote)}). Items count while they're equipped, and attuned if they need it.</p>
     ${d.items.length ? d.items.map((it, i) => {
     const e = it.e;
-    const kind = e && (R.armorOf(e) || R.weaponOf(e));
+    const kind = e && (((it.armor || it.baseOf === 'Armor') && (it.armor || it.bases.length) && !it.fx.ac) || ((it.weapon || (it.baseOf === 'Weapon' && it.bases.length)) && !it.fx.hit) || it.fx.hand);
+    const pick = (what, label, list) => `<label>${label} <select data-act="${what}" data-i="${i}"><option value="">Choose</option>${list.map(([v, name]) => `<option value="${esc(v)}"${it[what] === v ? ' selected' : ''}>${esc(name)}</option>`).join('')}</select></label>`;
     return `<div class="item"><div class="iname">${e ? link(e) : esc(it.name)}${it.note ? ` (${esc(it.note)})` : ''} ${e ? `<span class="dim">${esc(e.item_type || '')}</span>` : ''}</div>
+      ${itemNote(it)}
+      ${it.kinds.length ? pick('kind', 'Which one', it.kinds.map((k) => [k.name, `${k.name[0].toUpperCase()}${k.name.slice(1)}${k.note ? ` (${k.note})` : ''}`])) : ''}
+      ${it.bases.length > 1 ? pick('base', it.baseOf, it.bases.map((id) => [id, get(id)?.name || id])) : ''}
       <label>Qty <input type="number" min="0" data-act="qty" data-i="${i}" value="${it.qty ?? 1}"></label>
       <label class="chk"><input type="checkbox" data-act="eq" data-i="${i}"${it.eq ? ' checked' : ''}> Equipped</label>
       ${e?.attunement ? `<label class="chk"><input type="checkbox" data-act="att" data-i="${i}"${it.att ? ' checked' : ''}> Attuned</label>` : ''}
+      ${it.on && liveText(it.fx) ? `<label class="chk"><input type="checkbox" data-act="live" data-i="${i}"${it.live ? ' checked' : ''}> Active: ${esc(liveText(it.fx))}</label>` : ''}
       ${kind ? `<label>Bonus <input type="number" data-act="bonus" data-i="${i}" value="${it.bonus || 0}" title="Magic bonus, e.g. 1 for a +1 weapon"></label>` : ''}
+      ${it.charges.map((c, p) => `<span class="ichg">${c.name ? `${esc(c.name)}, charges` : 'Charges'} ${chargesHtml(it, i, c, p)} <span class="dim">${regainText(c)}</span></span>`).join('')}
       ${removeBtn('rmitem', String(i), e?.name || it.name)}</div>`;
   }).join('') : '<p class="empty">No items yet.</p>'}
     <h3>Add items</h3><div class="tools"><input type="search" placeholder="Search items…" autocomplete="off" data-act="itemq" value="${esc(ui.itemQ)}" aria-label="Search items">

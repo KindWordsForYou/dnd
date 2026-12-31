@@ -595,7 +595,7 @@ const cell = (html, k) => new RegExp(`<th>${k.replace(/[()]/g, '\\$&')}</th><td>
 // mundane armor row: {base, dex, maxDex} or {shield}
 export function armorOf(e) {
   const v = plain(cell(e?.html, 'Armor Class (AC)'));
-  if (!v) return /^Armor \(Shield\)/.test(e?.item_type || '') ? { shield: 2 } : null; // magic shields: +2, their +N is the item bonus
+  if (!v) return /^Armor \(Shield\)/i.test(e?.item_type || '') ? { shield: 2 } : null; // magic shields: +2, their +N is the item bonus
   if (/^\+\d/.test(v)) return { shield: parseInt(v, 10) };
   const base = parseInt(v, 10);
   return base ? { base, dex: /Dex/i.test(v), maxDex: Number(/max (\d+)/i.exec(v)?.[1]) || null } : null;

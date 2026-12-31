@@ -386,6 +386,10 @@ details::details-content { opacity: 0; }
 .item label { display: flex; align-items: center; gap: .4rem; font-size: .95rem; }
 .item input[type=number] { width: 3.6rem; min-height: 2.4rem; padding-inline: .3rem; text-align: center; }
 .item .rm { margin-left: auto; }
+.item .inote { flex-basis: 100%; margin: 0; font-size: .95rem; }
+.item select { max-width: 100%; }
+.item .ichg, .charges { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .6rem; }
+.item .ichg { flex-basis: 100%; }
 .field { display: flex; flex-direction: column; gap: .2rem; margin: .7rem 0; color: var(--muted); font-size: .95rem; }
 .field .tools { margin: 0; }
 .checks { display: flex; flex-wrap: wrap; gap: 7px; }
