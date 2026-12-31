@@ -83,7 +83,7 @@ export function spots(w /*i*/, h /*i*/, cx /*F*/, sx /*F*/, lat /*F*/, out /*F**
 
 export function put(i /*i*/, v, next /*I**/, head /*I**/, most /*i*/) /*i*/ { let k = (v * 2) | 0; if (k >= most) k = most - 1; next[i] = head[k]; head[k] = i; return k; }
 // Which way water runs; gives the number of land cells. O and e: small working spaces
-export function flood(z /*F*/, fill /*F**/, down /*I**/, done /*B**/, at /*I**/, next /*I**/, pit /*I**/, order /*I**/, head /*I**/, most /*i*/, cells /*I*/, count /*i*/, every /*i*/, w /*i*/, h /*i*/, open /*i*/, dy, dx /*F*/, far /*F*/, L /*I*/, R /*I*/, U /*I*/, D /*I*/, odds /*F*/, salt /*i*/, O /*I**/, e /*D**/) /*i*/ {
+export function flood(z /*F*/, fill /*F**/, down /*I**/, done /*B**/, at /*I**/, next /*I**/, pit /*I**/, order /*I**/, head /*I**/, most /*i*/, cells /*I*/, count /*i*/, every /*i*/, w /*i*/, h /*i*/, open /*i*/, dy, far /*F*/, L /*I*/, R /*I*/, U /*I*/, D /*I*/, odds /*F*/, salt /*i*/, O /*I**/, e /*D**/) /*i*/ {
   const n = w * h, NEVER = 0x7fffffff; let m = 0, a = 0, b = 0, low = most, wait = 0, row = -1, from = 0;
   for (let i = 0; i < n; i++) { done[i] = 1; at[i] = NEVER; down[i] = -1; } for (let k = 0; k < most; k++) head[k] = -1; for (let c = 0; c < count; c++) { const i = every ? c : cells[c]; if (z[i] > 0) done[i] = 0; }
   for (let c = 0; c < count; c++) {
@@ -99,7 +99,7 @@ export function flood(z /*F*/, fill /*F**/, down /*I**/, done /*B**/, at /*I**/,
     }
     let i = 0; if (a < b) i = pit[a++]; else { while (head[low] < 0) low++; i = head[low]; head[low] = next[i]; wait--; } if (a === b) { a = 0; b = 0; }
     const land = z[i] > 0, y = (i / w) | 0, x = i - y * w, f = fill[i]; let o = 0; if (x === 0 || y === 0 || x === w - 1 || y === h - 1) { const l = L[x], r = R[x], u = U[y], d = D[y]; o = 8; O[8] = l; O[9] = r; O[10] = u; O[11] = d; O[12] = l && u ? l + u : 0; O[13] = r && u ? r + u : 0; O[14] = l && d ? l + d : 0; O[15] = r && d ? r + d : 0; }
-    if (y !== row) { row = y; for (let k = 0; k < 8; k++) e[k] = 1 / (k < 2 ? dx[y] : k < 4 ? dy : far[y]); }
+    if (y !== row) { row = y; for (let k = 0; k < 8; k++) e[k] = 1 / (k < 4 ? dy : far[y]); } // east and west as if cells were square: near the poles they are narrow, and rivers would run along the rows
     let best = 0.0, to = -1, c = Math.imul(i + salt * 977, 2654435761) >> 20;
     for (let k = 0; k < 8; k++) {
       const j = i + O[o + k]; c = (c + 611) & 4095;
@@ -228,9 +228,9 @@ export function blowing(u /*F**/, v /*F**/, P /*F*/, w /*i*/, h /*i*/, dy, dx /*
 }
 export function apart(div /*F**/, u /*F*/, v /*F*/, w /*i*/, h /*i*/, dy, dx /*F*/, L /*I*/, R /*I*/, U /*I*/, D /*I*/) { for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = y * w + x; div[i] = (u[i + R[x]] - u[i + L[x]]) / (2 * dx[y]) + (v[i + U[y]] - v[i + D[y]]) / (2 * dy); } }
 export function lifting(rise /*F**/, warm /*F**/, hold /*F**/, backX /*F**/, backY /*F**/, T /*F*/, u /*F*/, v /*F*/, div /*F*/, hill /*F*/, land /*F*/, w /*i*/, h /*i*/, dy, dx /*F*/, lat /*F*/, L /*I*/, R /*I*/, U /*I*/, D /*I*/) {
-  for (let y = 0; y < h; y++) { const deg = (Math.abs(lat[y]) * 57.3 - 58) / 14, front = 0.06 * Math.exp(-deg * deg); for (let x = 0; x < w; x++) {
-    const i = y * w + x, up = (u[i] * (hill[i + R[x]] - hill[i + L[x]])) / (2 * dx[y]) + (v[i] * (hill[i + U[y]] - hill[i + D[y]])) / (2 * dy), sink = Math.exp(-Math.max(0, div[i]) * 520000.0), t = clamp(T[i], -40, 40); hold[i] = 3.8 * Math.exp((17.27 * t) / (t + 237.3)); // how much water air can hold, g/kg
-    rise[i] = (0.012 + front + clamp(-div[i] * 36000.0, 0, 0.3)) * sink + clamp(up * 7, 0, 0.5); warm[i] = land[i] > 0 ? 0.095 * smooth(17, 28, T[i]) * sink : 0; backX[i] = clamp(x - (u[i] * 40000.0) / dx[y], -w + 1, 2 * w - 2); backY[i] = y + (v[i] * 40000.0) / dy;
+  for (let y = 0; y < h; y++) { const deg = (Math.abs(lat[y]) * 57.3 - 68) / 18, front = 0.16 * Math.exp(-deg * deg); for (let x = 0; x < w; x++) {
+    const i = y * w + x, up = (u[i] * (hill[i + R[x]] - hill[i + L[x]])) / (2 * dx[y]) + (v[i] * (hill[i + U[y]] - hill[i + D[y]])) / (2 * dy), sink = Math.exp(-Math.max(0, div[i]) * 420000.0), t = clamp(T[i] < 0 ? T[i] * 0.2 : T[i], -40, 40); hold[i] = 3.8 * Math.exp((17.27 * t) / (t + 237.3)); // how much water air can hold, g/kg; bitter cold lies only at the ground, above it the air is milder
+    rise[i] = front + (0.03 + clamp(-div[i] * 28000.0, 0, 0.3)) * sink + clamp(up * 4, 0, 0.5); warm[i] = land[i] > 0 ? 0.095 * smooth(17, 28, T[i]) * sink : 0; backX[i] = clamp(x - (u[i] * 40000.0) / dx[y], -w + 1, 2 * w - 2); backY[i] = y + (v[i] * 40000.0) / dy;
   } }
 }
 // The same places read again and again: where each cell's four neighbors are and how much each counts
@@ -239,7 +239,7 @@ export function links(at /*I**/, part /*F**/, X /*F*/, Y /*F*/, w /*i*/, h /*i*/
 }
 export function through(at /*I*/, part /*F*/, w /*i*/, a /*F*/, i /*i*/) /*f*/ { const p = at[i * 2], q = at[i * 2 + 1], o = i * 4; return a[p] * part[o] + a[q] * part[o + 1] + a[p + w] * part[o + 2] + a[q + w] * part[o + 3]; }
 export function raining(q /*F*/, next /*F**/, sum /*F**/, count /*i*/, at /*I*/, part /*F*/, w /*i*/, n /*i*/, hold /*F*/, land /*F*/, rise /*F*/, warm /*F*/) {
-  for (let i = 0; i < n; i++) { const full = hold[i], sea = land[i] <= 0; let a = through(at, part, w, q, i); if (sea && a < full * 0.85) a += (full * 0.85 - a) * 0.12; let f = a * (rise[i] + warm[i] * smooth(0.45, 0.9, a / full)); const over = a - f - full * 0.95; if (over > 0) f += over * 0.6; next[i] = a - f * (sea ? 1 : 0.6); if (count) sum[i] += f; } // plants breathe a good third of it out again
+  for (let i = 0; i < n; i++) { const full = hold[i], sea = land[i] <= 0; let a = through(at, part, w, q, i); if (sea && a < full * 0.85) a += (full * 0.85 - a) * 0.12; let f = a * (rise[i] + warm[i] * smooth(0.6, 0.9, a / full)); const over = a - f - full * 0.95; if (over > 0) f += over * 0.6; next[i] = a - f * (sea ? 1 : 0.3); if (count) sum[i] += f; } // two thirds and more of it go back into the air, mostly through plants
 }
 
 /* ---------- sea ---------- */
@@ -347,7 +347,7 @@ export function paint(data /*B**/, V /*F**/, G /*F**/, X /*i*/, Y /*i*/, x0 /*i*
       else {
         const e = -v, shelf = Math.exp(-e / 160), d = clamp(e / 5600, 0, 1), sh = clamp(1 + ((V[at + 1] - V[at - 1]) / wide + (V[at + Q] - V[at - Q]) / dy) * light * 0.09, 0.8, 1.2); r = (mix(30, 8, d) + shelf * 62) * sh; g = (mix(74, 26, d) + shelf * 86) * sh; b = (mix(118, 62, d) + shelf * 52) * sh;
         if (how === 1 && wash) { r = mix(r, sampleB(r0, w, h, wrap, px, py), 0.82); g = mix(g, sampleB(g0, w, h, wrap, px, py), 0.82); b = mix(b, sampleB(b0, w, h, wrap, px, py), 0.82); } else if (how === 1) { r = mix(r, 164, 0.72); g = mix(g, 184, 0.72); b = mix(b, 196, 0.72); }
-        else { const heat = (sampleB(hot, w, h, wrap, px, py) - 128) / 3; if (heat < 6) { const cold = heat + grit(px / K / 2, up / K / 2, s + 9) * 1.1 + noise(px / K / 14, up / K / 14, s + 12) * 1.8 + noise(px / K / 45, up / K / 45, s + 13) * 4.5, ice = 1 - smooth(-4, -2, cold); r = mix(r, 226, ice); g = mix(g, 234, ice); b = mix(b, 240, ice); } }
+        else { const heat = (sampleB(hot, w, h, wrap, px, py) - 128) / 3; if (heat < 0) { const ice = 1 - smooth(-4, -2, heat + grit(px / K / 2, up / K / 2, s + 9) * 1.1); r = mix(r, 226, ice); g = mix(g, 234, ice); b = mix(b, 240, ice); } }
       }
       const grain = how === 2 ? noise(px / K * 6, up / K * 6, 7) * 3 + noise(px / K / 10, up / K / 10, 8) * 5 : 0; data[o] = byte(r + grain); data[o + 1] = byte(g + grain); data[o + 2] = byte(b + grain * 0.8); data[o + 3] = 255;
     }

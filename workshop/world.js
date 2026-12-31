@@ -1,6 +1,6 @@
 import { PAST, drift } from './plates.js';
 import { fbm3, noise3, clamp, smooth, mix, hash } from './noise.js';
-import { planetGrid, flatGrid, blur, finer, coarser, sample, soft as softly, blank, copy, borrow, giveBack, aside, flow, carve, distance, steps, NONE } from './water.js';
+import { planetGrid, flatGrid, blur, finer, coarser, sample, soft as softly, blank, copy, borrow, giveBack, aside, flow, collect, carve, distance, steps, NONE } from './water.js';
 import { own } from './swift.js';
 import { run } from './loops.js';
 import { year, PLANTS } from './climate.js';
@@ -112,7 +112,7 @@ export function basins(job, k, dress) { const t = clock(), out = aside(() => tea
 function team(job, k, dress = () => []) {
   const { o, w: size, teams, sky, mid } = job, G = planetGrid(size), m = planetGrid(size / 2), s = saltOf(o), g = pane(teams, k, G); if (!g) return null; const { w, h, x0, y0 } = g, n = w * h, sea = k >= TEAMS, mine = blank(n, 'b'), all = blank(n, 'i'), z = blank(n), { cx, sx } = around(size), count = run.theirs(teams, k, m.w, w, h, x0, y0, mine, all);
   const cells = all.subarray(0, count), W = { kind: 'planet', g, z, settings: o, sky, sg: planetGrid(size / 4), cells, sea, lean: mid.lean, more: { g: m, rock: mid.rock } }, spot = [0, 0], half = (i) => { const y = (i / w) | 0; spot[0] = (i - y * w + x0 + 0.5) / 2 - 0.5; spot[1] = (y + y0 + 0.5) / 2 - 0.5; };
-  if (sea) { run.bed(cells, count, w, x0, y0, m.w, mid.z, z); Object.assign(W, weatherOf(W)); return gather(W, ['z', 't0', 't1', ...dress(W)], []); }
+  if (sea) { run.bed(cells, count, w, x0, y0, m.w, mid.z, z); Object.assign(W, weatherOf(W)); W.pos = blank(n * 3); const turn = (c) => Float32Array.from({ length: w }, (_, x) => c[(x + x0) % size]); run.spots(w, h, turn(cx), turn(sx), g.lat, W.pos); return gather(W, ['z', 't0', 't1', ...dress(W)], []); }
   const iso = blank(n), soft = blank(n), rain = blank(n), froze = blank(n, 'b'); W.pos = blank(n * 3); run.unfold(cells, count, w, x0, y0, size, g.lat, cx, sx, s, m.w, mid.z, mid.iso, mid.soft, mid.rain, mid.sheet || NONE.b, mid.sheet ? 1 : 0, z, iso, soft, rain, froze, W.pos);
   const coast = rim(cells, mine, g), was = coast.map((i) => { half(i); const v = sample(mid.z, m, spot[0], spot[1]); return (z[i] = v > 0 ? Math.max(1, v) : Math.min(-1, v)); }); // what lies next to it and is another's
   const T = { g, z, iso, soft, rain, cells, mine }; for (let q = 0; q < 2; q++) carve(T, { dt: 1.5, cut: 0.42, tau: 3.2, salt: s + 50, again: q > 0 }); W.area = T.area;
@@ -164,7 +164,7 @@ export async function region(P, from, spec, { strokes = [], pause = null, size =
     const cx = (mx + 0.5) * (sg.w / more.g.w) - 0.5, cy = (my + 0.5) * (sg.h / more.g.h) - 0.5; rain[i] = clamp((sample(P.sky.rain[0], sg, cx, cy) + sample(P.sky.rain[1], sg, cx, cy)) / 160, 0.06, 2.6);
   }
   const T = { ...part, g: start, z, iso, soft, hard, rain, drop: null };
-  if (deep === 1) for (const c of P.cones || (P.cones = volcanoes(P, s))) cone(T, c);
+  if (deep === 1) for (const c of cones(P)) cone(T, c);
   for (const k of strokes) if (k.r < 1.2 * cell && k.r >= 1.2 * km) for (const c of k.at) dab(T, k, c); // what was too small for the coarser grid
   run.whole(z, n0); lap('start'); await pause?.();
   /* rivers from outside: where a river of the coarser grid crosses the edge */
@@ -183,7 +183,7 @@ export async function region(P, from, spec, { strokes = [], pause = null, size =
   let froze = null; if (from.froze) { froze = new Uint8Array(n); for (let i = 0; i < n; i++) { pf.at(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2], p); froze[i] = from.froze[clamp(Math.round(p[1]), 0, fg.h - 1) * fg.w + clamp(Math.round(p[0]), 0, fg.w - 1)]; } }
   if (deep < 3) { iceAge(F, { sky: P.sky, sg, x: Float32Array.from({ length: n }, (_, i) => where[i * 2]), y: Float32Array.from({ length: n }, (_, i) => where[i * 2 + 1]) }, o.ice * 0.5, s + 400); lap('ice age'); await pause?.(); }
   level(F, froze, s); carve(F, { dt: 0.02, cut, tau: 60, salt: s + 60, delta: 0.02 }); plug(F.z, g, 200);
-  const world = { ...part, level: deep, key: spec.key, g, z: F.z, soft: F.soft, hard: F.hard, settings: o, sky: P.sky, sg, at: where, pos, inflow: doors(g, F.z), froze, area: F.area, more, times }; lap('level'); world.rock = rocks(world); derive(world); lap('derive'); return world;
+  const world = { ...part, level: deep, key: spec.key, g, z: F.z, soft: F.soft, hard: F.hard, settings: o, sky: P.sky, sg, at: where, pos, inflow: doors(g, F.z), froze, area: F.area, more, times }; lap('level'); soak(world); lap('derive'); return world;
 }
 
 /* ---------- painting ---------- */
@@ -216,13 +216,20 @@ export function weather(W, years = 3, tell = null) {
   });
 }
 // After painting: new mountains mean new winds and rain, on a planet
-export function settle(W) { if (W.kind === 'planet') W.sky = year(coarser(W.z, W.g, W.sg), W.sg, W.settings); W.rock = rocks(W); return derive(W); }
+export function settle(W) {
+  if (W.kind === 'planet') W.sky = year(coarser(W.z, W.g, W.sg), W.sg, W.settings); return soak(W);
+}
+function soak(W) { // climate, plants, rivers, and the mud that lies along them
+  derive(W); const { g, r0, r1 } = W, give = blank(W.z.length);
+  for (const i of W.order) give[i] = ((g.dx[(i / g.w) | 0] * g.dy) / 1e6) * clamp((r0[i] + r1[i]) / 160, 0.06, 2.6); if (W.inflow) for (const [i, d] of W.inflow) give[i] += d.area; W.area = collect(W, give); W.rock = rocks(W); return W;
+}
 
 // Single volcanoes where the plates make them: a cone with a crater. They are young, so rivers have hardly cut them yet
 function volcanoes(P, s) {
   const { more, g } = P, m = more.g, out = [], f = frame(P), o = [0, 0, 0]; for (let y = 0; y < m.h; y++) { const step = Math.max(1, Math.round(m.dy / m.dx[y])); for (let x = 0; x < m.w; x += step) {
     const i = y * m.w + x, e = hash(x, y, s + 2); if (more.volc[i] < 700 || e > 0.45) continue; const X = (x + step * hash(x, y, s)) * (g.w / m.w), Y = (y + hash(x, y, s + 1)) * (g.h / m.h), v = sample(P.z, g, X, Y), high = 700 + 3300 * hash(x, y, s + 3) ** 2; if (v < -900 || (v + high < 300 && e > 0.2)) continue; f.vec(X, Y, o); out.push({ at: [...o], high }); } } return out;
 }
+export const cones = (P) => P.cones || (P.cones = volcanoes(P, saltOf(P.settings) + 5000)); // where they stand is settled before anybody paints
 function cone(W, { at, high }) {
   const { g, z, iso } = W, p = (W.frame || (W.frame = frame(W))).at(...at, [0, 0, 0]), r = ((7 + high / 210) * 1000) / g.dy, q = Math.ceil(r * 2); if (p[2] < 0.2 || p[0] < -q || p[1] < -q || p[0] > g.w + q || p[1] > g.h + q) return;
   for (let y = Math.max(0, Math.floor(p[1] - q)); y <= Math.min(g.h - 1, p[1] + q); y++) for (let x = Math.max(0, Math.floor(p[0] - q)); x <= Math.min(g.w - 1, p[0] + q); x++) { const d = Math.hypot(x - p[0], y - p[1]) / r, up = high * Math.max(0, (Math.exp(-d * 2.4) - 0.022) / 0.978) * (d < 0.07 ? 0.82 : 1), i = y * g.w + x; z[i] += up; iso[i] += up; }

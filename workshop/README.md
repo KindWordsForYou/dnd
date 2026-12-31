@@ -28,15 +28,17 @@ Averages of eight worlds with the standard settings:
 
 | | Workshop | Earth |
 |---|---|---|
-| Median height of the land | 515 m | 500 m |
-| Height that 1% of the land exceeds | 4,690 m | 4,900 m |
+| Median height of the land | 510 m | 500 m |
+| Height that 1% of the land exceeds | 4,610 m | 4,900 m |
 | Mean depth of the sea | 3,890 m | 3,690 m |
 | Shallow shelf seas | 7.5% | 7.5% |
-| Tropical / dry / mild / snowy / polar climate | 21 / 32 / 17 / 20 / 10% | 19 / 30 / 13 / 25 / 13% |
-| Rain on land | 1,000 mm a year | 800 mm |
+| Tropical / dry / mild / snowy / polar climate | 24 / 29 / 14 / 22 / 11% | 19 / 30 / 13 / 25 / 13% |
+| Rain on land | 860 mm a year | 800 mm |
 | Larger continents | 5.4 | 6 |
 
-Known gaps: a quarter too much rain, most of it around 20 and 40 degrees, and too little snowy land. Single worlds differ a lot from the average.
+The worlds spread their land evenly over the globe, while the Earth has much of its land near the poles. With the land where the Earth has it, the same climate gives 780 mm of rain and 19 / 28 / 13 / 25 / 14%.
+
+Rain by latitude is off by a tenth on average, most of all near the poles, which are a little too dry. Single worlds differ a lot from the average.
 
 The numbers of mines are made up so that a map is neither empty nor covered. Where they lie, and that some peoples have no tin for a thousand miles, follows from the geology.
 
@@ -53,6 +55,6 @@ Functions in `loops.js` may use only numbers and typed arrays. The comments behi
 Two ways out exist today, and neither needs a change to the app:
 
 - **Whole map** saves a 4096 × 2048 picture. Upload it under Maps.
-- **World file** keeps the settings, the heights and every brush stroke, to go on later. The planet comes back as it was. Close-ups are worked out again from the painted planet, so small details in them can differ.
+- **World file** keeps the settings, every brush stroke, and the exact heights of the planet and of every close-up seen where you painted, to go on later (`files.js`). Everything comes back as it was. It takes about 1.7 MB, and 0.8 MB more for each of these close-ups. Files from before that still open, but their close-ups are worked out again.
 
 To move the workshop itself, copy the folder. It talks to the page through `worker.js` only, so another page can use `world.js` and `goods.js` without the rest.

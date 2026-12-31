@@ -31,7 +31,7 @@ const ODDS = Float32Array.from({ length: 4096 }, (_, i) => 0.62 + 0.76 * hash(i,
 // cells: only these, as if walls stood around them; cut along watersheds, a planet can be worked on by several at once. old: arrays to use again
 export function flow(z, g, salt = 0, cells = null, old = null) {
   const { w, h } = g, n = w * h, { sides, far } = steps(g), fill = old?.fill || blank(n, 'f', false), down = old?.down || blank(n, 'i', false), all = old?.all || blank(n, 'i', false); fill.set(z);
-  const m = aside(() => run.flood(z, fill, down, blank(n, 'b', false), blank(n, 'i', false), blank(n, 'i', false), blank(n, 'i', false), all, blank(MOST, 'i', false), MOST, cells || NONE.i, cells ? cells.length : n, cells ? 0 : 1, w, h, g.wrap || g.walls ? 0 : 1, g.dy, g.dx, far, ...sides, ODDS, salt, new Int32Array(16), new Float64Array(8)));
+  const m = aside(() => run.flood(z, fill, down, blank(n, 'b', false), blank(n, 'i', false), blank(n, 'i', false), blank(n, 'i', false), all, blank(MOST, 'i', false), MOST, cells || NONE.i, cells ? cells.length : n, cells ? 0 : 1, w, h, g.wrap || g.walls ? 0 : 1, g.dy, far, ...sides, ODDS, salt, new Int32Array(16), new Float64Array(8)));
   return { fill, down, all, order: all.subarray(0, m) };
 }
 // Sums what each cell gives, down the rivers

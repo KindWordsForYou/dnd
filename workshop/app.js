@@ -2,6 +2,7 @@ import { DEFAULTS, ROCKS } from './world.js';
 import { BIOMES, KOPPEN } from './climate.js';
 import { mountView } from './view.js';
 import { GOODS, WHY, TREES } from './goods.js';
+import * as files from './files.js';
 
 // The workshop's page. It stands alone: it knows nothing of the campaign app, and only pictures and world files leave it.
 
@@ -132,11 +133,7 @@ function legend() {
 /* ---------- files ---------- */
 
 function save(blob, name) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }
-const pack = (a) => { const b = new Uint8Array(Int16Array.from(a, (x) => Math.max(-32768, Math.min(32767, Math.round(x * 3)))).buffer); let s = ''; for (let i = 0; i < b.length; i += 8192) s += String.fromCharCode(...b.subarray(i, i + 8192)); return btoa(s); };
-const unpack = (t) => Float32Array.from(new Int16Array(Uint8Array.from(atob(t), (c) => c.charCodeAt(0)).buffer), (x) => x / 3);
-function writeFile(d) { save(new Blob([JSON.stringify({ kind: 'map-workshop', version: 2, settings: d.settings, z: pack(d.z), done: d.done })], { type: 'application/json' }), `world-${d.settings.seed}.json`); }
-const num = (x) => typeof x === 'number' && Number.isFinite(x);
-function goodOps(l) { if (!Array.isArray(l) || l.length > 5000) throw new Error('file'); return l.map((o) => { if (num(o?.years)) return { years: o.years }; if (!['up', 'down', 'peaks', 'even'].includes(o?.kind) || ![o.r, o.f, o.seed].every(num) || !Array.isArray(o.at) || !o.at.every((c) => Array.isArray(c) && c.length === 3 && c.every(num))) throw new Error('file'); return { kind: o.kind, r: o.r, f: o.f, seed: o.seed, at: o.at }; }); }
+async function writeFile(d) { save(new Blob([await files.write(d)], { type: 'application/json' }), `world-${d.settings.seed}.json`); }
 
 /* ---------- controls ---------- */
 
@@ -163,7 +160,7 @@ if (view) {
   $('#savefile').onclick = () => worker.postMessage({ do: 'file' });
   $('#open').onchange = async (ev) => {
     const file = ev.target.files[0]; ev.target.value = ''; if (!file || growing) return;
-    try { const d = JSON.parse(await file.text()); if (d.kind !== 'map-workshop' || d.version !== 2) throw new Error('file'); const z = unpack(d.z), o = tame(d.settings), ops = goodOps(d.done); if (z.length !== 1024 * 512) throw new Error('file'); show(o); begin(o, { do: 'load', settings: o, z, done: ops }); } catch { say('That isn\'t a world file from this workshop.'); }
+    try { const d = await files.read(await file.text()), o = tame(d.settings); if (growing) return; show(o); begin(o, { do: 'load', ...d, settings: o }); } catch { say('That isn\'t a world file from this workshop.'); }
   };
   document.addEventListener('keydown', (ev) => { if ((ev.ctrlKey || ev.metaKey) && ev.key === 'z' && !ev.target.matches('input:not([type=range])')) { ev.preventDefault(); $('#undo').click(); } if (ev.target.matches('label.btn') && (ev.key === 'Enter' || ev.key === ' ')) { ev.preventDefault(); ev.target.querySelector('input').click(); } });
   if (narrow.matches) $('#panel').click();

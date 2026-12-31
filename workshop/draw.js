@@ -1,4 +1,4 @@
-import { clamp, mix, smooth, noise, fbm, rng } from './noise.js';
+import { clamp, mix, smooth, noise, noise3, fbm, rng } from './noise.js';
 import { blank, aside, NONE } from './water.js';
 import { run } from './loops.js';
 import { BIOMES, B, KOPPEN } from './climate.js';
@@ -29,7 +29,7 @@ export function tones(D, style) {
     if (style === 'atlas') x = parch[land ? D.bio[i] : B.Grassland]; else if (!land) x = style === 'warmth' ? WARM((D.t0[i] + D.t1[i]) / 2).map((q, k) => mix(q, SEA[k], 0.25)) : style === 'soil' ? FISH(D.soil[i]) : SEA; else if (D.bio[i] === B.Lake && (style === 'soil' || style === 'wood')) x = SEA; else if (style === 'soil') x = SOIL(D.soil[i]); else if (style === 'wood') x = WOOD(D.wood[i]); else if (style === 'biomes') x = bio[D.bio[i]]; else if (style === 'climate') x = kop[D.kop[i]]; else if (style === 'rock') x = ROCKC[D.rock[i]]; else if (style === 'rain') x = RAIN((D.r0[i] + D.r1[i]) * 6); else if (style === 'warmth') x = WARM((D.t0[i] + D.t1[i]) / 2); else x = HEIGHT(D.z[i]);
     c[0][i] = x[0] + 0.5; c[1][i] = x[1] + 0.5; c[2][i] = x[2] + 0.5;
   }
-  const hot = (D.hot = blank(n, 'b')); for (let q = 0; q < count; q++) { const i = cells ? cells[q] : q; hot[i] = clamp(Math.max(D.t0[i], D.t1[i]) * 3, -120, 120) + 128.5; } D.tone = { style, c }; return c; // hot: the warmer season's °C times 3, plus 128
+  const hot = (D.hot = blank(n, 'b')), pos = D.pos, s = (D.settings.seed % 100_000) * 7; for (let q = 0; q < count; q++) { const i = cells ? cells[q] : q; let t = Math.max(D.t0[i], D.t1[i]); if (pos && t < 6 && t > -12 && D.z[i] <= 0) { const x = pos[i * 3], y = pos[i * 3 + 1], v = pos[i * 3 + 2]; t += noise3(x * 3.6, y * 3.6, v * 3.6, s + 13) * 4.5 + noise3(x * 11.7, y * 11.7, v * 11.7, s + 12) * 1.8; } hot[i] = clamp(t * 3, -120, 120) + 128.5; } D.tone = { style, c }; return c; // hot: the warmer season's °C times 3, plus 128; uneven at sea, so that the edge of the ice is ragged
 }
 // What a team does for the picture: the colors of its cells
 export const dress = (style) => (W) => { if (!style) return []; [W.red, W.green, W.blue] = tones(W, style); return ['red', 'green', 'blue', 'hot']; };
