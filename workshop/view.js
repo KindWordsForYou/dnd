@@ -138,7 +138,7 @@ export function mountView(canvas, moved) {
   }
   function probe(v) { // what is there, from the finest window that has it
     let best = null; for (const T of tiles.values()) if (T.z && T.alpha > 0.5 && (!best || T.level > best.level)) { const p = (T.frame || (T.frame = frame({ kind: T.kind, lat: T.lat, lon: T.lon, width: T.width, g: { w: T.w, h: T.h } }))).at(v[0], v[1], v[2], [0, 0, 0]); if (p[2] > 0 && p[0] > -0.5 && p[1] > -0.5 && p[0] < T.w - 0.5 && p[1] < T.h - 0.5 && (T.kind === 'planet' || chain.some((c) => c.key === T.key))) { best = T; T.hit = clamp(Math.round(p[1]), 0, T.h - 1) * T.w + clamp(Math.round(p[0]), 0, T.w - 1); } }
-    if (!best) return null; const i = best.hit; return { key: best.key, level: best.level, z: best.z[i], bio: best.bio[i], rock: best.rock[i], kop: best.kop[i], temp: best.temp[i], rain: best.rain[i], soil: best.soil?.[i], wood: best.wood?.[i] };
+    if (!best) return null; const i = best.hit; return { key: best.key, level: best.level, z: best.z[i], bio: best.bio[i], rock: best.rock[i], kop: best.kop[i], temp: best.temp[i], rain: best.rain[i], soil: best.soil?.[i], wood: best.wood?.[i], salt: best.salt?.[i], tide: best.tide?.[i], neap: best.neap?.[i], shore: best.shore?.[i], dry: best.dry?.[i] };
   }
   const pin = () => { const m = widest(cam.globe > 0.5); cam.span = clamp(cam.span, 45 / R, m); const out = cam.globe > 0.5 ? 1.55 : clamp(Math.PI / 2 - (cam.span / 2) * (1 - near()), 0, 1.55); cam.lat = clamp(cam.lat, -out, out); cam.lon = wrap(cam.lon); };
   const angles = (v) => [Math.asin(clamp(v[1], -1, 1)), Math.atan2(v[2], v[0])];
@@ -283,7 +283,7 @@ export function mountView(canvas, moved) {
     cam, pick, probe, zoom, needs, next, close, ask, follow, tiles, axes,
     take(d) { // a picture and heights from the worker
       let T = d.kind === 'planet' ? globeOf() : tiles.get(d.tile); const fresh = !T; if (!T) { T = { key: d.tile, alpha: 0, sharp: 0 }; tiles.set(d.tile, T); } const first = T.kind === 'planet' && !T.z; noSharp(T); T.frame = null; T.pace = 200;
-      for (const k of ['mark', 'kind', 'lat', 'lon', 'width', 'level', 'w', 'h', 'z', 'bio', 'rock', 'kop', 'temp', 'rain', 'soil', 'wood', 'used']) T[k] = d[k]; shape(T, d.high); dress(T, d.look); if (first && !calm.matches) cam.rise = 0; if (fresh) T.alpha = 0; ask();
+      for (const k of ['mark', 'kind', 'lat', 'lon', 'width', 'level', 'w', 'h', 'z', 'bio', 'rock', 'kop', 'temp', 'rain', 'soil', 'wood', 'salt', 'tide', 'neap', 'shore', 'dry', 'used']) T[k] = d[k]; shape(T, d.high); dress(T, d.look); if (first && !calm.matches) cam.rise = 0; if (fresh) T.alpha = 0; ask();
     },
     sharpen(d) { const T = tiles.get(d.sharp); if (!T || T.mark !== d.mark) { d.look.close(); return; } if (T.fine) gl.deleteTexture(T.fine); T.fine = texture(d.look); T.rect = d.box; T.S = d.look.width / (d.box[2] - d.box[0]); T.sharp = T.sharp === 1 ? 1 : 0; d.look.close(); ask(); },
     dabbed(d) { const T = tiles.get(d.dabbed); if (!T?.pic) return; noSharp(T); gl.bindTexture(gl.TEXTURE_2D, T.pic); gl.texSubImage2D(gl.TEXTURE_2D, 0, d.x, d.y, d.w, d.h, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(d.data.buffer)); gl.generateMipmap(gl.TEXTURE_2D); T.blend = 1; ask(); },

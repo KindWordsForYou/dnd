@@ -15,7 +15,7 @@
   <a class="btn" id="home" href="../" aria-label="Back to the app" hidden><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12H4.5M11 5l-7 7 7 7"/></svg></a>
   <div class="seg" id="mode" role="group" aria-label="View"><button type="button" data-mode="globe" aria-pressed="true">Globe</button><button type="button" data-mode="map" aria-pressed="false">Map</button></div>
   <button type="button" id="tilt" aria-pressed="false">3D</button>
-  <label class="pick"><span class="sr">Show</span><select id="style"><option value="nature">Nature</option><option value="atlas">Atlas</option><option value="biomes">Biomes</option><option value="climate">Climate</option><option value="rock">Rock</option><option value="soil">Soil and fish</option><option value="wood">Timber</option><option value="height">Height</option><option value="rain">Rain</option><option value="warmth">Warmth</option></select></label>
+  <label class="pick"><span class="sr">Show</span><select id="style"><option value="nature">Nature</option><option value="atlas">Atlas</option><option value="biomes">Biomes</option><option value="climate">Climate</option><option value="rock">Rock</option><option value="soil">Soil and fish</option><option value="wood">Timber</option><option value="height">Height</option><option value="rain">Rain</option><option value="warmth">Warmth</option><option value="tides">Tides</option><option value="salt">Salinity</option></select></label>
   <label class="pick"><span class="sr">Moving streams</span><select id="flow"><option value="">No streams</option><option value="sea">Currents</option><option value="0">Wind in January</option><option value="1">Wind in July</option></select></label>
   <button type="button" id="goods" aria-pressed="false">Resources</button>
   <label class="pick"><span class="sr">Peoples on the map</span><select id="realms"><option value="">No nations</option><option value="nations">Nations</option><option value="peoples">Peoples</option><option value="faiths">Faiths</option><option value="ideas">Ideas</option><option value="wealth">Wealth and trade</option><option value="people">Population</option><option value="haunts">Ruins and monsters</option><option value="woods">Woods and fields</option></select></label>
@@ -31,9 +31,9 @@
     <label>Warmth<input type="range" id="warm" min="0" max="1" step="0.05"></label>
     <label>Rain<input type="range" id="wet" min="0" max="1" step="0.05"></label>
     <label>Ice age<input type="range" id="ice" min="0" max="1" step="0.05"></label>
-    <label>Seasons<input type="range" id="tilt0" min="0" max="45" step="1"></label>
     <div class="acts"><button type="button" class="main" id="grow">Grow</button><button type="button" id="fresh">New world</button><button type="button" id="watch" title="Plays the birth of this world again, slowly">Watch it grow</button></div>
   </details>
+  <details id="sky"><summary>Sky</summary></details>
   <details id="paint"><summary>Paint</summary>
     <div class="seg wrap" id="brush" role="group" aria-label="Brush"><button type="button" data-brush="" aria-pressed="true">Off</button><button type="button" data-brush="up">Raise</button><button type="button" data-brush="down">Lower</button><button type="button" data-brush="peaks">Mountains</button><button type="button" data-brush="even">Smooth</button></div>
     <label>Size<input type="range" id="size" min="2" max="24" step="0.5" value="8"></label>

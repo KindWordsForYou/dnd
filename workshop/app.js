@@ -3,12 +3,14 @@ import { BIOMES, KOPPEN } from './climate.js';
 import { mountView } from './view.js';
 import { GOODS, WHY, TREES } from './goods.js';
 import * as files from './files.js';
+import { mountSky, tame as tameSky, link as linkSky } from './sky.js';
 import { mountNations, writeActs, readActs } from './nations.js';
 
 // The workshop's page. It stands alone: it knows nothing of the campaign app, and only pictures and world files leave it.
 
 const $ = (q) => document.querySelector(q);
-const canvas = $('#world'), narrow = matchMedia('(max-width: 640px)'), FIELDS = { seed: '#seed', land: '#land', plates: '#plates', years: '#years', mountains: '#mountains', warm: '#warm', wet: '#wet', ice: '#ice', tilt: '#tilt0' };
+const canvas = $('#world'), narrow = matchMedia('(max-width: 640px)'), FIELDS = { seed: '#seed', land: '#land', plates: '#plates', years: '#years', mountains: '#mountains', warm: '#warm', wet: '#wet', ice: '#ice' };
+const sky = mountSky($('#sky')); // star, orbits and moons
 let brush = '', ready = false, colors = null, settings = null, growing = false;
 const say = (text, at = null) => { $('#busy').hidden = !text; if (!text) return; $('#busy span').textContent = text; $('#busy i').hidden = at === null; if (at !== null) $('#busy i').style.setProperty('--at', at); };
 
@@ -24,9 +26,9 @@ if (nations) nations.free = () => ready && !growing && !stroke;
 /* ---------- settings ---------- */
 
 const random = () => 1 + Math.floor(Math.random() * 999_999);
-const read = () => { const o = { ...DEFAULTS }; for (const [k, q] of Object.entries(FIELDS)) o[k] = Number($(q).value); o.seed = Math.abs(Math.trunc(o.seed)) || 1; return o; };
-const show = (o) => { for (const [k, q] of Object.entries(FIELDS)) $(q).value = o[k]; };
-const tame = (o) => { const out = { ...DEFAULTS }; for (const [k, q] of Object.entries(FIELDS)) { const n = Number(o[k]), el = $(q); if (o[k] === undefined || o[k] === null || o[k] === '' || !Number.isFinite(n)) continue; out[k] = k === 'seed' ? Math.abs(Math.trunc(n)) % 1e9 || 1 : Math.min(Number(el.max), Math.max(Number(el.min), n)); if (k === 'plates') out[k] = Math.round(out[k]); } return out; };
+const read = () => { const o = { ...DEFAULTS }; for (const [k, q] of Object.entries(FIELDS)) o[k] = Number($(q).value); o.seed = Math.abs(Math.trunc(o.seed)) || 1; return Object.assign(o, sky.read()); };
+const show = (o) => { for (const [k, q] of Object.entries(FIELDS)) $(q).value = o[k]; sky.show(o); };
+const tame = (o) => { const out = { ...DEFAULTS }; for (const [k, q] of Object.entries(FIELDS)) { const n = Number(o[k]), el = $(q); if (o[k] === undefined || o[k] === null || o[k] === '' || !Number.isFinite(n)) continue; out[k] = k === 'seed' ? Math.abs(Math.trunc(n)) % 1e9 || 1 : Math.min(Number(el.max), Math.max(Number(el.min), n)); if (k === 'plates') out[k] = Math.round(out[k]); } return Object.assign(out, tameSky(o)); };
 const fromUrl = () => { const q = new URLSearchParams(location.hash.slice(1)); return tame({ seed: random(), ...Object.fromEntries(q) }); }; // the address holds the settings, so a world can be passed on as a link
 
 /* ---------- the worker ---------- */
@@ -58,12 +60,13 @@ function finds() {
   legend();
 }
 const amount = (s) => (s > 0.85 ? 'one of the richest in the world' : s > 0.5 ? 'very large' : s > 0.25 ? 'large' : s > 0.1 ? 'medium' : 'small');
-function arrive(d) { view.take(d);  if (d.sky) { air = d.sky; streams(); } if (d.kind === 'planet') { ready = true; if (growing) performance.measure('grow', 'grow'); if (growing) { growing = false; lock(false); $('#undo').disabled = !canUndo; if (goal) { view.look(...goal); goal = null; } else view.face(d.face, true); say(''); nations.ready(); } } finds(); changed(); }
+function arrive(d) { view.take(d);  if (d.sky) { air = d.sky; streams(); } if (d.kind === 'planet') { ready = true; sky.heat(d); if (growing) performance.measure('grow', 'grow'); if (growing) { growing = false; lock(false); $('#undo').disabled = !canUndo; if (goal) { view.look(...goal); goal = null; } else view.face(d.face, true); say(''); nations.ready(); } } finds(); changed(); }
 let canUndo = false, goal = null; // where the link says to look
 if (worker) worker.onmessage = ({ data: d }) => {
   if (d.film) { reel.push(d); if (!playing) { playing = performance.now(); requestAnimationFrame(play); } return; }
   if (d.tile) { if (growing) performance.measure('made', { start: 'grow', detail: d.times }); if (slow) return; if (d.kind === 'planet') cutFilm(); arrive(d); return; }
   if (d.replayed) { over = true; if (!playing) rewound(); return; }
+  if (d.tides) return sky.tides(d.tides);
   if (d.lands) return nations.lands(d); if (d.chart) { view.chart(d.chart).then((b) => { save(b, `nations-${settings.seed}.png`); say(''); }); return; }
   if (d.ores) { ores = d.ores; finds(); return; } if (d.sharp) return view.sharpen(d); if (d.dabbed) return view.dabbed(d);
   if (d.undo !== undefined) { canUndo = d.undo; touched = d.touched; if (!growing) $('#undo').disabled = !canUndo; } if (d.colors) colors = d.colors; if (d.finer && !early) say('Adding detail');
@@ -71,8 +74,8 @@ if (worker) worker.onmessage = ({ data: d }) => {
   if (d.error) { cutFilm(); slow = false; lock(false); view.free(); say('That didn\'t work. Try other settings.'); console.error(d.error); }
 };
 if (worker) worker.onerror = (e) => { lock(false); say('This browser is too old for the workshop.'); console.error(e.message); };
-function begin(o, message) { settings = o; ready = false; slow = false; air = null; ores = []; view.flow(null); view.signs(null); $('#finds').hidden = true; nations.clear(); cutFilm(); clearTimeout(timer); lock(true); view.clear(); link(); performance.mark('grow'); say('The plates drift', 0); worker.postMessage(message); worker.postMessage({ do: 'view', chain: [], have: {}, style: $('#style').value }); }
-const link = () => { const [lat, lon, km] = view.where; history.replaceState(null, '', `#${new URLSearchParams([...Object.keys(FIELDS).map((k) => [k, settings[k]]), ...(ready && km < 9000 ? [['at', `${lat.toFixed(3)},${lon.toFixed(3)},${Math.round(km)}`]] : []), ...(view.globe ? [] : [['view', 'map']]), ...past()])}`); };
+function begin(o, message) { settings = o; sky.begun(o); ready = false; slow = false; air = null; ores = []; view.flow(null); view.signs(null); $('#finds').hidden = true; nations.clear(); cutFilm(); clearTimeout(timer); lock(true); view.clear(); link(); performance.mark('grow'); say('The plates drift', 0); worker.postMessage(message); worker.postMessage({ do: 'view', chain: [], have: {}, style: $('#style').value }); }
+const link = () => { const [lat, lon, km] = view.where; history.replaceState(null, '', `#${new URLSearchParams([...Object.keys(FIELDS).map((k) => [k, settings[k]]), ...linkSky(settings), ...(ready && km < 9000 ? [['at', `${lat.toFixed(3)},${lon.toFixed(3)},${Math.round(km)}`]] : []), ...(view.globe ? [] : [['view', 'map']]), ...past()])}`); };
 const past = () => { const k = nations.keep; return k ? [['past', [k.layer, k.plan.seed, k.plan.years, k.plan.magic, k.plan.strife, k.plan.gods ? 1 : 0, k.plan.folk, k.year ?? '', k.plan.wild, writeActs(k.plan.acts)].join(',')]] : []; }; // a history is as good as its settings, so a link can carry it
 const fromLink = (t) => { const [layer, seed, years, magic, strife, gods, folk, year, wild, acts] = (t || '').split(','); return layer ? { layer, year: year ? Number(year) : null, plan: { seed, years, magic, strife, gods, folk, wild: wild || undefined, acts: readActs(acts) } } : null; };
 const grow = (o) => begin(o, { do: 'grow', settings: o });
@@ -124,6 +127,8 @@ function tell(p) { // what is under the pointer
   const d = view.sign(...p), style = $('#style').value; if (d) { el.textContent = `${d.name}, ${amount(d.size)}. ${WHY[d.way]}.`; return; } const who = nations.at(v); if (who) { el.textContent = who; return; }
   if (style === 'soil' && q.soil !== undefined) { const n = q.soil; el.textContent = q.z > 0 ? `${n > 80 ? 'Black, deep soil: the best farmland' : n > 60 ? 'Good farmland' : n > 40 ? 'Fair farmland' : n > 20 ? 'Poor soil, good for grazing' : 'Hardly anything grows for people'}${ROCKS[q.rock] ? `, on ${ROCKS[q.rock].toLowerCase()}` : ''}` : n > 60 ? 'Rich fishing grounds' : n > 30 ? 'Good fishing' : 'Few fish'; return; }
   if (style === 'wood' && q.wood !== undefined && q.z > 0) { const t = TREES[BIOMES[q.bio]]; el.textContent = t && q.wood > 1 ? `${t[0].toUpperCase() + t.slice(1)}, about ${Math.round((q.wood * 4) / 10) * 10} m³ of wood per hectare` : 'No timber'; return; }
+  if (style === 'salt' && q.salt && q.z <= 0) { const v = q.salt / 100; el.textContent = `${v < 30 ? 'Brackish water' : v < 34 ? 'Fresher than most seas' : v < 35.5 ? 'Salty as most seas' : 'Very salty sea'}, ${v.toFixed(1)} g of salt in a kg`; return; }
+  if (style === 'tides' && q.tide !== undefined && (q.z <= 0 || q.shore)) { const m = (v) => `${(v / 100).toFixed(1)} m`, t = q.tide; el.textContent = `${['Sea', 'Falls dry at low tide', 'Salt marsh, under water at high tide', 'Mangroves, in water at high tide'][q.shore]}, ${t < 200 ? 'small' : t < 400 ? 'medium' : 'large'} tides: ${m(t)} at spring tide, ${m(q.neap)} at neap tide${q.dry > 30 ? `. The strip between high and low water is about ${q.dry < 1000 ? `${Number(q.dry.toPrecision(1))} m` : `${(q.dry / 1000).toFixed(1)} km`} wide` : ''}`; return; }
   el.textContent = q.z > 0 ? `${BIOMES[q.bio] === 'Sea' ? 'New land' : BIOMES[q.bio]}, ${Math.round(q.z).toLocaleString('en-US')} m, ${q.temp} °C, ${q.rain.toLocaleString('en-US')} mm rain${ROCKS[q.rock] ? `, ${ROCKS[q.rock].toLowerCase()}` : ''}` : `Sea, ${Math.round(-q.z).toLocaleString('en-US')} m deep, ${q.temp} °C`;
 }
 function scale() { if (!view) return; const k = view.kmPerPixel, most = k * 130, ten = 10 ** Math.floor(Math.log10(most)), n = [5, 2, 1].find((q) => q * ten <= most) * ten; $('#scale').style.width = `${n / k}px`; $('#scale span').textContent = `${n.toLocaleString('en-US')} km`; }
@@ -136,6 +141,8 @@ function legend() {
   if (colors && T?.used) { if (style === 'biomes') rows = T.used.map((i) => BIOMES[i]).filter((b) => b && b !== 'Sea').map((b) => [colors.biomes[b], b]); if (style === 'climate') rows = T.used.map((i) => KOPPEN[i]).filter(Boolean).sort().map((k) => [colors.climate[k], `${k}, ${CLIMATES[k[0]].toLowerCase()}`]); if (style === 'rock') rows = T.used.filter(Boolean).map((i) => [colors.rock[i], ROCKS[i]]); }
   if (style === 'height') rows = [['#608e60', 'Lowland'], ['#cec484', '600 m'], ['#ba9060', '1,500 m'], ['#907062', '2,800 m'], ['#ffffff', '6,000 m']]; if (style === 'rain') rows = [['#e8d0a0', 'None'], ['#a2be7a', '600 mm a year'], ['#549a8a', '1,200 mm'], ['#286096', '2,200 mm']]; if (style === 'warmth') rows = [['#96b4d6', '−12 °C'], ['#92bca0', '2 °C'], ['#e2ce74', '14 °C'], ['#dc8442', '24 °C'], ['#a42c28', '32 °C']];
   if (style === 'soil') rows = [['#cebca0', 'Barren'], ['#daca82', 'Poor soil'], ['#a8b64a', 'Fair'], ['#5c8e36', 'Good'], ['#2a5c20', 'Best farmland'], ['#0a6078', 'Rich fishing']]; if (style === 'wood') rows = [['#ded0ac', 'No timber'], ['#c4c482', '60 m³ per hectare'], ['#789e52', '140 m³'], ['#3a743a', '240 m³'], ['#103a2c', '500 m³']];
+  if (style === 'salt') { const at = (v, a, b) => `${Math.abs(Math.round(v))}° ${v < 0 ? b : a}`; rows = [['#d6e2a8', 'Nearly fresh'], ['#5caabc', '32 g of salt in a kg'], ['#5c5caa', '35 g'], ['#8a4896', '36 g'], ['#ac3468', '38 g'], ...(air?.sinks || []).filter((s) => s.flow >= 1).slice(0, 4).map((s) => ['#203040', `Sinks to the deep at ${at(s.lat, 'N', 'S')}, ${at(s.lon, 'E', 'W')}: ${Math.round(s.flow)} million m³ a second`])]; }
+  if (style === 'tides') rows = [['#e8ece8', 'No tide'], ['#8cc2d4', '1 m from low to high'], ['#4e98be', '2 m'], ['#2a5c9e', '4 m'], ['#3e226c', '8 m'], ['#967e62', 'Falls dry'], ['#92a44a', 'Salt marsh'], ['#2e6a3e', 'Mangroves']];
   if (nations.layer) rows = nations.legend();
   if ($('#flow').value === 'sea' && air) rows = [...rows, ['#ff804d', 'Warm current'], ['#59adff', 'Cold current']];
   const f = [$('#finds'), $('#time')].filter((x) => !x.hidden).sort((x, y) => x.getBoundingClientRect().top - y.getBoundingClientRect().top)[0]; el.classList.toggle('up', !!f); if (f) el.style.setProperty('--up', `${innerHeight - f.getBoundingClientRect().top + 8}px`);

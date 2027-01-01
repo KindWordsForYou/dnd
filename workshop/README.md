@@ -14,13 +14,20 @@ Then open <http://localhost:8000>. There is no build step and nothing to install
 
 ## What happens when a world grows
 
-1. A supercontinent breaks up and its plates drift for 200 million years (`plates.js`). The crust remembers what it went through: collisions, sea floor sinking under it, rifts, swamps, seas that dried up.
-2. Mountains rise, and rivers carry them back to the sea (`water.js`).
-3. January and July get their temperatures, winds and rain (`climate.js`). The winds drive the ocean currents, and those warm or cool the coasts (`ocean.js`).
-4. An ice age lowers the sea, grinds valleys and leaves lakes behind (`ice.js`).
-5. Biomes, soil, timber and fish follow from climate and rock. Ores and fuels lie where the past of the crust put them (`goods.js`).
+1. A supercontinent breaks up and its plates drift for 200 million years (`plates.js`). Sinking sea floor pulls them, the mantle drags on them, and thick crust floats higher than thin crust. The crust remembers what it went through: collisions, sea floor sinking under it, rifts, swamps, seas that dried up.
+2. Mountains rise, and rivers carry them back to the sea (`water.js`). The mud they bring builds plains, deltas and the shallow shelf around the continents. Where the sun takes more water than the rivers bring, a basin keeps its own lake or salt flat.
+3. The sky sets how much light each latitude gets on each day (`orbit.js`). From that follow temperature, winds and rain in January, April, July and October (`climate.js`). The winds drive the ocean currents, and those warm or cool the coasts (`ocean.js`). Evaporation, rain, rivers and ice make the sea salty or fresh; where its water gets heavy enough it sinks, and warm water follows (`deep.js`, `solver.js`).
+4. In an ice age, ice sheets grow from the snow, flow under their own weight and press the ground down (`ice.js`). They lower the sea, grind valleys and leave lakes, moraines and loess behind.
+5. Star and moons raise tides (`tides.js`).
+6. Biomes, soil, timber and fish follow from climate and rock. Ores and fuels lie where the past of the crust put them (`goods.js`).
 
 `world.js` runs these steps. Peoples can then live on the finished land (see below). Closer up it grows finer windows out of the coarse planet, down to about 400 m a cell. The same place always looks the same.
+
+## Star, orbit and moons
+
+Under **Sky** you set the strength and mass of the star, all six elements of the planet's orbit, the tilt of its axis, the length of its day, and up to four moons with their mass and orbits. The page says what follows from it: the length of the year, full moons and eclipses, tides, how fast the day grows longer, and whether the moons can keep their places. **Earth and Moon** brings back the real values.
+
+All of it goes into the climate except what can't matter there, such as where the planet stands on day 0; the page says so beside these fields. Moons reach the climate through the tides, which stir the deep sea. The planet's own size and mass can't be changed. Above a mean of about 30 °C the numbers only mean "overheated", and the page warns you then.
 
 ## Nations
 
@@ -45,27 +52,72 @@ You can step in (`acts.js`): click a place and start a war, arrange a marriage, 
 
 ## How close it is to the Earth
 
-Averages of eight worlds with the standard settings:
+### Grown worlds
 
-| | Workshop | Earth |
+Averages of 16 worlds with the standard settings (seeds 401 to 416, which were not used to tune anything). Heights leave out land under ice sheets on both sides, and the Earth is measured on the same grid of 39 km.
+
+| | Workshop | Single worlds | Earth |
+|---|---|---|---|
+| Median height of the land | 480 m | 380 to 600 m | 380 m |
+| Height that 10% of the land exceeds | 1,240 m | 960 to 1,630 m | 1,440 m |
+| Height that 1% of the land exceeds | 4,330 m | 2,850 to 5,350 m | 4,670 m |
+| Land below 200 m | 21% | 14 to 27% | 30% |
+| Mean depth of the sea | 3,950 m | 3,680 to 4,450 m | 3,690 m |
+| Sea less than 200 m deep, share of the planet | 6.4% | 5.2 to 7.4% | 4.6% |
+| Tropical / dry / mild / snowy / polar climate | 18 / 26 / 15 / 31 / 10% | | 19 / 30 / 13 / 25 / 13% |
+| Rain on land | 760 mm a year | 580 to 860 mm | 800 mm |
+| Water that rivers bring to the sea | 36,600 km³ a year | 24,500 to 44,900 | about 40,000 |
+| Fall of the sea in the last ice age | 190 m | 0 to 420 m | about 130 m |
+
+Several of these are no proof, because numbers in the code were tuned to them: the heights of the land, the mean temperature, the mean rain on land and the wear by rivers. Shares of climates, rivers and ice ages were not tuned on grown worlds.
+
+### The real Earth
+
+The better test gives the same code the real heights of the Earth and compares its weather with measurements (New et al. 2002). Climate numbers were tuned on the Americas and Australia only, so Africa and Eurasia are the honest half.
+
+| | Before the physics | Now |
 |---|---|---|
-| Median height of the land | 510 m | 500 m |
-| Height that 1% of the land exceeds | 4,610 m | 4,900 m |
-| Mean depth of the sea | 3,890 m | 3,690 m |
-| Shallow shelf seas | 7.5% | 7.5% |
-| Tropical / dry / mild / snowy / polar climate | 24 / 29 / 14 / 22 / 11% | 19 / 30 / 13 / 25 / 13% |
-| Rain on land | 860 mm a year | 800 mm |
-| Larger continents | 5.4 | 6 |
+| Right main climate, all land | 67.0% | 68.5% |
+| Right main climate, Americas and Australia (tuned) | 61.0% | 68.0% |
+| Right main climate, Africa and Eurasia (test) | 70.5% | 68.8% |
+| Yearly rain, correlation with the measured | 0.52 | 0.66 |
+| Yearly rain, mean (measured: 799 mm) | 674 mm | 783 mm |
+| January / July temperature, mean error | +2.4 / +2.3 °C | -1.1 / -0.3 °C |
+| Rivers to the sea (measured: about 40,000 km³ a year) | 22,000 | 30,100 |
+| Fall of the sea in the last ice age, without Greenland and Antarctica (measured: 121 m) | not worked out | 85 m |
 
-The worlds spread their land evenly over the globe, while the Earth has much of its land near the poles. With the land where the Earth has it, the same climate gives 780 mm of rain and 19 / 28 / 13 / 25 / 14%.
+So the physics made the climate right for better reasons and improved rain and warmth, but it did not place more climates right on the half that wasn't tuned.
 
-Rain by latitude is off by a tenth on average, most of all near the poles, which are a little too dry. Single worlds differ a lot from the average.
+### What it gets wrong
 
-The numbers of mines are made up so that a map is neither empty nor covered. Where they lie, and that some peoples have no tin for a thousand miles, follows from the geology.
+- **No monsoon.** Bengal gets a tenth of its rain.
+- **Land a bit too high, too few plains.** No basins sink beside mountain ranges, so mud has nowhere to gather.
+- **Ice ages too strong** on worlds with much land around 60 degrees, and ice in Eastern Siberia, where there was hardly any. Less CO2 alone brings no ice age; how cold it gets is fitted to the last one.
+- **The overturning of the sea is fragile.** On the real Earth water sinks in the North Atlantic and not in the North Pacific, as it should, but slightly different rain stops it. At 24° N the sea gets about 1.2 PW of heat north instead of 1.8.
+- **Tides** in the open sea fit, but they use up a quarter too much power, and single coasts are often wrong.
+- **Rivers** run wrong where gorges are narrower than the grid, and the largest ones are too small. They also get 7 to 25% more water than the air leaves on land, because their yearly balance is worked out apart from the climate's.
+- **Chance** still fills in what the grid is too coarse for: ragged coasts, small hills, showers, and which of several likely places gets an ore.
+
+The numbers of most mines are made up so that a map is neither empty nor covered. Where they lie, and that some peoples have no tin for a thousand miles, follows from the geology.
+
+### Sources
+
+Most numbers in the code have their source beside them, or say that they were calibrated, chosen or guessed. About 140 papers are cited. For half of them only the abstract or an excerpt was checked, and for some 20 the exact number was not found there. Check a source before you rely on it. The erosion rate all rivers are tuned to (Willenbring et al. 2014) comes from a discussion paper whose review was never finished. The main ones:
+
+| Part | From |
+|---|---|
+| Plates | Forsyth & Uyeda 1975, Conrad & Lithgow-Bertelloni 2004, Cogley 1984, McKenzie 1978, Cloos 1993 |
+| Rivers and mud | Braun & Willett 2013, Yuan et al. 2019, Willenbring et al. 2014, Moosdorf et al. 2018, Priestley & Taylor 1972, Oudin et al. 2005, Choudhury 1999 |
+| Star and orbits | Berger 1978, Eker et al. 2018, Kopparapu et al. 2014, Gladman 1993, Chambers et al. 1996 |
+| Climate | North et al. 1981, Siler et al. 2018, Lindzen & Hou 1988, Bretherton et al. 2004, Held 1999, Peel et al. 2007 |
+| Ocean | Stommel 1948, Godfrey 1989, Gnanadesikan 1999, Munk & Wunsch 1998, Roquet et al. 2015 |
+| Tides | Arbic et al. 2004, Egbert & Ray 2000 and 2003, Jayne & St. Laurent 2001 |
+| Ice | Huybrechts & Payne 1996, Abe-Ouchi et al. 2007, Bell & Laine 1985, Lambeck et al. 2014 |
+| Rocks, soil and ores | Dürr et al. 2005, Lehner & Philippe 2025, Singer et al. 2008, Mosier et al. 2009, Leach et al. 2010 |
 
 ## How fast it is
 
-On a laptop with 8 cores (Intel Core Ultra 5 325) the first world takes 0.5 to 0.6 seconds and later ones 0.3 to 0.45. Where Windows saves power, as it does with hidden windows, it is 1 to 1.4 seconds, and the first world after the browser starts takes about 3.
+On a laptop with 8 cores (Intel Core Ultra 5 325) the first world takes about 1.6 seconds and later ones 1.2. It is slower where Windows saves power, as it does with hidden windows.
 
 `loops.js` holds the heavy loops as plain functions. `swift.js` translates them into WebAssembly when the page opens. Without WebAssembly the same functions run as they are and give the same world, only slower. `worker.js` shares the work among up to six helpers (`painter.js`). The number of helpers doesn't change the world either.
 

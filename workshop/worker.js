@@ -20,7 +20,8 @@ const strokes = () => ops.filter((o) => o.at);
 
 const swift = compile(); swift.then(wake); // the quick loops, for this worker and for its helpers
 let hands = null, jobs = 0; const asked = new Map();
-const helpers = () => hands || (hands = []); // the page starts them and passes on a line to each
+let away = null; // the helper that works out the tides
+const helpers = () => (hands || (hands = [])).filter((h) => h !== away); // the page starts them and passes on a line to each
 function meet(lines) { hands = lines; for (const w of lines) w.onmessage = ({ data }) => { if (data.tell) { asked.get(data.job)?.[2]?.(data.tell); return; } asked.get(data.job)?.[0](data.p); asked.delete(data.job); }; swift.then((module) => { if (module) for (const w of lines) w.postMessage({ swift: module }); }); }
 const hand = (h, what, give = [], tell = null) => new Promise((ok, no) => { asked.set(++jobs, [ok, no, tell]); h.postMessage({ job: jobs, ...what }, give); });
 async function pixels(D, S, style, box) { // strips, each from another helper
@@ -36,11 +37,13 @@ async function help(name, ...a) {
   if (name === 'sprouts' || name === 'grains') { const all = helpers(), { h } = a[0], n = all.length * (name === 'grains' ? 2 : 1); try { if (n) return await Promise.all(Array.from({ length: n }, (_, i) => hand(all[i % all.length], { help: [name, [a[0], Math.round((h * i) / n), Math.round((h * (i + 1)) / n)]] }))); } catch { /* done here then */ } return [HELP[name](a[0], 0, h)]; }
   const all = helpers(), k = all.length; if (!k) return name === 'basins' ? Array.from({ length: TEAMS + SEAS }, (_, q) => basins(a[0], q)) : HELP[name](...a);
   if (name === 'plates') { const G = sphere(Math.round(a[1] * 0.084)), d = await hand(all[0], { help: [name, [a[0], a[1]]], tell: a[2] ? (a[2].every ? 2 : 1) : 0 }, [], ([ago, out, t]) => a[2](ago, { ...out, G }, t)); return { ...d, G }; }
-  if (name === 'year') return hand(all[a[3] > 0 && k > 1 ? 1 : 0], { help: [name, a] });
+  if (name === 'ice') return hand(all[k > 2 ? 2 : 0], { help: [name, a] });
+  if (name === 'year') return hand(all[Math.min(k - 1, Math.max(0, a[3]))], { help: [name, a] });
   if (name === 'basins') { // two teams wait at each helper, so that none stands still; whoever is done takes the next one. The open sea is quickly done here
-    const style = want && !['soil', 'wood'].includes(want.style) ? want.style : null, land = { ...a[0], style }, out = []; for (const h of all) h.postMessage({ land }); let next = 0; const queue = async (h) => { while (next < TEAMS) { const q = next++; out[q] = await hand(h, { team: q }); } }, busy = Promise.all([...all, ...all].map(queue));
+    const style = want && !['soil', 'wood', 'tides', 'salt'].includes(want.style) ? want.style : null, land = { ...a[0], style }, out = []; for (const h of all) h.postMessage({ land }); let next = 0; const queue = async (h) => { while (next < TEAMS) { const q = next++; out[q] = await hand(h, { team: q }); } }, busy = Promise.all([...all, ...all].map(queue));
     for (let q = TEAMS; q < TEAMS + SEAS; q++) { await breath(); out[q] = basins(land, q, dress(style)); } await busy; return out;
   }
+  if (name === 'tides') { away = all.at(-1); try { return await hand(away, { help: [name, a] }); } finally { away = null; } }
   const w = a[1], h = w / 2, by = k > 2 ? all.slice(1, -1) : all, n = by.length * 2, parts = await Promise.all(Array.from({ length: n }, (_, i) => hand(by[i % by.length], { help: [name, [...a, Math.round((h * i) / n), Math.round((h * (i + 1)) / n)]] }))), out = {};
   for (const q of Object.keys(parts[0])) { out[q] = new parts[0][q].constructor(w * h); let at = 0; for (const c of parts) { out[q].set(c[q], at); at += c[q].length; } } return out;
 }
@@ -63,14 +66,16 @@ function heights(D) { // for the relief; at its rim a window takes the heights o
 async function send(D, style, mark) {
   refresh(D);
   const t0 = performance.now(), S = BASE[D.kind], n = D.z.length, c = await picture(D, S, style), t1 = performance.now(), look = c.transferToImageBitmap(), temp = new Int16Array(n), rain = new Uint16Array(n), used = [...new Set(style === 'climate' ? D.kop : style === 'rock' ? D.rock : style === 'biomes' ? D.bio : [])];
-  for (let i = 0; i < n; i++) { temp[i] = Math.round((D.t0[i] + D.t1[i]) / 2); rain[i] = (D.r0[i] + D.r1[i]) * 6; }
+  for (let i = 0; i < n; i++) { temp[i] = Math.max(-127, Math.min(127, Math.round((D.t0[i] + D.t1[i]) / 2))); rain[i] = D.rain[i]; }
   if (D === P) reels = [];
-  const m = { tile: D.key, mark, kind: D.kind, lat: D.lat, lon: D.lon, width: D.width, level: D.level || 0, w: D.g.w, h: D.g.h, look, used, sky: D === P ? airs() : null, soil: D.soil?.slice(), wood: D.wood?.slice(), times: D.times, face: D === P ? face({ g: P.g, z: P.z }) : null, high: heights(D), z: D.z.slice(), bio: D.bio.slice(), rock: D.rock.slice(), kop: D.kop.slice(), temp, rain };
+  const m = { tile: D.key, mark, kind: D.kind, lat: D.lat, lon: D.lon, width: D.width, level: D.level || 0, w: D.g.w, h: D.g.h, look, used, sky: D === P ? airs() : null, soil: D.soil?.slice(), wood: D.wood?.slice(), salt: D.salt?.slice(), tide: D.tide?.slice(), neap: D.neap?.slice(), shore: D.shore?.slice(), dry: D.dry?.slice(), times: D.times, face: D === P ? face({ g: P.g, z: P.z }) : null, high: heights(D), z: D.z.slice(), bio: D.bio.slice(), rock: D.rock.slice(), kop: D.kop.slice(), temp, rain };
   if (D.times) { Object.assign(D.times, took); D.times.send = Math.round(performance.now() - t1); } postMessage(m, [look, ...['high', 'z', 'bio', 'rock', 'kop', 'temp', 'rain'].map((k) => m[k].buffer)]);
 }
 const finds = () => { if (P.ores || P.stale) return; P.ores = deposits(P); postMessage({ ores: P.ores }); }; // once the world is on the screen
-const airs = () => { const k = P.sky; return { w: P.sg.w, h: P.sg.h, sea: k.sea && { u: k.sea.u, v: k.sea.v, warm: k.sea.warm }, wind: [0, 1].map((q) => ({ u: k.u[q], v: k.v[q] })) }; }; // for the moving streams
-const slim = (D) => { D.down = D.order = D.fill = D.water = null; return D; };
+const airs = () => { const k = P.sky; return { w: P.sg.w, h: P.sg.h, sinks: k.sea?.sinks, sea: k.sea && { u: k.sea.u, v: k.sea.v, warm: k.sea.warm }, wind: [0, 1].map((q) => ({ u: k.u[q], v: k.v[q] })) }; }; // for the moving streams
+// The tides, for which nobody waits, unless they are to be seen. They belong to the sky, which is another one after painting
+const swell = () => { const k = P.sky; return (k.tiding ||= help('tides', P.z, P.g.w, P.settings).catch(() => HELP.tides(P.z, P.g.w, P.settings)).then((t) => { k.tide = t; if (P.sky === k) postMessage({ tides: t.facts }); })); };
+const slim = (D) => { D.down = D.order = D.fill = D.water = D.pits = null; return D; };
 const adopt = (D) => Object.assign(slim(D), { id: ++count, ver: 0, past: [], born: ops.length, frame: null });
 
 /* ---------- in turn ---------- */
@@ -78,6 +83,7 @@ const adopt = (D) => Object.assign(slim(D), { id: ++count, ver: 0, past: [], bor
 const port = new MessageChannel(), waits = []; port.port1.onmessage = () => waits.shift()?.(); const breath = () => new Promise((r) => { waits.push(r); port.port2.postMessage(0); }); // lets messages in
 const STALE = Symbol('stale');
 async function step() { // the next thing the view lacks
+  if (want.style === 'tides') { refresh(P); await swell(); if (todo.length) return true; }
   for (const spec of [null, ...want.chain]) {
     const key = spec ? spec.key : 'planet'; let D = spec ? tiles.get(key) : P;
     if (!D) {
@@ -106,7 +112,7 @@ const stroked = (W, k) => { let hit = false; if (k.on === W.key || k.r >= (1.2 *
 function stamp(W, k, n) { if (W !== P) keepPast(W, n); if (stroked(W, k)) { touch(W); W.hit = true; } } // n: its number
 /* The planet as it was before the first stroke, or after the last weathering. Painting changes the climate a little everywhere, and rivers make much of little. So windows that no
    stroke comes near grow out of this one, and look the same at any time. What is seen near strokes is kept as it is */
-const LOOK = ['area', 'rivers', 'sky', 't0', 't1', 'r0', 'r1', 'kop', 'bio', 'damp', 'lakes', 'rock'];
+const LOOK = ['area', 'rivers', 'sky', 't0', 't1', 'r0', 'r1', 'rain', 'kop', 'bio', 'damp', 'lakes', 'rock'];
 const setBase = () => { const look = Object.fromEntries(LOOK.map((k) => [k, P[k]])); base = Object.assign(Object.create(P), look, { look, z: P.z.slice(), n: ops.length, frame: null, stale: false }); };
 const far = (top, n = ops.length) => { const a = (top.lat * Math.PI) / 180, o = (top.lon * Math.PI) / 180, x = Math.cos(a) * Math.cos(o), y = Math.sin(a), z = Math.cos(a) * Math.sin(o); return ops.slice(base.n, n).every((k) => k.at.every((c) => Math.acos(Math.min(1, Math.max(-1, c[0] * x + c[1] * y + c[2] * z))) * 6371 > top.width * 0.6 + k.r + 150)); }; // top: the widest window around a place
 const shelve = (D) => ({ key: D.key, line: D.line, born: D.born, upto: ops.length, z: D.z, inflow: D.inflow, past: D.past }); // upto: the strokes from there on are still to come
@@ -157,7 +163,7 @@ const COMMANDS = {
   async watch() { const s = P.settings; await planet(s, film(true), 1024, help); await Promise.all(reels); reels = []; postMessage({ replayed: true }); },
   async lands({ ask }) { refresh(P); const L = lands(P); postMessage({ lands: L, ask }); }, // for the peoples
   async file({ nations }) { postMessage({ file: { settings: P.settings, done: ops, near: painted().map(({ past, ...o }) => o), sum: sumOf(base.z), start: origin || { n: base.n, rough: sketch(base.z, P.g.w, P.g.h) }, grown: !origin, nations } }); },
-  async whole({ style, past }) { refresh(P); const c = await picture(P, 4, style); if (past) { const look = c.transferToImageBitmap(); postMessage({ chart: look }, [look]); return; } const g = c.getContext('2d'); g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'destination-over'; g.fillStyle = '#14324f'; g.fillRect(0, 0, c.width, c.height); postMessage({ whole: await c.convertToBlob({ type: 'image/png' }) }); },
+  async whole({ style, past }) { refresh(P); if (style === 'tides') await swell(); const c = await picture(P, 4, style); if (past) { const look = c.transferToImageBitmap(); postMessage({ chart: look }, [look]); return; } const g = c.getContext('2d'); g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'destination-over'; g.fillStyle = '#14324f'; g.fillRect(0, 0, c.width, c.height); postMessage({ whole: await c.convertToBlob({ type: 'image/png' }) }); },
 };
 async function run() {
   if (running) return; running = true;
@@ -167,7 +173,8 @@ async function run() {
       if (P && want && await step()) continue; if (P && sharp) { const s = sharp; sharp = null; await closeUp(s); continue; } if (todo.length) continue; break;
     } catch (e) { postMessage({ error: String(e?.message || e) }); console.error(e); break; }
   }
-  running = false; if (P && !P.stale && !P.ores && !todo.length) { await breath(); if (!running && !todo.length) finds(); } if (!running) postMessage({ rest: true });
+  running = false; if (P && !P.stale && !P.ores && !todo.length) { await breath(); if (!running && !todo.length) finds(); }
+  if (P && !P.stale && !running && !todo.length) swell(); if (!running) postMessage({ rest: true });
 }
 onmessage = ({ data: d }) => { if (d.do === 'meet') { meet(d.lines); return; } if (d.do === 'lost') { hands = []; for (const [, no] of asked.values()) no(new Error('helper')); asked.clear(); return; } if (d.do === 'view') want = d; else if (d.do === 'sharp') sharp = d; else todo.push(d); run(); };
 postMessage({ colors: { biomes: BIOME_COLORS, climate: KOPPEN_COLORS, rock: ROCK_COLORS }, ratio: RATIO });
