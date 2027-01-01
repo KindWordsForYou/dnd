@@ -33,6 +33,7 @@ async function pixels(D, S, style, box) { // strips, each from another helper
 // Parts of a new planet, worked out beside the main work. The last helper draws the film
 async function help(name, ...a) {
   a = a.map(own); // what lies in the loops' memory can't travel
+  if (name === 'sprouts' || name === 'grains') { const all = helpers(), { h } = a[0], n = all.length * (name === 'grains' ? 2 : 1); try { if (n) return await Promise.all(Array.from({ length: n }, (_, i) => hand(all[i % all.length], { help: [name, [a[0], Math.round((h * i) / n), Math.round((h * (i + 1)) / n)]] }))); } catch { /* done here then */ } return [HELP[name](a[0], 0, h)]; }
   const all = helpers(), k = all.length; if (!k) return name === 'basins' ? Array.from({ length: TEAMS + SEAS }, (_, q) => basins(a[0], q)) : HELP[name](...a);
   if (name === 'plates') { const G = sphere(Math.round(a[1] * 0.084)), d = await hand(all[0], { help: [name, [a[0], a[1]]], tell: a[2] ? (a[2].every ? 2 : 1) : 0 }, [], ([ago, out, t]) => a[2](ago, { ...out, G }, t)); return { ...d, G }; }
   if (name === 'year') return hand(all[a[3] > 0 && k > 1 ? 1 : 0], { help: [name, a] });
@@ -82,7 +83,7 @@ async function step() { // the next thing the view lacks
     if (!D) {
       if (stroke) return false; const i = want.chain.indexOf(spec), top = want.chain[0], calm = far(top), root = calm ? base : P, up = i ? tiles.get(want.chain[i - 1].key) : root, from = calm && up.first || up, pause = async () => { await breath(); if (todo.length || !want.chain.some((c) => c.key === key)) throw STALE; };
       postMessage({ finer: spec.level }); if (from.stale) { refresh(from); from.ver++; }
-      const lost = kept.get(key); try { D = adopt(lost && !lost.z ? await regrow(key, lost.line, pause) : await region(root, from, spec, { strokes: strokes(), pause })); } catch (e) { if (e === STALE) return true; throw e; }
+      const lost = kept.get(key); try { D = adopt(lost && !lost.z ? await regrow(key, lost.line, pause) : await region(root, from, spec, { strokes: strokes(), pause, help })); } catch (e) { if (e === STALE) return true; throw e; }
       D.from = up; D.top = top; D.line = i ? up.line && [...up.line, ops.length] : [ops.length]; if (calm) D.first = Object.assign(Object.create(D), { area: D.area, rivers: D.rivers, stale: false }); /* finer windows grow out of this, whatever the climate does later */ if (D.sky !== P.sky) touch(D); const old = kept.get(key); if (old) { kept.delete(key); if (old.z) { D.z.set(old.z); D.inflow = old.inflow; } Object.assign(D, { born: old.born, line: old.line, past: old.past, hit: true }); for (let n = old.upto; n < ops.length; n++) stamp(D, ops[n], n); touch(D); }
       tiles.set(key, D); for (const [k, T] of tiles) if (tiles.size > KEEP && !want.chain.some((c) => c.key === k)) { if (T.hit) kept.set(k, shelve(T)); tiles.delete(k); }
     } else if (spec) { tiles.delete(key); tiles.set(key, D); }
@@ -121,13 +122,13 @@ async function regrow(key, line, pause) {
   const specs = [], last = line.length - 1; for (let t = tileOf(key); t; t = above(t)) specs.unshift(t); let W = null;
   for (let i = 0; i <= last; i++) {
     const b = line[i], calm = far(specs[0], b), root = calm ? base : planetAt(b); if (W && calm) W.z = W.z0; else if (W) { for (const k of ops.slice(line[i - 1], b)) stroked(W, k); W.sky = root.sky; settle(W); }
-    const old = W; W = await region(root, W || root, specs[i], { strokes: ops.slice(0, b).filter((o) => o.at), pause }); if (i < last) W.z0 = W.z.slice(); if (old) slim(old); await pause();
+    const old = W; W = await region(root, W || root, specs[i], { strokes: ops.slice(0, b).filter((o) => o.at), pause, help }); if (i < last) W.z0 = W.z.slice(); if (old) slim(old); await pause();
   } return W;
 }
 const painted = () => [...kept.values(), ...[...tiles.values()].filter((D) => D.hit).map(shelve)];
 const snap = (c) => c.map((v) => Math.round(v * 1048576) / 1048576); // to 6 m, so that a file can be short and still exact
 const sumOf = (z) => { const a = new Uint32Array(z.buffer, z.byteOffset, z.length); let h = 2166136261; for (let i = 0; i < a.length; i++) h = Math.imul(h ^ a[i], 16777619); return h >>> 0; };
-const state = () => postMessage({ undo: P.past.length > 0 && ops.length > 0, seed: P.settings.seed });
+const state = () => postMessage({ undo: P.past.length > 0 && ops.length > 0, touched: ops.length > 0, seed: P.settings.seed });
 const COMMANDS = {
   async grow({ settings }) { stroke = null; ops = []; tiles.clear(); kept.clear(); origin = null; once = []; P = adopt(await raise(settings)); P.key = 'planet'; setBase(); state(); },
   // start: heights to begin with where the settings don't give them, and how much was done before them. sum: of the planet after its last weathering. A file from before that has all heights (z, first) and no sum

@@ -55,7 +55,7 @@ export function mountNations({ view, ask, told, note, save, reduced }) {
     for (const s of sums.values()) { const l = Math.hypot(s[0], s[1], s[2]) || 1; s[0] /= l; s[1] /= l; s[2] /= l; } for (let p = 0; p < N; p++) { const s = sums.get(key[p]); if (!s) continue; const d = 1 - (s[0] * L.at[p * 3] + s[1] * L.at[p * 3 + 1] + s[2] * L.at[p * 3 + 2]); if (d < s[4]) { s[4] = d; s[5] = p; } }
     const names = [...sums].map(([g, s]) => { const text = layer === 'peoples' ? folk[g].name : layer === 'faiths' ? faiths[g].name : layer === 'ideas' ? schoolName(g) : lords.get(g).name; return { text, short: text.replace(/^(Kingdom|Principality|Chiefdom|Republic|Holy Realm|Holy City|Commonwealth|Union|Free [A-Z]\w+|[A-Z]\w+) of (the )?/, '').replace(/ (Empire|Dominion|Clanhold|Tribeland|Confederation|League|Horde)$/, ''), km: Math.sqrt(s[3]) * 1.1, at: [...L.at.subarray(s[5] * 3, s[5] * 3 + 3)] }; }).sort((a, b) => b.km - a.km);
     const seats = new Set([...lords.values()].map((s) => s.seat)), list = []; for (let p = 0; p < N; p++) if (f.town[p] > 5 || seats.has(p)) list.push({ at: [L.site[p * 3], L.site[p * 3 + 1], L.site[p * 3 + 2]], name: towns[p] || '', size: townOf(f.town[p]), seat: seats.has(p) }); list.sort((a, b) => b.size - a.size);
-    view.clad(colors, key, { names, towns: list, ...marked(f, lords) });
+    view.clad(colors, key, { names, towns: list, ...marked(f, lords) }, ['people', 'wealth', 'haunts', 'woods'].includes(layer));
   }
 
   /* ---------- the years ---------- */

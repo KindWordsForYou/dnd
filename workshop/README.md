@@ -68,6 +68,10 @@ On a laptop with 8 cores (Intel Core Ultra 5 325) the first world takes 0.5 to 0
 
 `loops.js` holds the heavy loops as plain functions. `swift.js` translates them into WebAssembly when the page opens. Without WebAssembly the same functions run as they are and give the same world, only slower. `worker.js` shares the work among up to six helpers (`painter.js`). The number of helpers doesn't change the world either.
 
+A finer window takes about 0.35 seconds, and all five levels from the whole planet to the closest view about 2. The helpers work out everything that doesn't hang on the land's height (small hills, rock, how the rain differs) while the worker carves the rivers. While you look around, the next window under the pointer is grown already, so it is usually there before you zoom in. This is off on painted worlds.
+
+`view.js` draws on the graphics card. What only changes with the year, such as the colors and borders of provinces, is drawn once into small textures, and each picture then only looks it up. Layers that show amounts (people, wealth, woods, ruins and monsters) blend from one province to the next.
+
 Functions in `loops.js` may use only numbers and typed arrays. The comments behind their parameters give the types and are read by `swift.js`, so they have to be right.
 
 ## Taking it into the app

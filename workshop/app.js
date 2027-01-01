@@ -66,7 +66,7 @@ if (worker) worker.onmessage = ({ data: d }) => {
   if (d.replayed) { over = true; if (!playing) rewound(); return; }
   if (d.lands) return nations.lands(d); if (d.chart) { view.chart(d.chart).then((b) => { save(b, `nations-${settings.seed}.png`); say(''); }); return; }
   if (d.ores) { ores = d.ores; finds(); return; } if (d.sharp) return view.sharpen(d); if (d.dabbed) return view.dabbed(d);
-  if (d.undo !== undefined) { canUndo = d.undo; if (!growing) $('#undo').disabled = !canUndo; } if (d.colors) colors = d.colors; if (d.finer) say('Adding detail');
+  if (d.undo !== undefined) { canUndo = d.undo; touched = d.touched; if (!growing) $('#undo').disabled = !canUndo; } if (d.colors) colors = d.colors; if (d.finer && !early) say('Adding detail');
   if (d.rest && !growing) { say(''); changed(); } if (d.whole) { save(d.whole, `world-${settings.seed}.png`); say(''); } if (d.file) writeFile(d.file); if (d.redrawn) note('This world was saved by another browser or an older workshop. Its land comes from a rough copy, so small things and its history may differ.');
   if (d.error) { cutFilm(); slow = false; lock(false); view.free(); say('That didn\'t work. Try other settings.'); console.error(d.error); }
 };
@@ -80,9 +80,11 @@ const grow = (o) => begin(o, { do: 'grow', settings: o });
 let sent = '';
 function changed() { // the view has moved: ask for what it lacks, and once it rests for a picture as sharp as the screen
   scale(); if (!ready || growing) return; const chain = view.needs(), have = Object.fromEntries([...view.tiles.values()].filter((t) => t.mark).map((t) => [t.key, t.mark])), style = $('#style').value, now = JSON.stringify([chain.map((c) => c.key), have, style]);
-  if (now !== sent) { sent = now; worker.postMessage({ do: 'view', chain, have, style }); }
-  clearTimeout(timer); timer = setTimeout(() => { if (!ready || growing || stroke) return; link(); const c = view.close(); if (c) worker.postMessage({ do: 'sharp', ...c, style }); }, 220);
+  if (now !== sent) { sent = now; early = false; worker.postMessage({ do: 'view', chain, have, style }); }
+  clearTimeout(timer); clearTimeout(ahead); timer = setTimeout(() => { if (!ready || growing || stroke) return; link(); const c = view.close(); if (c) worker.postMessage({ do: 'sharp', ...c, style }); ahead = setTimeout(grow1, c ? 900 : 350); }, 220);
 }
+let ahead = 0, early = false, mouse = null, touched = false; // while one looks around, the worker already grows the next finer window under the pointer, so that it is there when one zooms in. Not on painted worlds: windows that were never looked at would end up in their files
+function grow1() { if (!ready || growing || stroke || brush || touched || down.size || document.hidden) return; const list = view.next(mouse && view.pick(...mouse)), have = Object.fromEntries([...view.tiles.values()].filter((t) => t.mark).map((t) => [t.key, t.mark])); if (!list || have[list.at(-1).key]) return; sent = ''; early = true; worker.postMessage({ do: 'view', chain: list, have, style: $('#style').value }); }
 const again = () => { sent = ''; changed(); };
 
 /* ---------- moving about ---------- */
@@ -103,7 +105,7 @@ if (view) {
     grip = ev.button === 2 ? { lean: view.tilt, turn: view.cam.turn, p } : { v: view.pick(...p), from: p };
   });
   canvas.addEventListener('pointermove', (ev) => {
-    const p = spot(ev); ring(ev.clientX, ev.clientY); const was = down.get(ev.pointerId); if (!was) { if (!down.size) tell(p); return; }
+    const p = spot(ev); if (ev.pointerType === 'mouse') mouse = p; ring(ev.clientX, ev.clientY); const was = down.get(ev.pointerId); if (!was) { if (!down.size) tell(p); return; }
     if (stroke) { const far = Math.hypot(p[0] - stroke.x, p[1] - stroke.y), step = Math.max(3, (stroke.r / view.kmPerPixel) * 0.3), n = Math.min(24, Math.floor(far / step)); for (let i = 1; i <= n; i++) touch(stroke.x + ((p[0] - stroke.x) * i) / n, stroke.y + ((p[1] - stroke.y) * i) / n); if (n) { stroke.x = p[0]; stroke.y = p[1]; } }
     else if (down.size > 1) { const o = [...down].find(([id]) => id !== ev.pointerId)[1], gap = (a) => Math.hypot(a[0] - o[0], a[1] - o[1]) || 1, turn = Math.atan2(p[1] - o[1], p[0] - o[0]) - Math.atan2(was[1] - o[1], was[0] - o[0]); view.pan((p[0] - was[0]) / 2, (p[1] - was[1]) / 2); view.zoom(gap(was) / gap(p), (p[0] + o[0]) / 2, (p[1] + o[1]) / 2); if (Math.abs(turn) < 1) view.lean(view.tilt, view.cam.turn + turn); }
     else if (grip?.p) { view.lean(grip.lean + (grip.p[1] - p[1]) / 260, grip.turn + (p[0] - grip.p[0]) / 260); $('#tilt').setAttribute('aria-pressed', String(view.tilt > 0.05)); }
@@ -111,7 +113,7 @@ if (view) {
     view.ask(); if (!stroke) changed(); down.set(ev.pointerId, p);
   });
   for (const t of ['pointerup', 'pointercancel']) canvas.addEventListener(t, (ev) => { const p = spot(ev), from = grip?.from; const tap = t === 'pointerup' && from && down.size === 1 && Math.hypot(p[0] - from[0], p[1] - from[1]) < (ev.pointerType === 'mouse' ? 4 : 8); if (tap && ev.pointerType !== 'mouse') tell(p); if (tap && nations.on && ready && !brush) { const v = view.pick(...p); if (v && !view.sign(...p)) nations.click(v); } down.delete(ev.pointerId); done(); const rest = [...down.values()][0]; grip = rest ? { v: view.pick(...rest) } : null; });
-  canvas.addEventListener('pointerleave', () => { $('#ring').hidden = $('#spot').hidden = true; });
+  canvas.addEventListener('pointerleave', () => { mouse = null; $('#ring').hidden = $('#spot').hidden = true; });
   canvas.addEventListener('wheel', (ev) => { ev.preventDefault(); view.zoom(Math.exp(ev.deltaY * (ev.deltaMode ? 0.05 : 0.0014)), ...spot(ev)); }, { passive: false });
   canvas.addEventListener('dblclick', (ev) => { if (!brush) view.zoom(0.5, ...spot(ev)); });
   canvas.addEventListener('keydown', (ev) => { const go = { ArrowLeft: () => view.pan(70, 0), ArrowRight: () => view.pan(-70, 0), ArrowUp: () => view.pan(0, 70), ArrowDown: () => view.pan(0, -70), '+': () => view.glide(0.7), '=': () => view.glide(0.7), '-': () => view.glide(1.4), 0: () => view.all() }[ev.key]; if (go && !ev.ctrlKey && !ev.metaKey) { ev.preventDefault(); go(); } });

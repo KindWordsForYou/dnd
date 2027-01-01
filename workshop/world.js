@@ -39,7 +39,7 @@ const around = (w) => { const cx = new Float32Array(w), sx = new Float32Array(w)
 // Work that others can do meanwhile: help(name, ...arguments) gives the result or a promise of it. TEAMS: into how many pieces the land is cut.
 // It is always the same number, so that a planet doesn't hang on the computer it grew on
 export const TEAMS = 12, SEAS = 3;
-export const HELP = { plates: (o, size, tell) => drift({ seed: o.seed, years: o.years, count: o.plates }, Math.round(size * 0.084), tell), fields, year: (z, w, o, s) => year(z, planetGrid(w), o, true, s), basins };
+export const HELP = { plates: (o, size, tell) => drift({ seed: o.seed, years: o.years, count: o.plates }, Math.round(size * 0.084), tell), fields, year: (z, w, o, s) => year(z, planetGrid(w), o, true, s), basins, sprouts, grains };
 export async function planet(settings = {}, tell = null, size = 1024, help = (name, ...a) => (name === 'basins' ? Array.from({ length: TEAMS + SEAS }, (_, k) => basins(a[0], k)) : HELP[name](...a))) {
   const o = { ...DEFAULTS, ...settings }, s = saltOf(o), times = {}; let t0 = clock(); const lap = (k) => { const t = clock(); times[k] = Math.round(t - t0); t0 = t; };
   const drifting = tell && ((ago, d, t) => tell({ what: 'plates', at: t * 0.4, ago, crust: d })); if (tell?.every) drifting.every = true; const each = (x) => { if (tell?.every) tell(x); }; // every: a film to be watched, with all its pictures
@@ -139,6 +139,7 @@ export function frame(W) {
     vec(x, y, o) { const X = (x + 0.5 - w / 2) * k, Y = (h / 2 - y - 0.5) * k, q = Math.hypot(X, Y) / R, s = q < 1e-9 ? 1 / R : Math.sin(q) / q / R, c = Math.cos(q), a = X * s, b = Y * s; o[0] = c * ca * co - a * so - b * sa * co; o[1] = c * sa + b * ca; o[2] = c * ca * so + a * co - b * sa * so; return o; },
     at(X, Y, Z, o) { const a = Z * co - X * so, b = Y * ca - (X * co + Z * so) * sa, c = Y * sa + (X * co + Z * so) * ca, s = Math.hypot(a, b), q = s < 1e-9 ? R : (Math.atan2(s, c) / s) * R; o[0] = (a * q) / k + w / 2 - 0.5; o[1] = h / 2 - 0.5 - (b * q) / k; o[2] = c; return o; } };
 }
+const lie = (W) => { const la = (W.lat * Math.PI) / 180, lo = (W.lon * Math.PI) / 180; return Float64Array.of(W.width / W.g.w, Math.cos(la), Math.sin(la), Math.cos(lo), Math.sin(lo)); }; // how a window lies, for the loops
 const places = (W) => { const { w, h } = W.g, f = frame(W), a = new Float32Array(w * h * 3), o = [0, 0, 0]; for (let y = 0, i = 0; y < h; y++) for (let x = 0; x < w; x++, i += 3) { f.vec(x, y, o); a[i] = o[0]; a[i + 1] = o[1]; a[i + 2] = o[2]; } return a; };
 
 /* ---------- closer and closer ---------- */
@@ -152,18 +153,19 @@ export const above = (t) => (t.level > 1 ? tile(t.level - 1, t.lat, t.lon) : nul
 export const RATIO = 0.625;
 
 // from: the planet P or the window above. strokes: what was painted. pause: awaited now and then; it may throw to give up
-export async function region(P, from, spec, { strokes = [], pause = null, size = 640 } = {}) {
+// Parts of a window that several can work out at once, by rows from a to b. sprouts: its first shape, at half size. grains: what doesn't hang on the land's height
+function sprouts(J, a, b) { return aside(() => { const { w, h } = J, n = w * (b - a), pos = blank(n * 3, 'f', false), F = Object.fromEntries(['z', 'iso', 'soft', 'hard', 'rain', 'was'].map((k) => [k, blank(n, 'f', false)])); run.lying(w, h, a, b, J.lie, pos); run.sprout(0, b - a, w, pos, ...J.how, ...Object.values(F)); return own(F); }); }
+function grains(J, a, b) { return aside(() => { const { w, h } = J, n = w * (b - a), F = { pos: blank(n * 3, 'f', false), rises: blank(n, 'd', false), at: blank(n * 2, 'f', false), near: blank(n, 'd', false), under: blank(n, 'b', false), froze: blank(n, 'b') }, { pos, ...rest } = F; run.lying(w, h, a, b, J.lie, pos); run.grain(n, pos, ...J.how, ...Object.values(rest)); return own(F); }); }
+const joined = (parts) => { const out = {}; for (const k in parts[0]) { const all = parts.map((p) => p[k]), a = (out[k] = blank(all.reduce((n, p) => n + p.length, 0), all[0] instanceof Uint8Array ? 'b' : all[0] instanceof Float64Array ? 'd' : 'f', false)); let at = 0; for (const p of all) { a.set(p, at); at += p.length; } } return out; };
+
+export async function region(P, from, spec, o = {}) { const mark = borrow(); try { return await sprouted(P, from, spec, o); } finally { giveBack(mark); } } // all arrays lie in the loops' memory meanwhile, or each loop would carry them in and out
+async function sprouted(P, from, spec, { strokes = [], pause = null, size = 640, help = (name, J) => [HELP[name](J, 0, J.h)] }) { // help: gives the parts of sprouts or grains
   const { level: deep, lat, lon, width } = spec, o = P.settings, s = saltOf(o) + 5000, times = {}; let t0 = clock(); const lap = (k) => { const t = clock(); times[k] = Math.round(t - t0); t0 = t; };
   const { sg, more } = P, pf = frame(from), fg = from.g, cell = fg.dy / 1000, q = cell / 39, km = width / size, part = { kind: 'region', lat, lon, width }, p = [0, 0, 0], v3 = [0, 0, 0];
-  const make = (w) => flatGrid(w, Math.round(w * RATIO), (width * 1000) / w), start = make(size / 2), n0 = start.w * start.h, pos0 = places({ ...part, g: start });
-  const z = new Float32Array(n0), iso = new Float32Array(n0), soft = new Float32Array(n0), hard = new Float32Array(n0), rain = new Float32Array(n0), was = new Float32Array(n0), K = R / (150 * q), wide = (0.9 * cell) / R, rise = q ** 0.62;
-  for (let i = 0; i < n0; i++) {
-    const X = pos0[i * 3], Y = pos0[i * 3 + 1], Z = pos0[i * 3 + 2], a = wide * fbm3(X * K, Y * K, Z * K, s + 1, 4), b = wide * fbm3(X * K, Y * K, Z * K, s + 2, 4), c = wide * fbm3(X * K, Y * K, Z * K, s + 3, 4); pf.at(X + a, Y + b, Z + c, p); // coasts wind more than the coarse grid can show
-    let v = softly(from.z, fg, p[0], p[1]); was[i] = v; const r = fbm3(X * K * 2.5, Y * K * 2.5, Z * K * 2.5, s + 4, 4), hills = 0.35 + 0.65 * smooth(-0.2, 0.3, fbm3(X * 15, Y * 15, Z * 15, s + 5, 3)), x = Math.atan2(Z, X) / (2 * Math.PI), mx = (x < 0 ? x + 1 : x) * more.g.w - 0.5, my = (0.5 - Math.asin(clamp(Y, -1, 1)) / Math.PI) * more.g.h - 0.5;
-    if (v > -600) v += r * rise * (v > 0 ? Math.min(900, 70 * hills + v * 0.4) : 90 * Math.exp(v / 300)); hard[i] = sample(more.hard, more.g, mx, my); soft[i] = Math.exp(1.7 * (0.55 - hard[i]) + 0.9 * fbm3(X * 70, Y * 70, Z * 70, s + 6, 3));
-    const ridge = 1 - Math.abs(noise3(X * K * 3.3, Y * K * 3.3, Z * K * 3.3, s + 7)); z[i] = v; iso[i] = v > 0 ? v * (1.06 + 0.3 * smooth(500, 2500, v)) + rise * smooth(0.2, 1.8, sample(more.fresh, more.g, mx, my)) * 420 * (0.4 + o.mountains) * ridge : v;
-    const cx = (mx + 0.5) * (sg.w / more.g.w) - 0.5, cy = (my + 0.5) * (sg.h / more.g.h) - 0.5; rain[i] = clamp((sample(P.sky.rain[0], sg, cx, cy) + sample(P.sky.rain[1], sg, cx, cy)) / 160, 0.06, 2.6);
-  }
+  const make = (w) => flatGrid(w, Math.round(w * RATIO), (width * 1000) / w), start = make(size / 2), n0 = start.w * start.h, g = make(size), n = g.w * g.h, rise = q ** 0.62, low = Math.min(1, (width / 2500) ** 0.62), flat = from.kind === 'planet' ? 0 : 1, fromLie = flat ? lie(from) : new Float64Array(5);
+  const seed = help('sprouts', { w: start.w, h: start.h, lie: lie({ ...part, g: start }), how: [s, R / (150 * q), (0.9 * cell) / R, rise, o.mountains, from.z, fg.w, fg.h, flat, fromLie, more.hard, more.fresh, more.g.w, more.g.h, ...P.sky.rain, sg.w, sg.h] });
+  const coming = help('grains', { w: g.w, h: g.h, lie: lie({ ...part, g }), how: [R / (1.4 * width / 160), low, s, sg.w, sg.h, saltOf(o), valleys(g), more.rock, more.g.w, more.g.h, from.froze || NONE.b, from.froze ? 1 : 0, fg.w, fg.h, flat, fromLie] }); coming.catch?.(() => {}); // the others do this while the rivers are carved here
+  const { z, iso, soft, hard, rain, was } = joined(await seed);
   const T = { ...part, g: start, z, iso, soft, hard, rain, drop: null };
   if (deep === 1) for (const c of cones(P)) cone(T, c);
   for (const k of strokes) if (k.r < 1.2 * cell && k.r >= 1.2 * km) for (const c of k.at) dab(T, k, c); // what was too small for the coarser grid
@@ -175,16 +177,15 @@ export async function region(P, from, spec, { strokes = [], pause = null, size =
   T.inflow = doors(start, z).map(([i, d]) => [i, d.area]); const cut = 0.55, first = deep === 1 ? 9 : 6;
   for (let k = 0; k < first; k++) { carve(T, { dt: 0.8 * rise ** 0.5, cut, tau: 3, salt: s + k, delta: 0.01 }); if (k % 3 === 2) await pause?.(); }
   /* the land as a whole stays as high as it was */
-  const keep = (g, zz, to) => { const d = new Float32Array(zz.length); for (let i = 0; i < d.length; i++) d[i] = zz[i] > 0 && to[i] > 0 ? to[i] - zz[i] : 0; blur(d, g, Math.max(1, Math.round((1.6 * fg.dy) / g.dy)), 2); for (let i = 0; i < d.length; i++) if (zz[i] > 0) zz[i] = Math.max(1, zz[i] + 0.9 * d[i] * smooth(0, 120, zz[i])); };
+  const keep = (g, zz, to) => { const d = blank(zz.length); for (let i = 0; i < d.length; i++) d[i] = zz[i] > 0 && to[i] > 0 ? to[i] - zz[i] : 0; blur(d, g, Math.max(1, Math.round((1.6 * fg.dy) / g.dy)), 2); for (let i = 0; i < d.length; i++) if (zz[i] > 0) zz[i] = Math.max(1, zz[i] + 0.9 * d[i] * smooth(0, 120, zz[i])); };
   keep(start, z, was); lap('carve 1');
-  const g = make(size), n = g.w * g.h, F = { ...part, g, z: finer(z, start, g), iso: finer(iso, start, g), soft: finer(soft, start, g), hard: finer(hard, start, g), rain: finer(rain, start, g), drop: null, pos: null }, pos = (F.pos = places(F)), k2 = R / (1.4 * width / 160), low = Math.min(1, (width / 2500) ** 0.62);
-  for (let i = 0; i < n; i++) { const v = F.z[i]; if (v < -80) continue; const e = low * fbm3(pos[i * 3] * k2, pos[i * 3 + 1] * k2, pos[i * 3 + 2] * k2, s + 8, 3); F.z[i] = v > 60 ? v + e * Math.min(260, 20 + v * 0.16) : v + e * 55; if (v > 0) F.iso[i] += e * Math.min(400, v * 0.22); } run.whole(F.z, n);
-  F.inflow = doors(g, F.z).map(([i, d]) => [i, d.area]); const where = new Float32Array(n * 2); for (let i = 0; i < n; i++) { const u = Math.atan2(pos[i * 3 + 2], pos[i * 3]) / (2 * Math.PI); where[i * 2] = (u < 0 ? u + 1 : u) * sg.w - 0.5; where[i * 2 + 1] = (0.5 - Math.asin(clamp(pos[i * 3 + 1], -1, 1)) / Math.PI) * sg.h - 0.5; } lap('finer'); await pause?.();
+  const { pos, rises, at: where, near, under, froze: icy } = joined(await coming), F = { ...part, g, z: finer(z, start, g), iso: finer(iso, start, g), soft: finer(soft, start, g), hard: finer(hard, start, g), rain: finer(rain, start, g), drop: null, pos }; run.roughen(n, rises, F.z, F.iso); run.whole(F.z, n);
+  F.inflow = doors(g, F.z).map(([i, d]) => [i, d.area]); lap('finer'); await pause?.();
   for (let k = 0; k < 4; k++) { carve(F, { dt: 0.3 * rise ** 0.5, cut, tau: 3, salt: s + 50 + k, delta: 0.01 }); if (k % 2) await pause?.(); } lap('carve 2');
-  let froze = null; if (from.froze) { froze = new Uint8Array(n); for (let i = 0; i < n; i++) { pf.at(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2], p); froze[i] = from.froze[clamp(Math.round(p[1]), 0, fg.h - 1) * fg.w + clamp(Math.round(p[0]), 0, fg.w - 1)]; } }
-  if (deep < 3) { iceAge(F, { sky: P.sky, sg, x: Float32Array.from({ length: n }, (_, i) => where[i * 2]), y: Float32Array.from({ length: n }, (_, i) => where[i * 2 + 1]) }, o.ice * 0.5, s + 400); lap('ice age'); await pause?.(); }
+  const froze = from.froze ? own(icy) : null;
+  if (deep < 3) { iceAge(F, { sky: P.sky, sg, x: where.filter((_, i) => !(i & 1)), y: where.filter((_, i) => i & 1) }, o.ice * 0.5, s + 400); lap('ice age'); await pause?.(); }
   level(F, froze, s); carve(F, { dt: 0.02, cut, tau: 60, salt: s + 60, delta: 0.02 }); plug(F.z, g, 200);
-  const world = { ...part, level: deep, key: spec.key, g, z: F.z, soft: F.soft, hard: F.hard, settings: o, sky: P.sky, sg, at: where, pos, inflow: doors(g, F.z), froze, area: F.area, more, times }; lap('level'); soak(world); lap('derive'); return world;
+  const world = { ...part, level: deep, key: spec.key, g, z: F.z, soft: F.soft, hard: F.hard, settings: o, sky: P.sky, sg, at: where, pos, inflow: doors(g, F.z), froze, area: F.area, more, times }; lap('level'); soak(world, { near, under }); keepAll(world); lap('derive'); return world;
 }
 
 /* ---------- painting ---------- */
@@ -218,11 +219,12 @@ export function weather(W, years = 3, tell = null) {
 }
 // After painting: new mountains mean new winds and rain, on a planet
 export function settle(W) {
-  if (W.kind === 'planet') W.sky = year(coarser(W.z, W.g, W.sg), W.sg, W.settings); return soak(W);
+  if (W.kind === 'planet') W.sky = year(coarser(W.z, W.g, W.sg), W.sg, W.settings); return aside(() => keepAll(soak(W)));
 }
-function soak(W) { // climate, plants, rivers, and the mud that lies along them
-  derive(W); const { g, r0, r1 } = W, give = blank(W.z.length);
-  for (const i of W.order) give[i] = ((g.dx[(i / g.w) | 0] * g.dy) / 1e6) * clamp((r0[i] + r1[i]) / 160, 0.06, 2.6); if (W.inflow) for (const [i, d] of W.inflow) give[i] += d.area; W.area = collect(W, give); W.rock = rocks(W); return W;
+const MADE = ['z', 'soft', 'hard', 'at', 'pos', 'area', 't0', 't1', 'r0', 'r1', 'kop', 'bio', 'damp', 'water', 'down', 'order', 'fill', 'lakes', 'rock'], keepAll = (W) => { for (const k of MADE) { const a = Object.getOwnPropertyDescriptor(W, k)?.value; if (a) W[k] = own(a); } return W; }; // out of the loops' memory, which is used again
+function soak(W, known = null) { // climate, plants, rivers, and the mud that lies along them
+  derive(W, null, known); const { g, r0, r1 } = W, give = blank(W.z.length);
+  for (const i of W.order) give[i] = ((g.dx[(i / g.w) | 0] * g.dy) / 1e6) * clamp((r0[i] + r1[i]) / 160, 0.06, 2.6); if (W.inflow) for (const [i, d] of W.inflow) give[i] += d.area; W.area = collect(W, give); W.rock = rocks(W, known); return W;
 }
 
 // Single volcanoes where the plates make them: a cone with a crater. They are young, so rivers have hardly cut them yet
@@ -238,19 +240,20 @@ function cone(W, { at, high }) {
 
 const spotsOn = (g, sg) => { const n = g.w * g.h, x = new Float32Array(n), y = new Float32Array(n), kx = sg.w / g.w, ky = sg.h / g.h; for (let q = 0, i = 0; q < g.h; q++) for (let p = 0; p < g.w; p++, i++) { x[i] = (p + 0.5) * kx - 0.5; y[i] = (q + 0.5) * ky - 0.5; } return { x, y }; }; // where the cells of one grid lie on another
 // The rock under each cell. Rivers cover it with mud where they have been wide and slow
-function rocks(W) { const { g, z, more, area, cells } = W, out = blank(z.length, 'b'); run.stone(cells || NONE.i, cells ? cells.length : z.length, cells ? 0 : 1, out, z, area, 60_000 * (g.dy / 39_000), W.pos || places(W), saltOf(W.settings), W.kind === 'planet' ? 2 : 4, more.rock, more.g.w, more.g.h); return out; }
+function rocks(W, known = null) { const { g, z, more, area, cells } = W, out = blank(z.length, 'b'); run.stone(cells || NONE.i, cells ? cells.length : z.length, cells ? 0 : 1, out, z, area, 60_000 * (g.dy / 39_000), W.pos || places(W), saltOf(W.settings), W.kind === 'planet' ? 2 : 4, more.rock, more.g.w, more.g.h, known ? known.under : NONE.b, known ? 1 : 0); return out; }
 
 // Water, climate and land types for heights, grown or painted. world.where(i): the place on the planet's climate grid, for a region
 // Warmth, rain and climate of every cell
 function lean(z, g, soft) { // how the ground slopes in the large: more rain falls on the side the wind comes from
   const H = blank(z.length, 'f', false), east = blank(z.length), north = blank(z.length); run.above(H, z, z.length, 0); blur(H, g, Math.max(1, Math.round(24_000 / g.dy)), soft); run.lean(H, east, north, g.w, g.h, g.dy, g.dx, ...steps(g).sides); return { east, north };
 }
-function weatherOf(W) {
+const NO_D = new Float64Array(1), valleys = (g) => clamp(Math.round(Math.log2(350_000 / g.dy)), 3, 8); // how fine the rain differs
+function weatherOf(W, known = null) {
   const { g, z, sky, sg, cells } = W, n = z.length, full = g.W || g.w, big = W.kind === 'planet', G = big ? W.more.g : g, { east, north } = W.lean || lean(big ? coarser(z, g, G) : z, G, big ? 1 : 3), out = Object.fromEntries(['t0', 't1', 'r0', 'r1', 'kop', 'damp', 'give', 'dries'].map((k) => [k, blank(n, k === 'kop' ? 'b' : 'f')]));
-  run.weather(cells || NONE.i, cells ? cells.length : n, cells ? 0 : 1, g.w, g.x0 || 0, g.y0 || 0, full, W.at || NONE.f, W.at ? 1 : 0, z, W.pos || NONE.f, saltOf(W.settings), clamp(Math.round(Math.log2(350_000 / g.dy)), 3, 8), sg.w, sg.h, ...sky.temp, ...sky.rain, ...sky.u, ...sky.v, G.w, G.h, G.wrap ? 1 : 0, east, north, ...Object.values(out)); return out;
+  run.weather(cells || NONE.i, cells ? cells.length : n, cells ? 0 : 1, g.w, g.x0 || 0, g.y0 || 0, full, W.at || NONE.f, W.at ? 1 : 0, z, W.pos || NONE.f, saltOf(W.settings), valleys(g), sg.w, sg.h, ...sky.temp, ...sky.rain, ...sky.u, ...sky.v, G.w, G.h, G.wrap ? 1 : 0, east, north, known ? known.near : NO_D, known ? 1 : 0, ...Object.values(out)); return out;
 }
-export function derive(W, f = null) { // f: which way the water runs, if that is known
-  const { g, z, settings: o, cells } = W, n = z.length, s = saltOf(o), some = [cells || NONE.i, cells ? cells.length : n, cells ? 0 : 1], { t0, t1, r0, r1, kop, damp, give, dries } = weatherOf(W), bio = blank(n, 'b'), water = blank(n), lakes = blank(n, 'b'), { sides } = steps(g); // water: m3 a second
+export function derive(W, f = null, known = null) { // f: which way the water runs, if that is known. known: of a window's grains
+  const { g, z, settings: o, cells } = W, n = z.length, s = saltOf(o), some = [cells || NONE.i, cells ? cells.length : n, cells ? 0 : 1], { t0, t1, r0, r1, kop, damp, give, dries } = weatherOf(W, known), bio = blank(n, 'b'), water = blank(n), lakes = blank(n, 'b'), { sides } = steps(g); // water: m3 a second
   f ||= flow(z, g, s + 1, cells); if (W.inflow) for (const [i, a] of W.inflow) water[i] += a.water; run.drain(water, give, dries, f.down, f.order, f.order.length, g.w, g.dy, g.dx); run.lakes(lakes, blank(n, 'b'), blank(n, 'i', false), f.fill, z, damp, water, dries, ...some, g.w, g.dy, g.dx, ...sides);
   run.plants(...some, bio, PLANTS, z, f.down, lakes, kop, damp, t0, t1, r0, r1, water, g.dy); Object.assign(W, { t0, t1, r0, r1, kop, bio, damp, water, down: f.down, order: f.order, fill: f.fill, lakes, tone: null, soil: null, wood: null }); W.rivers = trace(W); return W;
 }

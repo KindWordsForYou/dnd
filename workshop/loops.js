@@ -82,13 +82,13 @@ export function spots(w /*i*/, h /*i*/, cx /*F*/, sx /*F*/, lat /*F*/, out /*F**
 /* ---------- water ---------- */
 
 export function put(i /*i*/, v, next /*I**/, head /*I**/, most /*i*/) /*i*/ { let k = (v * 2) | 0; if (k >= most) k = most - 1; next[i] = head[k]; head[k] = i; return k; }
-// Which way water runs; gives the number of land cells. O and e: small working spaces
-export function flood(z /*F*/, fill /*F**/, down /*I**/, done /*B**/, at /*I**/, next /*I**/, pit /*I**/, order /*I**/, head /*I**/, most /*i*/, cells /*I*/, count /*i*/, every /*i*/, w /*i*/, h /*i*/, open /*i*/, dy, far /*F*/, L /*I*/, R /*I*/, U /*I*/, D /*I*/, odds /*F*/, salt /*i*/, O /*I**/, e /*D**/) /*i*/ {
-  const n = w * h, NEVER = 0x7fffffff; let m = 0, a = 0, b = 0, low = most, wait = 0, row = -1, from = 0;
-  for (let i = 0; i < n; i++) { done[i] = 1; at[i] = NEVER; down[i] = -1; } for (let k = 0; k < most; k++) head[k] = -1; for (let c = 0; c < count; c++) { const i = every ? c : cells[c]; if (z[i] > 0) done[i] = 0; }
+// Which way water runs; gives the number of land cells. done: 0 dry so far, 1 reached by the water, 2 settled. O: a small working space
+export function flood(z /*F*/, fill /*F**/, down /*I**/, done /*B**/, next /*I**/, pit /*I**/, order /*I**/, head /*I**/, most /*i*/, cells /*I*/, count /*i*/, every /*i*/, w /*i*/, h /*i*/, open /*i*/, dy, far /*F*/, L /*I*/, R /*I*/, U /*I*/, D /*I*/, odds /*F*/, salt /*i*/, O /*I**/) /*i*/ {
+  const n = w * h, straight = 1 / dy; let m = 0, a = 0, b = 0, low = most, wait = 0, from = 0;
+  for (let i = 0; i < n; i++) { done[i] = 1; down[i] = -1; } for (let k = 0; k < most; k++) head[k] = -1; for (let c = 0; c < count; c++) { const i = every ? c : cells[c]; if (z[i] > 0) done[i] = 0; }
   for (let c = 0; c < count; c++) {
     const i = every ? c : cells[c]; if (z[i] <= 0) continue; const y = (i / w) | 0, x = i - y * w; if (open && (x === 0 || y === 0 || x === w - 1 || y === h - 1)) { done[i] = 1; low = Math.min(low, put(i, z[i], next, head, most)); wait++; }
-    for (let k = 0; k < 4; k++) { const j = i + (k === 0 ? L[x] : k === 1 ? R[x] : k === 2 ? U[y] : D[y]); if (z[j] <= 0 && at[j] !== 0) { at[j] = 0; low = Math.min(low, put(j, 0, next, head, most)); wait++; } }
+    for (let k = 0; k < 4; k++) { const j = i + (k === 0 ? L[x] : k === 1 ? R[x] : k === 2 ? U[y] : D[y]); if (z[j] <= 0 && done[j] !== 2) { done[j] = 2; low = Math.min(low, put(j, 0, next, head, most)); wait++; } }
   }
   O[0] = -1; O[1] = 1; O[2] = -w; O[3] = w; O[4] = -w - 1; O[5] = -w + 1; O[6] = w - 1; O[7] = w + 1;
   for (;;) {
@@ -98,15 +98,14 @@ export function flood(z /*F*/, fill /*F**/, down /*I**/, done /*B**/, at /*I**/,
       for (let q = 0; q < all; q++) done[pit[q]] = 0; done[lo] = 1; a = 0; b = 0; low = Math.min(low, put(lo, z[lo], next, head, most)); wait++;
     }
     let i = 0; if (a < b) i = pit[a++]; else { while (head[low] < 0) low++; i = head[low]; head[low] = next[i]; wait--; } if (a === b) { a = 0; b = 0; }
-    const land = z[i] > 0, y = (i / w) | 0, x = i - y * w, f = fill[i]; let o = 0; if (x === 0 || y === 0 || x === w - 1 || y === h - 1) { const l = L[x], r = R[x], u = U[y], d = D[y]; o = 8; O[8] = l; O[9] = r; O[10] = u; O[11] = d; O[12] = l && u ? l + u : 0; O[13] = r && u ? r + u : 0; O[14] = l && d ? l + d : 0; O[15] = r && d ? r + d : 0; }
-    if (y !== row) { row = y; for (let k = 0; k < 8; k++) e[k] = 1 / (k < 4 ? dy : far[y]); } // east and west as if cells were square: near the poles they are narrow, and rivers would run along the rows
-    let best = 0.0, to = -1, c = Math.imul(i + salt * 977, 2654435761) >> 20;
+    const f = fill[i], land = f > 0, y = (i / w) | 0, x = i - y * w; let o = 0; if (x === 0 || y === 0 || x === w - 1 || y === h - 1) { const l = L[x], r = R[x], u = U[y], d = D[y]; o = 8; O[8] = l; O[9] = r; O[10] = u; O[11] = d; O[12] = l && u ? l + u : 0; O[13] = r && u ? r + u : 0; O[14] = l && d ? l + d : 0; O[15] = r && d ? r + d : 0; }
+    const across = 1 / far[y]; let best = 0.0, to = -1, c = Math.imul(i + salt * 977, 2654435761) >> 20;
     for (let k = 0; k < 8; k++) {
-      const j = i + O[o + k]; c = (c + 611) & 4095;
-      if (done[j] === 0) { done[j] = 1; if (fill[j] <= f) { fill[j] = f + 0.002; pit[b++] = j; } else { low = Math.min(low, put(j, fill[j], next, head, most)); wait++; } }
-      else if (land && at[j] !== NEVER && j !== i) { const v = fill[j], s = (f - (v > 0 ? v : 0)) * e[k] * odds[c]; if (s > best) { best = s; to = j; } }
+      const j = i + O[o + k], t = done[j]; c = (c + 611) & 4095;
+      if (t === 2) { if (land) { const v = fill[j], s = (f - (v > 0 ? v : 0)) * (k < 4 ? straight : across) * odds[c]; if (s > best) { best = s; to = j; } } } // east and west as if cells were square: near the poles they are narrow, and rivers would run along the rows
+      else if (t === 0) { const v = fill[j]; done[j] = 1; if (v <= f) { fill[j] = f + 0.002; pit[b++] = j; } else { let l = (v * 2) | 0; if (l >= most) l = most - 1; next[j] = head[l]; head[l] = j; if (l < low) low = l; wait++; } }
     }
-    if (land) { down[i] = to; at[i] = m + 1; order[m++] = i; }
+    if (land) { down[i] = to; done[i] = 2; order[m++] = i; }
   }
   return m;
 }
@@ -276,6 +275,37 @@ export function moraine(z /*F**/, worn /*F*/, d /*F*/, after /*F*/, pos /*F*/, n
 
 /* ---------- close up ---------- */
 
+// The length of (a, b), to the last bit as Math.hypot of Chrome and Edge has it: windows painted earlier must come out of their files the same
+export function length(a, b) /*f*/ { const x = Math.abs(a), y = Math.abs(b), m = x > y ? x : y; if (!(m > 0)) return 0; const p = x / m, q = y / m; return Math.sqrt(p * p + q * q) * m; }
+// Where the cells of a window lie on the sphere, rows from to to. M: how the window lies (see lie in world.js)
+export function lying(w /*i*/, h /*i*/, from /*i*/, to /*i*/, M /*D*/, pos /*F**/) {
+  const k = M[0], ca = M[1], sa = M[2], co = M[3], so = M[4], R = 6371.0; for (let y = from; y < to; y++) for (let x = 0; x < w; x++) {
+    const X = (x + 0.5 - w / 2) * k, Y = (h / 2 - y - 0.5) * k, q = length(X, Y) / R, s = q < 0.000000001 ? 1 / R : Math.sin(q) / q / R, c = Math.cos(q), a = X * s, b = Y * s, i = ((y - from) * w + x) * 3; pos[i] = c * ca * co - a * so - b * sa * co; pos[i + 1] = c * sa + b * ca; pos[i + 2] = c * ca * so + a * co - b * sa * so;
+  }
+}
+// The place of a direction on a grid, as frame().at in world.js has it: on a window (flat; M: how it lies) or on the planet
+export function acrossOf(X, Y, Z, flat /*i*/, M /*D*/, w /*i*/) /*f*/ { if (flat) { const ca = M[1], sa = M[2], co = M[3], so = M[4], a = Z * co - X * so, b = Y * ca - (X * co + Z * so) * sa, c = Y * sa + (X * co + Z * so) * ca, l = length(a, b), q = l < 0.000000001 ? 6371.0 : (Math.atan2(l, c) / l) * 6371; return (a * q) / M[0] + w / 2 - 0.5; } let u = Math.atan2(Z, X) / (2 * Math.PI); if (u < 0) u += 1; return u * w - 0.5; }
+export function downOf(X, Y, Z, flat /*i*/, M /*D*/, h /*i*/) /*f*/ { if (flat) { const ca = M[1], sa = M[2], co = M[3], so = M[4], a = Z * co - X * so, b = Y * ca - (X * co + Z * so) * sa, c = Y * sa + (X * co + Z * so) * ca, l = length(a, b), q = l < 0.000000001 ? 6371.0 : (Math.atan2(l, c) / l) * 6371; return h / 2 - 0.5 - (b * q) / M[0]; } return (0.5 - Math.asin(clamp(Y, -1, 1)) / Math.PI) * h - 0.5; }
+// The first shape of a window out of the coarser grid around it (fw by fh; M: how it lies, flat: 1 for a window, 0 for the planet). more: what the crust is like, mw by mh. rains: the climate's, sw by sh
+export function sprout(from /*i*/, to /*i*/, w /*i*/, pos /*F*/, s /*i*/, K, wide, rise, peaks, fz /*F*/, fw /*i*/, fh /*i*/, flat /*i*/, M /*D*/, crust /*F*/, young /*F*/, mw /*i*/, mh /*i*/, rain0 /*F*/, rain1 /*F*/, sw /*i*/, sh /*i*/, z /*F**/, iso /*F**/, soft /*F**/, hard /*F**/, rain /*F**/, was /*F**/) {
+  for (let i = from * w; i < to * w; i++) {
+    const X = pos[i * 3], Y = pos[i * 3 + 1], Z = pos[i * 3 + 2], ax = X * K, ay = Y * K, az = Z * K, A = X + wide * octaves(ax, ay, az, s + 1, 4, 0.5), B = Y + wide * octaves(ax, ay, az, s + 2, 4, 0.5), C = Z + wide * octaves(ax, ay, az, s + 3, 4, 0.5), px = acrossOf(A, B, C, flat, M, fw), py = downOf(A, B, C, flat, M, fh); // coasts wind more than the coarse grid can show
+    let v = softly(fz, fw, fh, flat ? 0 : 1, px, py); was[i] = v; const r = octaves(ax * 2.5, ay * 2.5, az * 2.5, s + 4, 4, 0.5), hills = 0.35 + 0.65 * smooth(-0.2, 0.3, octaves(X * 15, Y * 15, Z * 15, s + 5, 3, 0.5)), x = Math.atan2(Z, X) / (2 * Math.PI), mx = (x < 0 ? x + 1 : x) * mw - 0.5, my = (0.5 - Math.asin(clamp(Y, -1, 1)) / Math.PI) * mh - 0.5;
+    if (v > -600) v += r * rise * (v > 0 ? Math.min(900, 70 * hills + v * 0.4) : 90 * Math.exp(v / 300)); hard[i] = sample(crust, mw, mh, 1, mx, my); soft[i] = Math.exp(1.7 * (0.55 - hard[i]) + 0.9 * octaves(X * 70, Y * 70, Z * 70, s + 6, 3, 0.5));
+    const ridge = 1 - Math.abs(noise3(ax * 3.3, ay * 3.3, az * 3.3, s + 7)); z[i] = v; iso[i] = v > 0 ? v * (1.06 + 0.3 * smooth(500, 2500, v)) + rise * smooth(0.2, 1.8, sample(young, mw, mh, 1, mx, my)) * 420 * (0.4 + peaks) * ridge : v;
+    const cx = (mx + 0.5) * (sw / mw) - 0.5, cy = (my + 0.5) * (sh / mh) - 0.5; rain[i] = clamp((sample(rain0, sw, sh, 1, cx, cy) + sample(rain1, sw, sh, 1, cx, cy)) / 160, 0.06, 2.6);
+  }
+}
+// Hills of its own for a window at full size, and where its cells lie on the climate's grid
+export function roughen(n /*i*/, rises /*D*/, z /*F**/, iso /*F**/) { for (let i = 0; i < n; i++) { const v = z[i]; if (v < -80) continue; const e = rises[i]; z[i] = v > 60 ? v + e * Math.min(260, 20 + v * 0.16) : v + e * 55; if (v > 0) iso[i] += e * Math.min(400, v * 0.22); } }
+// All that is known of a window's cells before there is any land: the small hills (rises), where they lie on the climate's grid (at), how the rain differs from one valley to the next (near), the rock far below (under) and whether ice lay there, from the coarser grid around (fw by fh, M: how it lies)
+export function grain(n /*i*/, pos /*F*/, k, low, s /*i*/, sw /*i*/, sh /*i*/, s1 /*i*/, many /*i*/, rock /*B*/, mw /*i*/, mh /*i*/, ice /*B*/, icy /*i*/, fw /*i*/, fh /*i*/, flat /*i*/, M /*D*/, rises /*D**/, at /*F**/, near /*D**/, under /*B**/, froze /*B**/) {
+  for (let i = 0; i < n; i++) {
+    const X = pos[i * 3], Y = pos[i * 3 + 1], Z = pos[i * 3 + 2], u = Math.atan2(Z, X) / (2 * Math.PI); rises[i] = low * octaves(X * k, Y * k, Z * k, s + 8, 3, 0.5); at[i * 2] = (u < 0 ? u + 1 : u) * sw - 0.5; at[i * 2 + 1] = (0.5 - Math.asin(clamp(Y, -1, 1)) / Math.PI) * sh - 0.5;
+    near[i] = differ(X, Y, Z, s1, many); under[i] = below(X, Y, Z, s1, 4, rock, mw, mh); if (icy) { const a = within(Math.floor(acrossOf(X, Y, Z, flat, M, fw) + 0.5) | 0, 0, fw - 1), b = within(Math.floor(downOf(X, Y, Z, flat, M, fh) + 0.5) | 0, 0, fh - 1); froze[i] = ice[b * fw + a]; }
+  }
+}
+
 // A team's cells at full size, from the middle grid (m wide): heights with hills and hollows of their own, what the ground is like, and where they are on the sphere
 export function unfold(cells /*I*/, count /*i*/, w /*i*/, x0 /*i*/, y0 /*i*/, size /*i*/, lat /*F*/, cx /*F*/, sx /*F*/, s /*i*/, m /*i*/, mz /*F*/, miso /*F*/, msoft /*F*/, mrain /*F*/, sheet /*B*/, cold /*i*/, z /*F**/, iso /*F**/, soft /*F**/, rain /*F**/, froze /*B**/, pos /*F**/) {
   const mh = m >> 1; for (let c = 0; c < count; c++) {
@@ -294,12 +324,14 @@ export function koppen(t0, t1, r0, r1) /*i*/ { // January, July: °C, mm a month
   if (cold > 0) return c === 2 ? 14 : s === 2 ? 12 + Math.min(c, 1) : 8 + s * 2 + Math.min(c, 1); return s === 0 ? 15 + Math.min(c, 2) : 18 + (s - 1) * 4 + c;
 }
 export function four(a /*F*/, p /*i*/, q /*i*/, w /*i*/, f, k) /*f*/ { return (a[p] * (1 - f) + a[q] * f) * (1 - k) + (a[p + w] * (1 - f) + a[q + w] * f) * k; }
-// Warmth, rain and climate of every cell. where: places on the climate's grid, for a region; a planet's follow from x0, y0 and full
-export function weather(cells /*I*/, count /*i*/, every /*i*/, w /*i*/, x0 /*i*/, y0 /*i*/, full /*i*/, where /*F*/, region /*i*/, z /*F*/, pos /*F*/, s /*i*/, many /*i*/, sw /*i*/, sh /*i*/, T0 /*F*/, T1 /*F*/, R0 /*F*/, R1 /*F*/, u0 /*F*/, u1 /*F*/, v0 /*F*/, v1 /*F*/, gw /*i*/, gh /*i*/, wrap /*i*/, east /*F*/, north /*F*/, t0 /*F**/, t1 /*F**/, r0 /*F**/, r1 /*F**/, kop /*B**/, damp /*F**/, give /*F**/, dries /*F**/) {
+// No two valleys get the same rain
+export function differ(X, Y, Z, s /*i*/, many /*i*/) /*f*/ { return Math.exp(0.55 * octaves(X * 18, Y * 18, Z * 18, s + 60, many, 0.6)); }
+// Warmth, rain and climate of every cell. near, if known: how the rain differs. where: places on the climate's grid, for a region; a planet's follow from x0, y0 and full
+export function weather(cells /*I*/, count /*i*/, every /*i*/, w /*i*/, x0 /*i*/, y0 /*i*/, full /*i*/, where /*F*/, region /*i*/, z /*F*/, pos /*F*/, s /*i*/, many /*i*/, sw /*i*/, sh /*i*/, T0 /*F*/, T1 /*F*/, R0 /*F*/, R1 /*F*/, u0 /*F*/, u1 /*F*/, v0 /*F*/, v1 /*F*/, gw /*i*/, gh /*i*/, wrap /*i*/, east /*F*/, north /*F*/, near /*D*/, known /*i*/, t0 /*F**/, t1 /*F**/, r0 /*F**/, r1 /*F**/, kop /*B**/, damp /*F**/, give /*F**/, dries /*F**/) {
   const kx = sw / full, kg = gw / full; for (let c = 0; c < count; c++) {
     const i = every ? c : cells[c], y = (i / w) | 0, x = i - y * w + x0, Y = y + y0; let sx = region ? where[i * 2] : (x + 0.5) * kx - 0.5; const sy = clamp(region ? where[i * 2 + 1] : (Y + 0.5) * kx - 0.5, 0, sh - 1.0001); if (sx < 0) sx += sw; else if (sx >= sw) sx -= sw;
     const a = sx | 0, b = sy | 0, f = sx - a, k = sy - b, p = b * sw + a, q = b * sw + (a + 1 === sw ? 0 : a + 1), high = Math.max(0, z[i]) * 0.0056, ta = four(T0, p, q, sw, f, k) - high, tb = four(T1, p, q, sw, f, k) - high; t0[i] = ta; t1[i] = tb; if (z[i] <= 0) continue;
-    const gx = sample(east, gw, gh, wrap, (x + 0.5) * kg - 0.5, (Y + 0.5) * kg - 0.5), gy = sample(north, gw, gh, wrap, (x + 0.5) * kg - 0.5, (Y + 0.5) * kg - 0.5), local = Math.exp(0.55 * octaves(pos[i * 3] * 18, pos[i * 3 + 1] * 18, pos[i * 3 + 2] * 18, s + 60, many, 0.6)); // no two valleys get the same rain
+    const gx = sample(east, gw, gh, wrap, (x + 0.5) * kg - 0.5, (Y + 0.5) * kg - 0.5), gy = sample(north, gw, gh, wrap, (x + 0.5) * kg - 0.5, (Y + 0.5) * kg - 0.5), local = known ? near[i] : differ(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2], s, many);
     const ra = four(R0, p, q, sw, f, k) * clamp(1 + 26 * (four(u0, p, q, sw, f, k) * gx + four(v0, p, q, sw, f, k) * gy), 0.35, 2.4) * local, rb = four(R1, p, q, sw, f, k) * clamp(1 + 26 * (four(u1, p, q, sw, f, k) * gx + four(v1, p, q, sw, f, k) * gy), 0.35, 2.4) * local; r0[i] = ra; r1[i] = rb;
     const mean = (ta + tb) / 2, e = Math.abs(tb - ta) / 2, grow = 58.93 * (e < 0.1 ? clamp(mean, 0, 30) : (clamp(mean + e * 0.9, 0, 30) + clamp(mean + e * 0.4, 0, 30) + clamp(mean - e * 0.4, 0, 30) + clamp(mean - e * 0.9, 0, 30)) / 4), rain = (ra + rb) * 6, wet = rain / Math.max(1, grow), left = rain * (1 - 1 / Math.pow(1 + Math.pow(wet, -2.6), 1 / 2.6) / Math.max(wet, 0.001)); // what the sun could dry up in a year (Holdridge)
     damp[i] = rain / Math.max(60, grow); kop[i] = koppen(ta, tb, ra, rb); give[i] = left > 0 ? left : 0; dries[i] = Math.max(0, grow - rain);
@@ -313,9 +345,11 @@ export function plants(cells /*I*/, count /*i*/, every /*i*/, bio /*B**/, B /*I*
     if (slope < 0.00012 && d > 1.25 && water[i] > 60 && z[i] < 200 && b !== 0) b = 15; bio[i] = B[b];
   }
 }
-// The rock under each cell. Rivers cover it with mud where they have been wide and slow
-export function stone(cells /*I*/, count /*i*/, every /*i*/, out /*B**/, z /*F*/, area /*F*/, big, pos /*F*/, s /*i*/, many /*i*/, rock /*B*/, mw /*i*/, mh /*i*/) {
-  for (let c = 0; c < count; c++) { const i = every ? c : cells[c]; if (z[i] <= 0) continue; if (area[i] > big && z[i] < 350) { out[i] = 8; continue; } const X = pos[i * 3], Y = pos[i * 3 + 1], Z = pos[i * 3 + 2], a = 0.016 * octaves(X * 45, Y * 45, Z * 45, s + 90, many, 0.5), b = 0.016 * octaves(X * 45, Y * 45, Z * 45, s + 91, many, 0.5), u = Math.atan2(Z - a, X + a) / (2 * Math.PI) + 1, v = 0.5 - Math.asin(clamp(Y + b, -1, 1)) / Math.PI, k = rock[within((v * mh) | 0, 0, mh - 1) * mw + (((u * mw) | 0) % mw)]; out[i] = k ? k : 3; }
+// The rock at a place, with ragged edges
+export function below(X, Y, Z, s /*i*/, many /*i*/, rock /*B*/, mw /*i*/, mh /*i*/) /*i*/ { const a = 0.016 * octaves(X * 45, Y * 45, Z * 45, s + 90, many, 0.5), b = 0.016 * octaves(X * 45, Y * 45, Z * 45, s + 91, many, 0.5), u = Math.atan2(Z - a, X + a) / (2 * Math.PI) + 1, v = 0.5 - Math.asin(clamp(Y + b, -1, 1)) / Math.PI, k = rock[within((v * mh) | 0, 0, mh - 1) * mw + (((u * mw) | 0) % mw)]; return k ? k : 3; }
+// The rock under each cell (under, if it is known). Rivers cover it with mud where they have been wide and slow
+export function stone(cells /*I*/, count /*i*/, every /*i*/, out /*B**/, z /*F*/, area /*F*/, big, pos /*F*/, s /*i*/, many /*i*/, rock /*B*/, mw /*i*/, mh /*i*/, under /*B*/, known /*i*/) {
+  for (let c = 0; c < count; c++) { const i = every ? c : cells[c]; if (z[i] <= 0) continue; if (area[i] > big && z[i] < 350) { out[i] = 8; continue; } out[i] = known ? under[i] : below(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2], s, many, rock, mw, mh); }
 }
 
 /* ---------- pictures ---------- */
@@ -354,6 +388,6 @@ export function paint(data /*B**/, V /*F**/, G /*F**/, X /*i*/, Y /*i*/, x0 /*i*
   }
 }
 
-export const LOOPS = [smooth, clamp, mix, within, hash, noise, noise3, octaves, rough, chance, sample, sampleB, softly, refine, reduce, smear, wander, start, add, above, pickF, pickB, putF, putB, theirs, nowhere, spots, put, flood, spill, wear, mudUp, drain, along, lakes, plug, cellAt, ball, layers, belt, age, extent, lay, bedrock, tally, bend, shelf, whole, lowLand, blend, heat, press, blowing, apart, lifting, links, through, raining, drag, knit, relax, streams, carry, snow, dome, gouge, moraine, unfold, bed, lean, koppen, four, weather, plants, stone, byte, green, grit, paint];
+export const LOOPS = [smooth, clamp, mix, within, hash, noise, noise3, octaves, rough, chance, sample, sampleB, softly, refine, reduce, smear, wander, start, add, above, pickF, pickB, putF, putB, theirs, nowhere, spots, put, flood, spill, wear, mudUp, drain, along, lakes, plug, cellAt, ball, layers, belt, age, extent, lay, bedrock, tally, bend, shelf, whole, lowLand, blend, heat, press, blowing, apart, lifting, links, through, raining, drag, knit, relax, streams, carry, snow, dome, gouge, moraine, length, lying, sprout, acrossOf, downOf, roughen, differ, below, grain, unfold, bed, lean, koppen, four, weather, plants, stone, byte, green, grit, paint];
 export const wake = async (module = null) => ready(module || await compile(), run, 96);
 export const run = learn(LOOPS); // run.flood(...) and so on: as WebAssembly once that is ready
