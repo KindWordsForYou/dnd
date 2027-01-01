@@ -24,7 +24,7 @@ Then open <http://localhost:8000>. There is no build step and nothing to install
 
 ## Nations
 
-Pick a view next to **Resources** (nations, peoples, faiths, ideas, wealth and trade, population, ruins and monsters, or woods and fields), or open **Nations** in the tools, and the workshop lets peoples live on the land for 1,000 to 5,000 years. Drag the timeline or press **Play** to watch. A click on a realm shows who they are, who rules them, what they believe, how its money stands, who it trades with, and the news that shaped them. Below that are a few families of the place, each with a story of its own. Faiths and ideas have cards too, with their founders, branches and courts. Closer up you see roads, and armies on the march. **Chronicle** lists all the news, with a search.
+Pick a view next to **Resources** (nations, peoples, faiths, ideas, wealth and trade, population, ruins and monsters, or woods and fields), or open **Nations** in the tools, and the workshop lets peoples live on the land for 1,000 to 5,000 years. Drag the timeline or press **Play** to watch. A click on a place or a realm opens one page with everything about it: people, faiths, court, money, trade, wars, towns and the news that shaped them. Every town has people of its own with a temper and a goal, and every village one or two. A few families of the place have a story as well. Faiths and ideas have cards too, with their founders, branches and courts. Closer up you see roads, and armies on the march. **Chronicle** lists all the news, with a search, and next to it are all nations, the prayers of the year and the villains.
 
 Nobody places a realm by hand, and no realm follows a script:
 
@@ -34,13 +34,14 @@ Nobody places a realm by hand, and no realm follows a script:
 4. `faiths.js` has the faiths: how they begin, spread, split, blend and sit at court. `causes.js` does the same for ideas of how to rule, with thinkers, risings and courts that copy one another. `economy.js` has the families of each province, the taxes and debts of realms, and the trade between them.
 5. `houses.js` has the ruling families and vassals, `society.js` slaves, great lords, guilds and rights, `culture.js` great buildings, academies, books and borrowed words, `seas.js` fleets and pirates, `moves.js` refugees and peoples on the move, and `nature.js` forests, soil and the climate of the centuries.
 6. `haunts.js` turns what is left behind into ruins, lost mines and lairs, and sends monsters and heroes there.
-7. `families.js` brings single families to life where you click. They follow the numbers of the history and don't slow it down.
+7. `cast.js` has the characters, `villains.js` those who want the world, `woes.js` disasters, and `prayers.js` what people ask the gods for.
+8. `families.js` brings single families to life where you click. They follow the numbers of the history and don't slow it down.
 
 Rulers, prophets, droughts, plagues and inventions come by chance. The same world and the same number under **Another history** always give the same history. Sliders set the years, how warlike the world is, and how much magic and how many monsters it has. With Magic and Monsters at 0, Humans only and no gods, nothing supernatural is left. Gods can be switched off, and so can every species but humans.
 
-You can step in: pick a year, click a place and found a realm, start a war, send a prophet or wake a dragon (`acts.js`). What came before stays the same.
+You can step in (`acts.js`): click a place and start a war, arrange a marriage, set the taxes, send somebody, bring a necromancer or an earthquake. Or play the gods: under **Prayers** people ask for help, and you grant it, stay silent, send a sign or punish them. Plan as much as you like, then let 25 years pass. What came before stays the same.
 
-`NATIONS.md` has the research, the rules and how the results compare with the Earth. 3,000 years take 5 to 6 seconds in the background, and the map can be used meanwhile.
+`NATIONS.md` has the research, the rules and how the results compare with the Earth. 3,000 years take 7 to 8 seconds in the background, and the map can be used meanwhile.
 
 ## How close it is to the Earth
 

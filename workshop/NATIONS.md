@@ -102,7 +102,17 @@ The first part is what the sources say. The rest is what `land.js`, `people.js`,
 
 **Ruins and monsters** (`haunts.js`). Dead cities, mines dug too deep, tombs, battlefields, forsaken temples and pirate havens stay on the map with the reason why they are there. Monsters that suit the land move in after a few decades. Dragons age. The strong ones raid towns, and people set out against them. Some win a throne that way. A click on a place shows who lives there, the way in, its dangers and what can be found.
 
-**Stepping in** (`acts.js`). Pick a year and click a place to found a realm, start a war or make peace, send a prophet, an idea, a great ruler, a plague, a drought or a dragon. Everything before that year stays as it was, and everything after it is told again. What you did is kept in the link and the world file, and can be taken back.
+**Characters** (`cast.js`). Towns over 2,000 people and capitals have two to seven people who count: whoever runs the place, a captain, a priest, a merchant, a scholar, somebody in the shadows. Each has one of 12 tempers, an ability and one of 16 goals, and acts on it every few years. They build, feed the poor, steal, preach, start risings, take thrones, fall out and have each other killed. Who likes whom follows from temper, goal and faith. Rulers have a temper and a plan as well, and that decides their wars, taxes and buildings. Villages have one or two people who are worked out when you click. They act too, but leave few traces.
+
+**Villains** (`villains.js`). A necromancer, warlord, cult leader, vampire lord, demon lord, archmage or bandit king hides near a town and gathers followers. After about 15 years they take the town and the country around it, and then conquer. Once they hold more than 22 provinces, the neighbors unite against them. Sometimes a hero kills them, and that can happen before they have begun. Some turn up by themselves, about one in 400 to 600 years with the standard settings. The ones you place start stronger.
+
+**Disasters** (`woes.js`). Earthquakes, floods, eruptions, great fires, storms, years without summer, locusts and falling stars, in three strengths. They kill people, break towns and harvests, and leave anger behind.
+
+**Prayers** (`prayers.js`). Every picture of the timeline carries up to 24 prayers from people in need: rain, bread, peace, victory, help against a villain or a beast, freedom, justice, an heir. You can grant them, stay silent, send a sign or punish. Each place has a belief, and your answers change it. Belief decides who still prays, how pious a people becomes, and how well it bears a ruler.
+
+**Stepping in** (`acts.js`). Click a place, a person or a villain and plan what should happen: more than 50 deeds, from a marriage, a tax or a closed market to a falling star. Plan several, then let 25 years pass. Everything before stays as it was. At the end of what has been told, the worker goes on from where it waits, which takes about a fifth of a second. Earlier in the timeline it has to tell the history again from the start. Both ways give exactly the same history. Up to 150 deeds are kept in the link and the world file, and each can be taken back.
+
+**The overview** (`sheet.js`). A click opens everything about a place or a nation at once: people, faiths, how they live, money, trade partners, wars and treaties, court, towns and buildings.
 
 **A world without magic.** Set Magic and Monsters to 0, choose Humans only and switch the gods off. Ruins, tombs and lost mines are still there, with nothing supernatural in them.
 
@@ -132,16 +142,16 @@ Eight worlds after 3,000 years, with the standard settings:
 
 | | Workshop | Earth |
 |---|---|---|
-| People | 246 to 444 million, 392 on average | 425 to 540 million in 1500 ([estimates](https://pi.math.cornell.edu/~web171/statsRfun/whencedata/mirror/census_pophist.html)) |
-| People in towns over 10,000 | 6 to 9% in the worlds I looked at | China 4 to 5%, Europe 3% in 800 and 15% in 1800 |
-| Largest realm at that time | 4 to 25% of the land | Ming China about 4%, the Mongols 16% at their peak |
-| Years a large realm lasts, median | 280 to 405 | about 220 on average |
+| People | 328 to 559 million, 469 on average | 425 to 540 million in 1500 ([estimates](https://pi.math.cornell.edu/~web171/statsRfun/whencedata/mirror/census_pophist.html)) |
+| People in towns over 10,000 | 7 to 10% in the four worlds I looked at, after 2,800 years | China 4 to 5%, Europe 3% in 800 and 15% in 1800 |
+| Largest realm at that time | 4 to 33% of the land | Ming China about 4%, the Mongols 16% at their peak |
+| Years a large realm lasts, median | 250 to 565 | about 220 on average |
 | Years a ruler rules, median | 20 | no figure looked up |
-| Slaves | 9 to 16% of the people | no figure for the whole world found |
-| Printing first known | year 1,756 to 2,871 | more than 3,000 years after the first states |
-| Two worlds meet | in 3 of 8 | 1492 |
+| Slaves | 8 to 14% of the people | no figure for the whole world found |
+| Printing first known | year 2,136 to 2,926 | more than 3,000 years after the first states |
+| Two worlds meet | in 6 of 8 | 1492 |
 
-What is off: large realms last longer than on Earth. The capital of a very large realm can grow past two million. Forests shrink less than they did in Europe. Few ruins belong to old faiths, because faiths rarely die out.
+What is off: large realms last longer than on Earth, and too many people live in towns. The capital of a very large realm can grow past two million. Forests shrink less than they did in Europe. Few ruins belong to old faiths, because faiths rarely die out.
 
 Tested as well: bronze is common near tin and all but missing 2,500 km from it. Herders are more warlike than farmers. Irrigated lands have more rank, and harsh lands stricter rules. Gods who judge are more common in harsh lands in all five worlds I checked, from 26% against 24% in the weakest case to 32% against 17% in the strongest.
 
@@ -149,5 +159,5 @@ Tested as well: bronze is common near tin and all but missing 2,500 km from it. 
 
 - Prices for each single good. Each province has one price level, for bread.
 - Ordinary families that matter to history. Heroes and founders of houses come from families, but the 60 you can click follow history and don't make it.
-- Parties of more than one hero, and villains who aren't rulers.
+- Parties of more than one hero.
 - Dungeon maps. A place has levels, dangers and treasure as text only.

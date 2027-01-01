@@ -9,7 +9,7 @@ export function seasOf(W) {
 
   function build(all) { // counted now and then
     for (const s of all) s.yard = s.wood = s.shore = 0; for (const p of coast) { const s = lord(p); if (!s) continue; s.shore++; if (craft[p] & bit.SAIL) s.yard += town[p] + 0.04 * pop[p]; s.wood += W.timber(p); }
-    for (const s of all) { const want = (s.yard * (0.35 + 0.65 * Math.min(1, (3 * s.wood) / (s.shore + 1))) * (s.craft & bit.OCEAN ? 1.5 : 1) * (s.craft & bit.GUNS ? 1.4 : 1) * (s.idea === MERCHANTS ? 1.8 : s.idea === HERMIT ? 0.2 : 1) * (0.5 + 0.5 * Math.min(1.5, s.gold / (s.take + 1))) * (0.6 + 0.8 * Math.min(1, (12 * s.shore) / (s.n * 4 + 1)))) ** 0.8; s.fleet += 0.45 * (want - s.fleet); if (s.block && W.year > s.block) s.block = 0; }
+    for (const s of all) { const want = Math.max(0, s.yard * (0.35 + 0.65 * Math.min(1, (3 * s.wood) / (s.shore + 1))) * (s.craft & bit.OCEAN ? 1.5 : 1) * (s.craft & bit.GUNS ? 1.4 : 1) * (s.idea === MERCHANTS ? 1.8 : s.idea === HERMIT ? 0.2 : 1) * (0.5 + 0.5 * Math.min(1.5, s.gold / (s.take + 1))) * (0.6 + 0.8 * Math.min(1, (12 * s.shore) / (s.n * 4 + 1)))) ** 0.8; s.fleet += 0.45 * (want - s.fleet); if (s.block && W.year > s.block) s.block = 0; }
   }
   const edge = (s, t) => (s.fleet + 0.5) / (s.fleet + t.fleet + 1); // how the sea between two realms is shared, 0 to 1
   // Two fleets meet

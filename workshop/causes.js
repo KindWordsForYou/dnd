@@ -19,7 +19,7 @@ export function causesOf(W) {
 
   function adopt(s, j, why, extra = {}) {
     if (j === s.school) return; const old = s.name, was = s.school; s.school = j; s.idea = J[j].kind; s.heard.add(j); s.ideas.push([Math.round(W.year), j]); W.mind(s, 0.7); W.rename(s); for (const p of s.prov) if (cause[p] === j) heat[p] *= 0.4;
-    if (s.n > 18) say('idea', extra.weight || (s.n > 160 ? 3 : s.n > 60 ? 2 : 1), s.seat, `${cap(/^(the|The) /.test(old) ? old : `the ${old}`)} ${J[was].kind === J[j].kind ? `takes up ${called(j)}, another reading of ${IDEAS[J[j].kind].name.toLowerCase()},` : `turns ${J[was].kind === ELDERS || extra.short ? '' : `from ${called(was)} `}to ${told(j)}`} ${why}${s.name !== old ? `, and becomes the ${s.name}` : ''}.`, [s.id, ...(extra.who || [])], { j: [j, was] });
+    if (s.n > 18) say('idea', extra.weight || (s.n > 160 ? 3 : s.n > 60 ? 2 : 1), s.seat, `${cap(/^(the|The) /.test(old) ? old : `the ${old}`)} ${J[was].kind === J[j].kind ? `takes up ${called(j)}, another reading of ${IDEAS[J[j].kind].name.toLowerCase()},` : `turns ${J[was].kind === ELDERS || extra.short ? '' : `from ${called(was)} `}to ${told(j)}`} ${why}${s.name !== old ? `, and becomes the ${s.name}` : ''}.`, [s.id, ...(extra.who || [])], { j: [j, was], ...extra.about });
   }
   // A ruler or a council looks for another way: what suits the people, what they ask for, what strong neighbors live by, and what the hour needs. Only what they have heard of
   function turn(s, why, near = [], shake = 0.3) {

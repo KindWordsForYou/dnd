@@ -74,7 +74,9 @@ export function hauntsOf(W) {
       else if (lead) { const t = W.realm(p, null, undefined, { name: who, from }); W.alive.push(t); t.prov = [p]; t.bond = 0.95; say('people', 2, p, `${text} The villages around choose the hero as their ruler.`, [t.id]); } else if (g.cr >= 5) say('people', g.cr >= 15 ? 2 : 1, p, text, s ? [s.id] : []); }
     else { q.log.push([Math.round(W.year), `${who}, from ${from}, went in and never came out.`]); q.fresh = true; if (g.cr >= 13) say('people', 1, p, `${who}, from ${from} near ${placeName(p)}, sets out against ${what} and is not seen again.`, s ? [s.id] : []); }
   }
-  return { watch, dig, wake, bury, field, creep, raid, danger, dead, lairs, guest, land };
+  // Whatever hunts near p is gone. Says whether there was anything
+  const rid = (p) => { let best = null, d = 600; for (const q of Q) if (now(q)) { const x = W.far(p, q.p); if (x < d) { d = x; best = q; } } if (!best) return false; leave(best); best.log.push([Math.round(W.year), 'A stranger killed what lived here and asked for nothing.']); danger[best.p] = danger[p] = 0; if (best.kind === 'lair') { close(best, 'A stranger killed what lived here.'); lairs.splice(lairs.indexOf(best), 1); } return true; };
+  return { rid, watch, dig, wake, bury, field, creep, raid, danger, dead, lairs, guest, land };
 }
 
 /* ---------- a place, told ---------- */
