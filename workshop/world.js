@@ -147,6 +147,7 @@ const places = (W) => { const { w, h } = W.g, f = frame(W), a = new Float32Array
 // coarser one around it and lies on a fixed lattice: the same place always looks the same, whichever way one came
 export const WIDTHS = [0, 10_000, 4000, 1600, 640, 250]; // km
 export function tile(level, lat, lon) { const width = WIDTHS[level], step = (width * 0.25) / 111.2, rows = Math.round(180 / step), j = clamp(Math.round(((lat + 90) / 180) * rows), 0, rows), la = (j / rows) * 180 - 90, n = Math.max(1, Math.round((360 * Math.cos((la * Math.PI) / 180)) / step)), i = ((Math.round((lon / 360) * n) % n) + n) % n; return { level, lat: la, lon: (i / n) * 360, width, key: `${level}/${j}/${i}` }; }
+export const tileOf = (key) => { const [level, j, i] = key.split('/').map(Number), step = (WIDTHS[level] * 0.25) / 111.2, la = (j / Math.round(180 / step)) * 180 - 90, n = Math.max(1, Math.round((360 * Math.cos((la * Math.PI) / 180)) / step)); return { level, lat: la, lon: (i / n) * 360, width: WIDTHS[level], key }; };
 export const above = (t) => (t.level > 1 ? tile(t.level - 1, t.lat, t.lon) : null);
 export const RATIO = 0.625;
 

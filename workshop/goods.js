@@ -8,6 +8,7 @@ import { B } from './climate.js';
 export const GOODS = [
   { name: 'Iron', mark: 'Fe', color: '#a5492f' }, { name: 'Copper', mark: 'Cu', color: '#c9772c' }, { name: 'Tin', mark: 'Sn', color: '#6f8fa6' }, { name: 'Lead and silver', mark: 'Ag', color: '#8b8f9c' }, { name: 'Gold', mark: 'Au', color: '#c79a12' },
   { name: 'Coal', mark: 'C', color: '#2c2a2e' }, { name: 'Oil and gas', mark: 'O', color: '#51306b' }, { name: 'Salt', mark: 'Sa', color: '#e9e4da', dark: true }, { name: 'Gems', mark: 'Ge', color: '#1f7f86' }, { name: 'Marble', mark: 'Ma', color: '#c9bfcf', dark: true }, { name: 'Sulfur', mark: 'S', color: '#d6c21e', dark: true }, { name: 'Bauxite', mark: 'Al', color: '#b56a5a' },
+  { name: 'Mithral', mark: 'Mi', color: '#4fb3c9' }, { name: 'Adamantine', mark: 'Ad', color: '#2f4a3a' }, // these two belong to the worlds of the game
 ];
 const G = Object.fromEntries(GOODS.map((g, i) => [g.name, i])), GRANITE = 1, SLATE = 2, SAND = 3, LIME = 4, SHALE = 5, BASALT = 6, LAVA = 7, MUD = 8;
 const bed = (r) => r === SAND || r === LIME || r === SHALE || r === MUD; // laid down in water, and not cooked since
@@ -36,6 +37,8 @@ const WAYS = [
   { good: 'Marble', most: 90, size: [0.05, 0.8], rich: 0.9, why: 'Limestone, pressed and heated under mountains', fit: (c) => (c.rock === LIME ? 1 : c.rock === SLATE ? 0.25 : 0) * smooth(0.2, 1.2, c.fold) },
   { good: 'Sulfur', most: 70, size: [0.05, 0.7], rich: 0.6, why: 'Yellow crusts around volcanic vents', fit: (c) => smooth(500, 1100, c.volc) },
   { good: 'Bauxite', most: 80, size: [0.1, 1], rich: 1.4, why: 'Rain and heat washed all but the aluminum out of flat old land', fit: (c) => (c.bio === B['Tropical rainforest'] || c.bio === B.Savanna || c.bio === B['Dry forest'] ? 1 : 0) * (c.high > 40 && c.high < 900 && c.flat ? 1 : 0) * (c.old > 0.5 || c.rock === GRANITE || c.rock === BASALT ? 1 : 0.2) },
+  { good: 'Mithral', most: 16, size: [0.08, 1], rich: 3, why: 'True silver, pressed up from the roots of the highest mountains, where two continents met', fit: (c) => smooth(1.2, 4, c.clash) * smooth(500, 2200, c.high) * (c.rock === GRANITE || c.rock === SLATE ? 1 : 0.25) },
+  { good: 'Adamantine', most: 12, size: [0.08, 1], rich: 0.8, why: 'A star fell here in the first ages, and its metal still lies in the worn-down crater', fit: (c) => (c.high > 0 ? 0.05 + smooth(0.4, 1, c.old) : 0) },
 ];
 export const WHY = [...WAYS.map((w) => w.why), 'Gold in the gravel, washed down from the mountains upstream', 'Tin in the gravel, washed down from the granite upstream'];
 

@@ -3,6 +3,7 @@ import { BIOMES, KOPPEN } from './climate.js';
 import { mountView } from './view.js';
 import { GOODS, WHY, TREES } from './goods.js';
 import * as files from './files.js';
+import { mountNations, writeActs, readActs } from './nations.js';
 
 // The workshop's page. It stands alone: it knows nothing of the campaign app, and only pictures and world files leave it.
 
@@ -11,9 +12,14 @@ const canvas = $('#world'), narrow = matchMedia('(max-width: 640px)'), FIELDS = 
 let brush = '', ready = false, colors = null, settings = null, growing = false;
 const say = (text, at = null) => { $('#busy').hidden = !text; if (!text) return; $('#busy span').textContent = text; $('#busy i').hidden = at === null; if (at !== null) $('#busy i').style.setProperty('--at', at); };
 
+const note = (text) => { const el = $('#note'); el.textContent = text; el.hidden = false; clearTimeout(note.t); note.t = setTimeout(() => { el.hidden = true; }, 12_000); };
+
 let timer = 0, view = null;
 try { view = mountView(canvas, () => { if (view) changed(); }); } catch (e) { console.error(e); }
 if (!view) say('This browser can\'t draw in 3D (WebGL 2), and the workshop needs it.');
+
+const nations = view && mountNations({ view, note: (t) => note(t), save: (...x) => save(...x), reduced: matchMedia('(prefers-reduced-motion: reduce)').matches, ask: (n) => worker.postMessage({ do: 'lands', ask: n }), told: () => { legend(); if (ready) link(); } });
+if (nations) nations.free = () => ready && !growing && !stroke;
 
 /* ---------- settings ---------- */
 
@@ -52,20 +58,23 @@ function finds() {
   legend();
 }
 const amount = (s) => (s > 0.85 ? 'one of the richest in the world' : s > 0.5 ? 'very large' : s > 0.25 ? 'large' : s > 0.1 ? 'medium' : 'small');
-function arrive(d) { view.take(d);  if (d.sky) { air = d.sky; streams(); } if (d.kind === 'planet') { ready = true; if (growing) performance.measure('grow', 'grow'); if (growing) { growing = false; lock(false); $('#undo').disabled = !canUndo; if (goal) { view.look(...goal); goal = null; } else view.face(d.face, true); say(''); } } finds(); changed(); }
+function arrive(d) { view.take(d);  if (d.sky) { air = d.sky; streams(); } if (d.kind === 'planet') { ready = true; if (growing) performance.measure('grow', 'grow'); if (growing) { growing = false; lock(false); $('#undo').disabled = !canUndo; if (goal) { view.look(...goal); goal = null; } else view.face(d.face, true); say(''); nations.ready(); } } finds(); changed(); }
 let canUndo = false, goal = null; // where the link says to look
 if (worker) worker.onmessage = ({ data: d }) => {
   if (d.film) { reel.push(d); if (!playing) { playing = performance.now(); requestAnimationFrame(play); } return; }
   if (d.tile) { if (growing) performance.measure('made', { start: 'grow', detail: d.times }); if (slow) return; if (d.kind === 'planet') cutFilm(); arrive(d); return; }
   if (d.replayed) { over = true; if (!playing) rewound(); return; }
+  if (d.lands) return nations.lands(d); if (d.chart) { view.chart(d.chart).then((b) => { save(b, `nations-${settings.seed}.png`); say(''); }); return; }
   if (d.ores) { ores = d.ores; finds(); return; } if (d.sharp) return view.sharpen(d); if (d.dabbed) return view.dabbed(d);
   if (d.undo !== undefined) { canUndo = d.undo; if (!growing) $('#undo').disabled = !canUndo; } if (d.colors) colors = d.colors; if (d.finer) say('Adding detail');
-  if (d.rest && !growing) { say(''); changed(); } if (d.whole) { save(d.whole, `world-${settings.seed}.png`); say(''); } if (d.file) writeFile(d.file);
+  if (d.rest && !growing) { say(''); changed(); } if (d.whole) { save(d.whole, `world-${settings.seed}.png`); say(''); } if (d.file) writeFile(d.file); if (d.redrawn) note('This world was saved by another browser or an older workshop. Its land comes from a rough copy, so small things and its history may differ.');
   if (d.error) { cutFilm(); slow = false; lock(false); view.free(); say('That didn\'t work. Try other settings.'); console.error(d.error); }
 };
 if (worker) worker.onerror = (e) => { lock(false); say('This browser is too old for the workshop.'); console.error(e.message); };
-function begin(o, message) { settings = o; ready = false; slow = false; air = null; ores = []; view.flow(null); view.signs(null); $('#finds').hidden = true; cutFilm(); clearTimeout(timer); lock(true); view.clear(); link(); performance.mark('grow'); say('The plates drift', 0); worker.postMessage(message); worker.postMessage({ do: 'view', chain: [], have: {}, style: $('#style').value }); }
-const link = () => { const [lat, lon, km] = view.where; history.replaceState(null, '', `#${new URLSearchParams([...Object.keys(FIELDS).map((k) => [k, settings[k]]), ...(ready && km < 9000 ? [['at', `${lat.toFixed(3)},${lon.toFixed(3)},${Math.round(km)}`]] : []), ...(view.globe ? [] : [['view', 'map']])])}`); };
+function begin(o, message) { settings = o; ready = false; slow = false; air = null; ores = []; view.flow(null); view.signs(null); $('#finds').hidden = true; nations.clear(); cutFilm(); clearTimeout(timer); lock(true); view.clear(); link(); performance.mark('grow'); say('The plates drift', 0); worker.postMessage(message); worker.postMessage({ do: 'view', chain: [], have: {}, style: $('#style').value }); }
+const link = () => { const [lat, lon, km] = view.where; history.replaceState(null, '', `#${new URLSearchParams([...Object.keys(FIELDS).map((k) => [k, settings[k]]), ...(ready && km < 9000 ? [['at', `${lat.toFixed(3)},${lon.toFixed(3)},${Math.round(km)}`]] : []), ...(view.globe ? [] : [['view', 'map']]), ...past()])}`); };
+const past = () => { const k = nations.keep; return k ? [['past', [k.layer, k.plan.seed, k.plan.years, k.plan.magic, k.plan.strife, k.plan.gods ? 1 : 0, k.plan.folk, k.year ?? '', k.plan.wild, writeActs(k.plan.acts)].join(',')]] : []; }; // a history is as good as its settings, so a link can carry it
+const fromLink = (t) => { const [layer, seed, years, magic, strife, gods, folk, year, wild, acts] = (t || '').split(','); return layer ? { layer, year: year ? Number(year) : null, plan: { seed, years, magic, strife, gods, folk, wild: wild || undefined, acts: readActs(acts) } } : null; };
 const grow = (o) => begin(o, { do: 'grow', settings: o });
 
 let sent = '';
@@ -83,14 +92,14 @@ const spot = (ev) => { const b = canvas.getBoundingClientRect(); return [ev.clie
 const reach = () => (Number($('#size').value) / 100) * view.kmPerPixel * Math.min(innerWidth, innerHeight); // the brush's radius in km
 function ring(x, y) { const r = $('#ring'); r.hidden = !brush || !ready; if (r.hidden) return; const s = (Number($('#size').value) / 50) * Math.min(innerWidth, innerHeight); Object.assign(r.style, { width: `${s}px`, height: `${s}px`, left: `${x}px`, top: `${y}px` }); }
 function touch(x, y) { const c = view.pick(x, y); if (c) worker.postMessage({ do: 'dab', key: stroke.key, kind: brush, r: stroke.r, f: Number($('#force').value), seed: stroke.seed, c, style: $('#style').value }); }
-function done() { if (!stroke) return; stroke = null; worker.postMessage({ do: 'lift' }); again(); }
+function done() { if (!stroke) return; stroke = null; worker.postMessage({ do: 'lift' }); nations.changed(); again(); }
 
 if (view) {
   canvas.addEventListener('contextmenu', (ev) => ev.preventDefault());
   canvas.addEventListener('pointerdown', (ev) => {
     if (ev.button > 2) return; canvas.setPointerCapture(ev.pointerId); const p = spot(ev); down.set(ev.pointerId, p); $('#spot').hidden = true;
     if (down.size > 1) { if (stroke) { done(); worker.postMessage({ do: 'undo' }); } grip = null; return; } // a second finger: it is a zoom after all
-    if (brush && ready && ev.button === 0 && !ev.shiftKey) { const c = view.pick(...p), at = c && view.probe(c); if (!at) return; stroke = { x: p[0], y: p[1], key: at.key, r: reach(), seed: Math.floor(Math.random() * 1e6) }; touch(...p); return; }
+    if (brush && ready && ev.button === 0 && !ev.shiftKey) { const c = view.pick(...p), at = c && view.probe(c); if (!at) return; stroke = { x: p[0], y: p[1], key: at.key, r: Math.round(reach() * 100) / 100, seed: Math.floor(Math.random() * 1e6) }; touch(...p); return; }
     grip = ev.button === 2 ? { lean: view.tilt, turn: view.cam.turn, p } : { v: view.pick(...p), from: p };
   });
   canvas.addEventListener('pointermove', (ev) => {
@@ -101,7 +110,7 @@ if (view) {
     else if (grip?.v && !view.follow(grip.v, ...p)) { view.pan(p[0] - was[0], p[1] - was[1]); } else if (!grip?.v) view.pan(p[0] - was[0], p[1] - was[1]);
     view.ask(); if (!stroke) changed(); down.set(ev.pointerId, p);
   });
-  for (const t of ['pointerup', 'pointercancel']) canvas.addEventListener(t, (ev) => { const p = spot(ev), from = grip?.from; if (t === 'pointerup' && ev.pointerType !== 'mouse' && from && down.size === 1 && Math.hypot(p[0] - from[0], p[1] - from[1]) < 8) tell(p); down.delete(ev.pointerId); done(); const rest = [...down.values()][0]; grip = rest ? { v: view.pick(...rest) } : null; });
+  for (const t of ['pointerup', 'pointercancel']) canvas.addEventListener(t, (ev) => { const p = spot(ev), from = grip?.from; const tap = t === 'pointerup' && from && down.size === 1 && Math.hypot(p[0] - from[0], p[1] - from[1]) < (ev.pointerType === 'mouse' ? 4 : 8); if (tap && ev.pointerType !== 'mouse') tell(p); if (tap && nations.on && ready && !brush) { const v = view.pick(...p); if (v && !view.sign(...p)) nations.click(v); } down.delete(ev.pointerId); done(); const rest = [...down.values()][0]; grip = rest ? { v: view.pick(...rest) } : null; });
   canvas.addEventListener('pointerleave', () => { $('#ring').hidden = $('#spot').hidden = true; });
   canvas.addEventListener('wheel', (ev) => { ev.preventDefault(); view.zoom(Math.exp(ev.deltaY * (ev.deltaMode ? 0.05 : 0.0014)), ...spot(ev)); }, { passive: false });
   canvas.addEventListener('dblclick', (ev) => { if (!brush) view.zoom(0.5, ...spot(ev)); });
@@ -110,7 +119,7 @@ if (view) {
 
 function tell(p) { // what is under the pointer
   const el = $('#spot'), v = ready && !growing && view.pick(...p), q = v && view.probe(v); el.hidden = !q; if (!q) return;
-  const d = view.sign(...p), style = $('#style').value; if (d) { el.textContent = `${d.name}, ${amount(d.size)}. ${WHY[d.way]}.`; return; }
+  const d = view.sign(...p), style = $('#style').value; if (d) { el.textContent = `${d.name}, ${amount(d.size)}. ${WHY[d.way]}.`; return; } const who = nations.at(v); if (who) { el.textContent = who; return; }
   if (style === 'soil' && q.soil !== undefined) { const n = q.soil; el.textContent = q.z > 0 ? `${n > 80 ? 'Black, deep soil: the best farmland' : n > 60 ? 'Good farmland' : n > 40 ? 'Fair farmland' : n > 20 ? 'Poor soil, good for grazing' : 'Hardly anything grows for people'}${ROCKS[q.rock] ? `, on ${ROCKS[q.rock].toLowerCase()}` : ''}` : n > 60 ? 'Rich fishing grounds' : n > 30 ? 'Good fishing' : 'Few fish'; return; }
   if (style === 'wood' && q.wood !== undefined && q.z > 0) { const t = TREES[BIOMES[q.bio]]; el.textContent = t && q.wood > 1 ? `${t[0].toUpperCase() + t.slice(1)}, about ${Math.round((q.wood * 4) / 10) * 10} m³ of wood per hectare` : 'No timber'; return; }
   el.textContent = q.z > 0 ? `${BIOMES[q.bio] === 'Sea' ? 'New land' : BIOMES[q.bio]}, ${Math.round(q.z).toLocaleString('en-US')} m, ${q.temp} °C, ${q.rain.toLocaleString('en-US')} mm rain${ROCKS[q.rock] ? `, ${ROCKS[q.rock].toLowerCase()}` : ''}` : `Sea, ${Math.round(-q.z).toLocaleString('en-US')} m deep, ${q.temp} °C`;
@@ -125,8 +134,9 @@ function legend() {
   if (colors && T?.used) { if (style === 'biomes') rows = T.used.map((i) => BIOMES[i]).filter((b) => b && b !== 'Sea').map((b) => [colors.biomes[b], b]); if (style === 'climate') rows = T.used.map((i) => KOPPEN[i]).filter(Boolean).sort().map((k) => [colors.climate[k], `${k}, ${CLIMATES[k[0]].toLowerCase()}`]); if (style === 'rock') rows = T.used.filter(Boolean).map((i) => [colors.rock[i], ROCKS[i]]); }
   if (style === 'height') rows = [['#608e60', 'Lowland'], ['#cec484', '600 m'], ['#ba9060', '1,500 m'], ['#907062', '2,800 m'], ['#ffffff', '6,000 m']]; if (style === 'rain') rows = [['#e8d0a0', 'None'], ['#a2be7a', '600 mm a year'], ['#549a8a', '1,200 mm'], ['#286096', '2,200 mm']]; if (style === 'warmth') rows = [['#96b4d6', '−12 °C'], ['#92bca0', '2 °C'], ['#e2ce74', '14 °C'], ['#dc8442', '24 °C'], ['#a42c28', '32 °C']];
   if (style === 'soil') rows = [['#cebca0', 'Barren'], ['#daca82', 'Poor soil'], ['#a8b64a', 'Fair'], ['#5c8e36', 'Good'], ['#2a5c20', 'Best farmland'], ['#0a6078', 'Rich fishing']]; if (style === 'wood') rows = [['#ded0ac', 'No timber'], ['#c4c482', '60 m³ per hectare'], ['#789e52', '140 m³'], ['#3a743a', '240 m³'], ['#103a2c', '500 m³']];
+  if (nations.layer) rows = nations.legend();
   if ($('#flow').value === 'sea' && air) rows = [...rows, ['#ff804d', 'Warm current'], ['#59adff', 'Cold current']];
-  const f = $('#finds'); el.classList.toggle('up', !f.hidden); if (!f.hidden) el.style.setProperty('--up', `${innerHeight - f.getBoundingClientRect().top + 8}px`);
+  const f = [$('#finds'), $('#time')].filter((x) => !x.hidden).sort((x, y) => x.getBoundingClientRect().top - y.getBoundingClientRect().top)[0]; el.classList.toggle('up', !!f); if (f) el.style.setProperty('--up', `${innerHeight - f.getBoundingClientRect().top + 8}px`);
   el.hidden = !rows.length || !ready; el.replaceChildren(...rows.map(([c, t]) => { const s = document.createElement('span'), i = document.createElement('i'); i.style.background = c; s.append(i, t); return s; }));
 }
 
@@ -142,29 +152,30 @@ if (view) {
   $('#grow').onclick = () => grow(read());
   $('#fresh').onclick = () => { $('#seed').value = random(); grow(read()); };
   $('#watch').onclick = () => { if (!ready || growing) return; lock(true); clearTimeout(timer); view.all(); view.clear(); slow = true; over = false; say('The plates drift', 0); worker.postMessage({ do: 'watch' }); };
-  $('#weather').onclick = () => { if (!ready) return; lock(true); view.clear(); ready = false; clearTimeout(timer); say('Rivers wear the land down', 0); worker.postMessage({ do: 'weather', years: Number($('#age').value) }); sent = ''; worker.postMessage({ do: 'view', chain: [], have: {}, style: $('#style').value }); };
-  $('#undo').onclick = () => { if (growing || !canUndo) return; worker.postMessage({ do: 'undo' }); say('Going back'); again(); };
+  $('#weather').onclick = () => { if (!ready) return; lock(true); view.clear(); nations.clear(true); ready = false; clearTimeout(timer); say('Rivers wear the land down', 0); worker.postMessage({ do: 'weather', years: Number($('#age').value) }); sent = ''; worker.postMessage({ do: 'view', chain: [], have: {}, style: $('#style').value }); };
+  $('#undo').onclick = () => { if (growing || !canUndo) return; worker.postMessage({ do: 'undo' }); nations.changed(); say('Going back'); again(); };
   $('#age').oninput = (ev) => { $('#yearsout').textContent = ev.target.value; };
   $('#style').onchange = () => { if (ready) { say('Drawing'); again(); } streams(); };
   $('#flow').onchange = streams;
   $('#goods').onclick = (ev) => { const on = ev.target.getAttribute('aria-pressed') !== 'true'; press([ev.target], () => on); finds(); };
   $('#tall').oninput = (ev) => view.tall(Number(ev.target.value));
   const aside = () => view.shift($('#side').hidden || narrow.matches ? 0 : 288 / innerWidth); aside(); addEventListener('resize', aside); // the middle of what the panel leaves free
-  $('#panel').onclick = (ev) => { const s = $('#side'); s.hidden = !s.hidden; ev.target.setAttribute('aria-expanded', String(!s.hidden)); aside(); };
+  $('#panel').onclick = (ev) => { const s = $('#side'); s.hidden = !s.hidden; ev.target.setAttribute('aria-expanded', String(!s.hidden)); aside(); legend(); };
   $('#mode').onclick = (ev) => { const m = ev.target.dataset.mode; if (!m) return; view.mode(m === 'globe'); press($('#mode').children, (b) => b === ev.target); };
   $('#tilt').onclick = (ev) => { const on = view.tilt < 0.05; if (on) $('#tallbox').open = true; view.lean(on ? 0.95 : 0, on ? view.cam.turn : 0); press([ev.target], () => on); };
   $('#brush').onclick = (ev) => { const b = ev.target.dataset.brush; if (b === undefined) return; brush = b; canvas.classList.toggle('brush', !!b); press($('#brush').children, (x) => x === ev.target); };
   $('.zoom').onclick = (ev) => { const z = ev.target.dataset.zoom; if (z === 'all') view.all(); else if (z) view.glide(z === 'in' ? 0.55 : 1.8); };
   $('#saveview').onclick = async () => { save(await view.shot(), `world-${settings.seed}-view.png`); };
   $('#savepic').onclick = () => { say('Drawing the whole map'); worker.postMessage({ do: 'whole', style: $('#style').value }); };
-  $('#savefile').onclick = () => worker.postMessage({ do: 'file' });
+  $('#savefile').onclick = () => worker.postMessage({ do: 'file', nations: nations.keep });
+  $('#savenations').onclick = () => { if (!ready || growing) return; if (!nations.on) { note('Show the nations first.'); return; } say('Drawing the whole map'); worker.postMessage({ do: 'whole', style: $('#style').value, past: true }); };
   $('#open').onchange = async (ev) => {
     const file = ev.target.files[0]; ev.target.value = ''; if (!file || growing) return;
-    try { const d = await files.read(await file.text()), o = tame(d.settings); if (growing) return; show(o); begin(o, { do: 'load', ...d, settings: o }); } catch { say('That isn\'t a world file from this workshop.'); }
+    try { const d = await files.read(await file.text()), o = tame(d.settings); if (growing) return; show(o); nations.later(d.nations); begin(o, { do: 'load', ...d, settings: o }); } catch { say('That isn\'t a world file from this workshop.'); }
   };
   document.addEventListener('keydown', (ev) => { if ((ev.ctrlKey || ev.metaKey) && ev.key === 'z' && !ev.target.matches('input:not([type=range])')) { ev.preventDefault(); $('#undo').click(); } if (ev.target.matches('label.btn') && (ev.key === 'Enter' || ev.key === ' ')) { ev.preventDefault(); ev.target.querySelector('input').click(); } });
   if (narrow.matches) $('#panel').click();
   { const q = new URLSearchParams(location.hash.slice(1)), at = q.get('at')?.split(',').map(Number); if (at?.length === 3 && at.every(Number.isFinite)) goal = at; if (q.get('view') === 'map') $('[data-mode=map]').click(); }
   if (new URLSearchParams(location.search).has('app')) $('#home').hidden = false; // opened from the app next to it
-  view.fit(); const start = fromUrl(); show(start); grow(start);
+  view.fit(); nations.later(fromLink(new URLSearchParams(location.hash.slice(1)).get('past'))); const start = fromUrl(); show(start); grow(start);
 }

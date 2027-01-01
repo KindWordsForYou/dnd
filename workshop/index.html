@@ -18,6 +18,7 @@
   <label class="pick"><span class="sr">Show</span><select id="style"><option value="nature">Nature</option><option value="atlas">Atlas</option><option value="biomes">Biomes</option><option value="climate">Climate</option><option value="rock">Rock</option><option value="soil">Soil and fish</option><option value="wood">Timber</option><option value="height">Height</option><option value="rain">Rain</option><option value="warmth">Warmth</option></select></label>
   <label class="pick"><span class="sr">Moving streams</span><select id="flow"><option value="">No streams</option><option value="sea">Currents</option><option value="0">Wind in January</option><option value="1">Wind in July</option></select></label>
   <button type="button" id="goods" aria-pressed="false">Resources</button>
+  <label class="pick"><span class="sr">Peoples on the map</span><select id="realms"><option value="">No nations</option><option value="nations">Nations</option><option value="peoples">Peoples</option><option value="faiths">Faiths</option><option value="ideas">Ideas</option><option value="wealth">Wealth and trade</option><option value="people">Population</option><option value="haunts">Ruins and monsters</option><option value="woods">Woods and fields</option></select></label>
   <button type="button" id="panel" aria-expanded="true" aria-controls="side">Tools</button>
 </nav>
 <aside id="side">
@@ -44,6 +45,18 @@
     <p>Rivers go on wearing the whole planet down. This gives painted mountains their valleys.</p>
     <div class="acts"><button type="button" id="weather">Let it weather</button></div>
   </details>
+  <details id="past"><summary>Nations</summary>
+    <label>Years<output id="pyearsout"></output><input type="range" id="pyears" min="1000" max="5000" step="250"></label>
+    <label>War<input type="range" id="pwar" min="0" max="1" step="0.05"></label>
+    <label>Magic<input type="range" id="pmagic" min="0" max="1" step="0.05"></label>
+    <label>Monsters<input type="range" id="pwild" min="0" max="1" step="0.05"></label>
+    <label class="row">Peoples<select id="pfolk"><option value="many">D&amp;D peoples</option><option value="humans">Humans only</option></select></label>
+    <label class="chk"><input type="checkbox" id="pgods">Gods answer prayers</label>
+    <p>Peoples grow out of the land: what it feeds, what it teaches them and who lives next door. Chance does the rest. To step in yourself, pick a year and click a place.</p>
+    <div id="deeds" hidden></div>
+    <div class="acts"><button type="button" class="main" id="live">Let them live</button><button type="button" id="other" title="The same land, but chance falls differently">Another history</button></div>
+    <div class="acts"><button type="button" id="savenations">Map with nations</button><button type="button" id="pins" title="Pins and a chronicle to open on a map in the campaign app">Pins for the app</button></div>
+  </details>
   <details id="tallbox"><summary>3D</summary><label>Height<input type="range" id="tall" min="1" max="8" step="0.5" value="3"></label></details>
   <details><summary>Save</summary>
     <div class="acts"><button type="button" id="saveview">This view</button><button type="button" id="savepic">Whole map</button><button type="button" id="savefile">World file</button><label class="btn" tabindex="0">Open a file<input type="file" id="open" accept=".json,application/json" hidden></label></div>
@@ -54,7 +67,14 @@
 <p id="spot" hidden></p>
 <div id="legend" hidden></div>
 <div id="finds" role="group" aria-label="Resources on the map" hidden></div>
+<section id="time" aria-label="Timeline" hidden><button type="button" id="play" aria-pressed="false">Play</button><label><span id="year"></span><input type="range" id="years2" min="0" max="120" step="1" aria-label="Year"></label><button type="button" id="story" aria-pressed="false" aria-controls="tale">Chronicle</button></section>
+<aside id="tale" aria-label="Chronicle" hidden>
+  <header><button type="button" id="back" hidden>Back</button><h2>Chronicle</h2><button type="button" id="shut" aria-label="Close">×</button></header>
+  <div class="find"><input id="find" type="search" placeholder="Find a name" aria-label="Find a name" autocomplete="off"><select id="weigh" aria-label="How much to tell"><option value="3">Great events</option><option value="2">More</option><option value="1">Everything</option></select></div>
+  <div class="in"></div>
+</aside>
 <div id="busy" role="status" hidden><span></span><i></i></div>
+<p id="note" role="status" hidden></p>
 <div id="scale" aria-hidden="true"><span></span></div>
 <div class="zoom"><button type="button" data-zoom="in" aria-label="Zoom in">+</button><button type="button" data-zoom="out" aria-label="Zoom out">−</button><button type="button" data-zoom="all">All</button></div>
 <script type="module" src="app.js"></script>

@@ -349,7 +349,7 @@ export function paint(data /*B**/, V /*F**/, G /*F**/, X /*i*/, Y /*i*/, x0 /*i*
         if (how === 1 && wash) { r = mix(r, sampleB(r0, w, h, wrap, px, py), 0.82); g = mix(g, sampleB(g0, w, h, wrap, px, py), 0.82); b = mix(b, sampleB(b0, w, h, wrap, px, py), 0.82); } else if (how === 1) { r = mix(r, 164, 0.72); g = mix(g, 184, 0.72); b = mix(b, 196, 0.72); }
         else { const heat = (sampleB(hot, w, h, wrap, px, py) - 128) / 3; if (heat < 0) { const ice = 1 - smooth(-4, -2, heat + grit(px / K / 2, up / K / 2, s + 9) * 1.1); r = mix(r, 226, ice); g = mix(g, 234, ice); b = mix(b, 240, ice); } }
       }
-      const grain = how === 2 ? noise(px / K * 6, up / K * 6, 7) * 3 + noise(px / K / 10, up / K / 10, 8) * 5 : 0; data[o] = byte(r + grain); data[o + 1] = byte(g + grain); data[o + 2] = byte(b + grain * 0.8); data[o + 3] = 255;
+      const grain = how === 2 ? noise(px / K * 6, up / K * 6, 7) * 3 + noise(px / K / 10, up / K / 10, 8) * 5 : 0; data[o] = byte(r + grain); data[o + 1] = byte(g + grain); data[o + 2] = byte(b + grain * 0.8); data[o + 3] = v > 0 ? 255 : 252; /* the view tells sea from land by this */
     }
   }
 }

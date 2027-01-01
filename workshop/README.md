@@ -20,7 +20,27 @@ Then open <http://localhost:8000>. There is no build step and nothing to install
 4. An ice age lowers the sea, grinds valleys and leaves lakes behind (`ice.js`).
 5. Biomes, soil, timber and fish follow from climate and rock. Ores and fuels lie where the past of the crust put them (`goods.js`).
 
-`world.js` runs these steps. Closer up it grows finer windows out of the coarse planet, down to about 400 m a cell. The same place always looks the same.
+`world.js` runs these steps. Peoples can then live on the finished land (see below). Closer up it grows finer windows out of the coarse planet, down to about 400 m a cell. The same place always looks the same.
+
+## Nations
+
+Pick a view next to **Resources** (nations, peoples, faiths, ideas, wealth and trade, population, ruins and monsters, or woods and fields), or open **Nations** in the tools, and the workshop lets peoples live on the land for 1,000 to 5,000 years. Drag the timeline or press **Play** to watch. A click on a realm shows who they are, who rules them, what they believe, how its money stands, who it trades with, and the news that shaped them. Below that are a few families of the place, each with a story of its own. Faiths and ideas have cards too, with their founders, branches and courts. Closer up you see roads, and armies on the march. **Chronicle** lists all the news, with a search.
+
+Nobody places a realm by hand, and no realm follows a script:
+
+1. `land.js` cuts the land into about 8,000 provinces along ridges and rivers, and works out what each has: soil, pasture, ores, harbors, sickness, old magic.
+2. `people.js` turns that land into six values, such as equality or rank, and peace or war. Grain, canals, herds, mountains and harbors each teach something different. Species lean a little one way or another.
+3. `history.js` lets it run in steps of five years. People multiply, move and learn from their neighbors. Goods travel, and towns grow where ways cross. Realms take up one of twelve ideas of how to rule and one of the faiths. Both decide whom they befriend, whom they fight, and how long they hold together.
+4. `faiths.js` has the faiths: how they begin, spread, split, blend and sit at court. `causes.js` does the same for ideas of how to rule, with thinkers, risings and courts that copy one another. `economy.js` has the families of each province, the taxes and debts of realms, and the trade between them.
+5. `houses.js` has the ruling families and vassals, `society.js` slaves, great lords, guilds and rights, `culture.js` great buildings, academies, books and borrowed words, `seas.js` fleets and pirates, `moves.js` refugees and peoples on the move, and `nature.js` forests, soil and the climate of the centuries.
+6. `haunts.js` turns what is left behind into ruins, lost mines and lairs, and sends monsters and heroes there.
+7. `families.js` brings single families to life where you click. They follow the numbers of the history and don't slow it down.
+
+Rulers, prophets, droughts, plagues and inventions come by chance. The same world and the same number under **Another history** always give the same history. Sliders set the years, how warlike the world is, and how much magic and how many monsters it has. With Magic and Monsters at 0, Humans only and no gods, nothing supernatural is left. Gods can be switched off, and so can every species but humans.
+
+You can step in: pick a year, click a place and found a realm, start a war, send a prophet or wake a dragon (`acts.js`). What came before stays the same.
+
+`NATIONS.md` has the research, the rules and how the results compare with the Earth. 3,000 years take 5 to 6 seconds in the background, and the map can be used meanwhile.
 
 ## How close it is to the Earth
 
@@ -52,9 +72,12 @@ Functions in `loops.js` may use only numbers and typed arrays. The comments behi
 
 ## Taking it into the app
 
-Two ways out exist today, and neither needs a change to the app:
+Three ways out exist:
 
 - **Whole map** saves a 4096 × 2048 picture. Upload it under Maps.
-- **World file** keeps the settings, every brush stroke, and the exact heights of the planet and of every close-up seen where you painted, to go on later (`files.js`). Everything comes back as it was. It takes about 1.7 MB, and 0.8 MB more for each of these close-ups. Files from before that still open, but their close-ups are worked out again.
+- **World file** keeps the settings, every brush stroke, the plan of the nations and a small rough copy of the land, to go on later (`files.js`, `rough.js`). It takes 13 to 16 KB, where it used to take 1.7 MB and 0.8 MB more for each painted close-up. The planet, the close-ups and the history are grown again from it, and come back exactly as they were in the same browser. Older files still open. They stay about 1.5 MB when saved again, because their close-ups can't be grown anew.
+- **Pins for the app** saves the seats, great towns, holy places, ruins and lairs of the year on the timeline, along with the chronicle up to then. **Map with nations** in the same place saves the whole map with the borders of that year. In the app, upload the picture under Maps, open that map and press **Workshop pins**. The pins stay hidden from players until you show them, and the chronicle goes into your journal.
+
+A new browser or a later version of the workshop may calculate a little differently, and small differences grow. The file has a checksum for that. If the land doesn't match, the workshop says so and uses the rough copy: continents, mountains and seas stay where they were, but small things and the history may differ.
 
 To move the workshop itself, copy the folder. It talks to the page through `worker.js` only, so another page can use `world.js` and `goods.js` without the rest.

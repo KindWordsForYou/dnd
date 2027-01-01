@@ -71,6 +71,14 @@ export function movePin(id, x, y) {
   const was = worldDocs('pin').find((p) => p.id === id);
   if (was) put(`pin/${id}`, { ...was.body, x: spot(x), y: spot(y) }, was.shown);
 }
+// What the map workshop hands over for a map of its world: {pins: [{x, y, label, text, kind, color}], title, text (its chronicle)}, or null when the file is something else
+export function readWorkshop(text) {
+  let d = null;
+  try { d = JSON.parse(text); } catch { return null; }
+  if (d?.kind !== 'dnd-nations' || !Array.isArray(d.pins)) return null;
+  const pins = d.pins.slice(0, 150).filter((p) => p && Number.isFinite(p.x) && Number.isFinite(p.y)).map((p) => ({ x: share(p.x), y: share(p.y), label: str(p.label, 60), text: str(p.text, NOTE_CHARS), kind: Object.hasOwn(PIN_KINDS, p.kind) ? p.kind : 'dot', color: Object.hasOwn(PIN_COLORS, p.color) ? p.color : 'red' }));
+  return { pins, title: str(d.journal?.title, 120), text: str(d.journal?.text, 20_000) };
+}
 export const removePin = (id) => put(`pin/${id}`, null);
 
 export const calendar = () => cleanCalendar(worldDocs('calendar')[0]?.body);

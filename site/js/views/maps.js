@@ -1,8 +1,8 @@
 import { esc, swapTo } from '../util.js';
 import { store } from '../store.js';
 import { party, isDM, PAGE_GROUPS, writtenHtml } from '../party.js';
-import { newId } from '../journal.js';
-import { maps, pins, saveMap, removeMap, savePin, movePin, removePin, PIN_KINDS, PIN_COLORS, NOTE_CHARS } from '../atlas.js';
+import { newId, journal, today } from '../journal.js';
+import { maps, pins, saveMap, removeMap, savePin, movePin, removePin, readWorkshop, PIN_KINDS, PIN_COLORS, NOTE_CHARS } from '../atlas.js';
 import { placesOf } from '../relations.js';
 import { shrink, addImage, removeImage, fillPics } from '../images.js';
 import { mapPic } from './worldparts.js';
@@ -78,7 +78,7 @@ export function renderMap(main, id, pinId) {
     const up = placesOf(`map/${id}`);
     const n = pins(id).length;
     return `<h2>${esc(now.name)}</h2>${up.length ? `<p class="links">On ${up.map((x) => `<a href="${hrefOf(esc(x.map.id))}/${esc(x.pin.id)}">${esc(x.map.name)}</a>`).join(', ')}</p>` : ''}
-      <div class="actions">${member ? '<button type="button" class="btn primary" data-a="add">Add a pin</button>' : ''}${n ? `<button type="button" class="btn" data-a="list" aria-expanded="${listed}" aria-controls="pinlist">Pins (${n})</button>` : ''}${dm && !now.src ? `<a class="btn" href="${hrefOf(esc(id))}/edit">Edit map</a><label class="chk"><input type="checkbox" data-a="shown"${now.shown ? ' checked' : ''}> Players can see this map</label>` : ''}</div>`;
+      <div class="actions">${member ? '<button type="button" class="btn primary" data-a="add">Add a pin</button>' : ''}${n ? `<button type="button" class="btn" data-a="list" aria-expanded="${listed}" aria-controls="pinlist">Pins (${n})</button>` : ''}${dm ? '<label class="btn file" tabindex="0" title="Seats, towns and holy places of a world from the map workshop. Its file is made with Pins for the app">Workshop pins<input type="file" accept=".json,application/json" data-a="workshop" hidden></label>' : ''}${dm && !now.src ? `<a class="btn" href="${hrefOf(esc(id))}/edit">Edit map</a><label class="chk"><input type="checkbox" data-a="shown"${now.shown ? ' checked' : ''}> Players can see this map</label>` : ''}</div>`;
   };
   const canMove = (p) => p.mine || p.free;
   const pinsHtml = () => [...pins(id).filter((p) => p.id !== form?.id && (!off.has(p.kind) || p.id === open)), ...(form ? [form] : [])].sort((a, b) => a.y - b.y).map((p) => `<button type="button" class="pin${p.open ? '' : ' dm'}${p.to.startsWith('map/') ? ' tomap' : ''}${p === form || canMove(p) ? ' own' : ''}" data-pin="${esc(p.id || '')}" style="--px:${p.x * m.w};--py:${p.y * m.h}" aria-pressed="${p === form || p.id === open}">${markHtml(p)}<span>${esc(p === form && !p.label && !p.to ? 'New pin' : nameOf(p))}</span></button>`).join('');
@@ -249,9 +249,22 @@ export function renderMap(main, id, pinId) {
     if (made && !dm) toast('Everyone in the party can see it now.');
     redo();
   });
+  const fromWorkshop = async (input) => {
+    const [file] = input.files;
+    if (!file) return;
+    const d = readWorkshop(await file.text());
+    input.value = '';
+    if (!d) { toast('That isn\'t a pin file from the map workshop.'); return; }
+    const made = d.pins.map((p) => savePin({ ...p, map: id, to: '', open: false }));
+    const told = d.text ? journal.save({ id: newId(), date: today(), title: d.title || 'Chronicle', text: d.text, char: '' }).id : '';
+    toast(`Added ${made.length} pins. Players can't see them yet.${told ? ' The chronicle is in your journal.' : ''}`, () => { made.forEach(removePin); if (told) journal.remove(told); if (root.isConnected) redo(); });
+    if (root.isConnected) redo();
+  };
+  root.addEventListener('keydown', (ev) => { if (ev.target.matches('label.file') && (ev.key === 'Enter' || ev.key === ' ')) { ev.preventDefault(); ev.target.querySelector('input').click(); } });
   root.addEventListener('change', (ev) => {
     const { a, kind } = ev.target.dataset;
     if (kind) { if (ev.target.checked) off.delete(kind); else off.add(kind); draw(); }
+    if (a === 'workshop') { fromWorkshop(ev.target); return; }
     if (a !== 'shown') return;
     const on = ev.target.checked;
     saveMap({ ...map(), shown: on });

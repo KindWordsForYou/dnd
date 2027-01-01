@@ -177,3 +177,14 @@ test('the campaign\'s own map is there from the start, only its pins are the par
   await loadWorld('w8', 'Dana'); // another party: the same map without these pins
   assert.deepEqual([A.maps().length, A.pins(A.WORLD_MAP).length], [1, 0]);
 });
+
+test('a file from the map workshop becomes pins, and anything else is refused', () => {
+  const file = (o) => JSON.stringify({ kind: 'dnd-nations', version: 1, year: 900, pins: [], ...o });
+  assert.equal(A.readWorkshop('no json'), null);
+  assert.equal(A.readWorkshop('null'), null);
+  assert.equal(A.readWorkshop(JSON.stringify({ kind: 'map-workshop', pins: [] })), null);
+  const d = A.readWorkshop(file({ pins: [{ x: 0.4, y: 1.7, label: 'a'.repeat(99), text: 'Seat', kind: 'castle', color: 'red' }, { x: 'no', y: 0 }, null, { x: 0, y: 0, kind: 'toString', color: 'pink' }], journal: { title: 'Chronicle', text: 'x'.repeat(30_000) } }));
+  assert.deepEqual(d.pins.map((p) => [p.x, p.y, p.label.length, p.kind, p.color]), [[0.4, 1, 60, 'castle', 'red'], [0, 0, 0, 'dot', 'red']]);
+  assert.equal(d.text.length, 20_000);
+  assert.equal(A.readWorkshop(file({ pins: Array(400).fill({ x: 0, y: 0 }) })).pins.length, 150);
+});
