@@ -62,7 +62,7 @@ function heights(D) { // for the relief; at its rim a window takes the heights o
 }
 async function send(D, style, mark) {
   refresh(D);
-  const t0 = performance.now(), S = BASE[D.kind], n = D.z.length, c = await picture(D, S, style), t1 = performance.now(), look = c.transferToImageBitmap(), temp = new Int8Array(n), rain = new Uint16Array(n), used = [...new Set(style === 'climate' ? D.kop : style === 'rock' ? D.rock : style === 'biomes' ? D.bio : [])];
+  const t0 = performance.now(), S = BASE[D.kind], n = D.z.length, c = await picture(D, S, style), t1 = performance.now(), look = c.transferToImageBitmap(), temp = new Int16Array(n), rain = new Uint16Array(n), used = [...new Set(style === 'climate' ? D.kop : style === 'rock' ? D.rock : style === 'biomes' ? D.bio : [])];
   for (let i = 0; i < n; i++) { temp[i] = Math.round((D.t0[i] + D.t1[i]) / 2); rain[i] = (D.r0[i] + D.r1[i]) * 6; }
   if (D === P) reels = [];
   const m = { tile: D.key, mark, kind: D.kind, lat: D.lat, lon: D.lon, width: D.width, level: D.level || 0, w: D.g.w, h: D.g.h, look, used, sky: D === P ? airs() : null, soil: D.soil?.slice(), wood: D.wood?.slice(), times: D.times, face: D === P ? face({ g: P.g, z: P.z }) : null, high: heights(D), z: D.z.slice(), bio: D.bio.slice(), rock: D.rock.slice(), kop: D.kop.slice(), temp, rain };

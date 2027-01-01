@@ -25,13 +25,13 @@ export function soft(a, g, x, y) { // like sample, but without creases (quadrati
 export function finer(a, g, G) { const b = blank(G.w * G.h, 'f', false); run.refine(a, g.w, g.h, g.wrap ? 1 : 0, b, G.w, G.h); return b; }
 export function coarser(a, g, G) { const b = blank(G.w * G.h, 'f', false); run.reduce(a, g.w, b, G.w, G.h); return b; }
 
-const ODDS = Float32Array.from({ length: 4096 }, (_, i) => 0.62 + 0.76 * hash(i, 11, 3)), MOST = 24_000; // cells wait in buckets of half a meter: quicker than sorting them
+const ODDS = Float32Array.from({ length: 4096 }, (_, i) => 0.62 + 0.76 * hash(i, 11, 3)), MOST = 24_000; // cells wait in buckets of half a meter: quicker than sorting them. These reach up to 12 km; a brush can build higher
 // Which way water runs. fill: the surface with every hollow filled to its brim (Barnes et al. 2014). down: the next cell, -1 off the map.
 // order: land cells, each after the one it runs into. A little chance keeps rivers from running in straight lines.
 // cells: only these, as if walls stood around them; cut along watersheds, a planet can be worked on by several at once. old: arrays to use again
 export function flow(z, g, salt = 0, cells = null, old = null) {
-  const { w, h } = g, n = w * h, { sides, far } = steps(g), fill = old?.fill || blank(n, 'f', false), down = old?.down || blank(n, 'i', false), all = old?.all || blank(n, 'i', false); fill.set(z);
-  const m = aside(() => run.flood(z, fill, down, blank(n, 'b', false), blank(n, 'i', false), blank(n, 'i', false), all, blank(MOST, 'i', false), MOST, cells || NONE.i, cells ? cells.length : n, cells ? 0 : 1, w, h, g.wrap || g.walls ? 0 : 1, g.dy, far, ...sides, ODDS, salt, new Int32Array(16)));
+  const { w, h } = g, n = w * h, { sides, far } = steps(g), fill = old?.fill || blank(n, 'f', false), down = old?.down || blank(n, 'i', false), all = old?.all || blank(n, 'i', false), most = Math.max(MOST, Math.ceil(run.highest(z, n) * 2) + 1); fill.set(z);
+  const m = aside(() => run.flood(z, fill, down, blank(n, 'b', false), blank(n, 'i', false), blank(n, 'i', false), all, blank(most, 'i', false), most, cells || NONE.i, cells ? cells.length : n, cells ? 0 : 1, w, h, g.wrap || g.walls ? 0 : 1, g.dy, far, ...sides, ODDS, salt, new Int32Array(16)));
   return { fill, down, all, order: all.subarray(0, m) };
 }
 // Sums what each cell gives, down the rivers
