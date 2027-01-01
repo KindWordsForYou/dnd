@@ -1,11 +1,11 @@
 import { story } from './history.js';
 
-// Lets the years pass, away from the page, and sends a picture of every 25 of them. What is new since the last one comes with it
-// First comes { L, plan, until }. After that the worker waits with everything as it was, and { acts, years, until } lets it go on from there
+// Lets the years pass, away from the page, and sends a picture of every 25 of them, and of the years that somebody asks for. What is new since the last one comes with it
+// First comes { L, plan, until, look }. After that the worker waits with everything as it was, and { acts, years, until, look } lets it go on from there
 let t = null;
-onmessage = ({ data: { L, plan, acts, years, until = Infinity } }) => {
+onmessage = ({ data: { L, plan, acts, years, until = Infinity, look } }) => {
   try {
-    if (L) t = start(L, plan); else if (acts) t.more(acts, years); const end = t.go(until), R = t.result();
+    if (L) t = start(L, plan); else if (acts) t.more(acts, years); const end = t.go(until, look), R = t.result();
     postMessage({ done: true, end, news: R.news, towns: R.towns, peoples: R.C.map(folk), faiths: R.K.map(creed), schools: R.J.map(school), houses: R.H.map(house), places: R.Q.map(spot), villains: R.V.map(foe), books: R.books, famed: R.famed, loans: R.C.map((c) => [...c.loans]), courts: R.S.map((s) => ({ reigns: s.reigns, rights: [...s.rights] })), dead: R.S.map((s) => s.dead), craft: R.now.craft, known: [...R.known] });
   } catch (e) { postMessage({ error: String(e?.stack || e) }); }
 };

@@ -39,7 +39,7 @@ Nobody places a realm by hand, and no realm follows a script:
 
 Rulers, prophets, droughts, plagues and inventions come by chance. The same world and the same number under **Another history** always give the same history. Sliders set the years, how warlike the world is, and how much magic and how many monsters it has. With Magic and Monsters at 0, Humans only and no gods, nothing supernatural is left. Gods can be switched off, and so can every species but humans.
 
-You can step in (`acts.js`): click a place and start a war, arrange a marriage, set the taxes, send somebody, bring a necromancer or an earthquake. Or play the gods: under **Prayers** people ask for help, and you grant it, stay silent, send a sign or punish them. Plan as much as you like, then let 25 years pass. What came before stays the same.
+You can step in (`acts.js`): click a place and start a war, arrange a marriage, set the taxes, send somebody, bring a necromancer or an earthquake. Or play the gods: under **Prayers** people ask for help, and you grant it, stay silent, send a sign or punish them. Plan as much as you like, then let 5, 10 or 25 years pass. What came before stays the same.
 
 `NATIONS.md` has the research, the rules and how the results compare with the Earth. 3,000 years take 7 to 8 seconds in the background, and the map can be used meanwhile.
 
