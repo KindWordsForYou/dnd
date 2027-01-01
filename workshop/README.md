@@ -33,8 +33,8 @@ Nobody places a realm by hand, and no realm follows a script:
 3. `history.js` lets it run in steps of five years. People multiply, move and learn from their neighbors. Goods travel, and towns grow where ways cross. Realms take up one of twelve ideas of how to rule and one of the faiths. Both decide whom they befriend, whom they fight, and how long they hold together.
 4. `faiths.js` has the faiths: how they begin, spread, split, blend and sit at court. `causes.js` does the same for ideas of how to rule, with thinkers, risings and courts that copy one another. `economy.js` has the families of each province, the taxes and debts of realms, and the trade between them.
 5. `houses.js` has the ruling families and vassals, `society.js` slaves, great lords, guilds and rights, `culture.js` great buildings, academies, books and borrowed words, `seas.js` fleets and pirates, `moves.js` refugees and peoples on the move, and `nature.js` forests, soil and the climate of the centuries.
-6. `haunts.js` turns what is left behind into ruins, lost mines and lairs, and sends monsters and heroes there.
-7. `cast.js` has the characters, `villains.js` those who want the world, `woes.js` disasters, and `prayers.js` what people ask the gods for.
+6. `haunts.js` turns what is left behind into ruins, lost mines and lairs, and sends monsters and heroes there. `parties.js` puts parties of adventurers together.
+7. `cast.js` has the characters, `villains.js` those who want the world and the monsters with a name, `woes.js` disasters, and `prayers.js` what people ask the gods for.
 8. `families.js` brings single families to life where you click. They follow the numbers of the history and don't slow it down.
 
 Rulers, prophets, droughts, plagues and inventions come by chance. The same world and the same number under **Another history** always give the same history. Sliders set the years, how warlike the world is, and how much magic and how many monsters it has. With Magic and Monsters at 0, Humans only and no gods, nothing supernatural is left. Gods can be switched off, and so can every species but humans.
