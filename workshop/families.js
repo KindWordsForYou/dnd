@@ -5,8 +5,8 @@ import { word } from './people.js';
 // this runs a few dozen households through the same years, a generation at a time, so that together they look like those numbers. The same place always gives the same families.
 const MANY = 60, CRAFTS = [['miller', 1], ['smith', 2], ['weaver', 2], ['potter', 2], ['carpenter', 2], ['innkeeper', 1], ['trader', 1], ['healer', 1]];
 
-// years: [{ year, fare (what a family has to live on; 1 is enough), bound (share of tenants), ruin, town (thousands), people, realm, faith, tax }], one for every 25 years. tongue: how they name their children
-export function familiesOf(p, seed, years, tongue, town) {
+// years: [{ year, fare (what a family has to live on; 1 is enough), bound (share of tenants), ruin, town (thousands), people, realm, faith, tax }], one for every 25 years. here: the same for the year on the map. tongue: how they name their children
+export function familiesOf(p, seed, years, tongue, town, here = years.at(-1)) {
   const r = rng((seed * 7919 + p * 104_729) >>> 0), norm = () => Math.sqrt(-2 * Math.log(1 - r())) * Math.cos(6.2832 * r()), all = [], live = () => all.filter((f) => !f.end), who = () => word(r, tongue, r() < 0.4 ? 1 : 2), hi = (l) => l[Math.floor(r() * l.length)];
   const join = (y, more = {}) => { const f = { id: all.length, name: who(), head: who(), since: y, gens: 1, land: Math.exp(0.45 * norm()), tenant: false, craft: '', save: 0.5 * r(), log: [], end: 0, ...more, id: all.length }; all.push(f); return f; }, tell = (f, y, text) => { f.log.push([Math.round(y), text]); };
   let was = null; for (const g of years) {
@@ -26,7 +26,7 @@ export function familiesOf(p, seed, years, tongue, town) {
     const farms = live().filter((f) => !f.craft); let off = Math.round(farms.length * g.bound) - farms.filter((f) => f.tenant).length; if (Math.abs(off) > 2) for (const f of farms.sort((a, b) => (off > 0 ? a.save - b.save : b.save - a.save))) { if (!off) break; if (f.tenant === off < 0) { f.tenant = off > 0; if (was) tell(f, at(), off > 0 ? 'A lord claims their fields, and from now on they pay rent.' : 'The lord needs every hand and gives them the land they work.'); off -= Math.sign(off); } } /* as many tenants as the history counts here */
     const over = live(); for (let i = MANY + 8; i < over.length; i++) { over[i].end = g.year; } was = g;
   }
-  const g = years.at(-1), now = live(), mean = now.reduce((t, f) => t + f.land, 0) / now.length || 1; for (const f of now) { // this year at their table, in mouths fed
+  const g = here, now = live(), mean = now.reduce((t, f) => t + f.land, 0) / now.length || 1; for (const f of now) { // this year at their table, in mouths fed
     f.kin = Math.max(2, Math.round(4.6 + 0.5 * f.save + 1.1 * norm())); const net = f.craft ? f.kin * (0.95 + 0.2 * r()) * (1 + 0.05 * f.save) : 5 * g.fare * Math.min(2, f.land / mean) ** 0.5; f.rent = f.tenant ? 0.25 : 0; f.gross = net / ((1 - g.tax) * (1 - f.rent)); f.toRealm = f.gross * g.tax; f.toLord = (f.gross - f.toRealm) * f.rent; f.left = net - f.kin;
   }
   for (const f of all) f.log.sort((a, b) => a[0] - b[0]); const n = now.length || 1, sort = [...now].sort((a, b) => b.land - a.land || a.id - b.id), old = [...now].sort((a, b) => a.since - b.since || b.log.length - a.log.length || a.id - b.id), pick = []; for (const [f, why] of [[old[0], 'the oldest family'], [sort[0], 'the largest farm'], [now.find((f) => f.craft), ''], [sort.filter((f) => f.tenant && !f.craft).at(-1), 'one of the poorest'], [sort.find((f, i) => i > n / 2 && !f.craft), 'a family like most']]) if (f && !pick.includes(f)) { f.why = why; pick.push(f); }
