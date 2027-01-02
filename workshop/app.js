@@ -33,9 +33,23 @@ const fromUrl = () => { const q = new URLSearchParams(location.hash.slice(1)); r
 
 /* ---------- the worker ---------- */
 
-const worker = view && new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
-if (worker) { // its helpers: started here, because the worker has no time to
-  const lines = []; try { for (let i = 0; i < Math.min(6, Math.max(1, (navigator.hardwareConcurrency || 4) - 2)); i++) { const h = new Worker(new URL('./painter.js', import.meta.url), { type: 'module' }), c = new MessageChannel(); h.onerror = () => worker.postMessage({ do: 'lost' }); h.postMessage({ line: c.port1 }, [c.port1]); lines.push(c.port2); } } catch { lines.length = 0; } worker.postMessage({ do: 'meet', lines }, lines);
+const hands = []; // the helpers: started here, because the worker has no time to
+if (view) try { for (let i = 0; i < Math.min(6, Math.max(1, (navigator.hardwareConcurrency || 4) - 2)); i++) { const h = new Worker(new URL('./painter.js', import.meta.url), { type: 'module' }); h.onerror = () => { worker.postMessage({ do: 'lost' }); spare?.w.postMessage({ do: 'lost' }); }; hands.push(h); } } catch { hands.length = 0; }
+const hire = (w, few = false) => { const lines = (few ? hands.slice(-Math.ceil(hands.length / 2)) : hands).map((h) => { const c = new MessageChannel(); h.postMessage({ line: c.port1 }, [c.port1]); return c.port2; }); w.postMessage({ do: 'meet', lines }, lines); return w; }; // few: half of them, so that the others are free for what is on the screen
+const start = () => new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
+let worker = view && hire(start());
+/* A second worker grows the next world while one looks at this one, and then the two change places. Which one is next: the one with the settings as they stand, or if that is on the screen
+   already, the one that New world will bring (not while it is painted on). news: what it has told since. Not where there is little memory or few cores, and not in a hidden window */
+let spare = null, turn = 0, seedNext = 0, wait = 0; const able = view && hands.length > 2 && (navigator.deviceMemory || 8) >= 4 && !navigator.connection?.saveData;
+const keyOf = (o) => JSON.stringify(Object.entries(o).sort(([a], [b]) => (a < b ? -1 : 1)));
+function prepare(soon = 1200) { clearTimeout(wait); if (able) wait = setTimeout(() => { wait = 0;
+  if (!ready || growing || stroke || brush || document.hidden) return; let o = read(); if (keyOf(o) === keyOf(settings)) { if (touched) return; o = { ...o, seed: seedNext ||= random() }; } const key = keyOf(o); if (spare?.key === key) return;
+  if (spare?.busy) { spare.again = true; spare.w.postMessage({ do: 'stop' }); return; } if (!spare) { spare = { w: start() }; listen(spare.w); hire(spare.w, true); }
+  Object.assign(spare, { key, busy: true, again: false, tile: null, news: [], turn: ++turn, here: false }); spare.w.postMessage({ do: 'behind', on: true }); spare.w.postMessage({ do: 'grow', settings: o, turn }); spare.w.postMessage({ do: 'view', chain: [], have: {}, style: $('#style').value });
+}, soon); }
+function aside(d) { // the spare one speaks
+  if (d.turn) { spare.here = d.turn === spare.turn; return; } if (!spare.here) { for (const k of ['look', 'film']) d[k]?.close?.(); return; }
+  if (d.error) { spare.key = ''; spare.busy = false; return; } if (d.tile) { spare.tile = d; spare.style = $('#style').value; } else if (!d.film && !d.rest) spare.news.push(d); if (d.rest) { spare.busy = false; if (spare.again) prepare(0); }
 }
 const lock = (on) => { growing = on; for (const id of ['grow', 'fresh', 'watch', 'weather', 'savepic', 'saveview', 'savefile']) $(`#${id}`).disabled = on; if (on) $('#undo').disabled = true; };
 const PHASES = { plates: (d) => `${Math.round(d.ago)} million years ago: the plates drift`, rise: () => 'Mountains rise', rivers: () => 'Rivers wear the land down', ice: (d) => `Ice age: the sea falls by ${Math.round(d.fall)} m`, melt: () => 'The ice melts and the sea comes back', plants: () => 'Rain falls and forests spread' };
@@ -60,9 +74,12 @@ function finds() {
   legend();
 }
 const amount = (s) => (s > 0.85 ? 'one of the richest in the world' : s > 0.5 ? 'very large' : s > 0.25 ? 'large' : s > 0.1 ? 'medium' : 'small');
-function arrive(d) { view.take(d);  if (d.sky) { air = d.sky; streams(); } if (d.kind === 'planet') { ready = true; sky.heat(d); if (growing) performance.measure('grow', 'grow'); if (growing) { growing = false; lock(false); $('#undo').disabled = !canUndo; if (goal) { view.look(...goal); goal = null; } else view.face(d.face, true); say(''); nations.ready(); } } finds(); changed(); }
+function arrive(d) { view.take(d);  if (d.sky) { air = d.sky; streams(); } if (d.kind === 'planet') { ready = true; sky.heat(d); if (growing) performance.measure('grow', 'grow'); if (growing) { growing = false; lock(false); $('#undo').disabled = !canUndo; if (goal) { view.look(...goal); goal = null; } else view.face(d.face, true); say(''); nations.ready(); prepare(500); } } finds(); changed(); }
 let canUndo = false, goal = null; // where the link says to look
-if (worker) worker.onmessage = ({ data: d }) => {
+const listen = (w) => { w.onmessage = ({ data }) => (w === worker ? told(data) : w === spare?.w && aside(data)); w.onerror = (e) => { if (w !== worker) { spare = null; return; } lock(false); say('This browser is too old for the workshop.'); console.error(e.message); }; };
+let now = 0; // the turn the worker has come to: what it says of the world before is late
+function told(d) {
+  if (d.turn !== undefined) { now = d.turn; return; } if (now !== want && !d.colors) { for (const k of ['look', 'film']) d[k]?.close?.(); return; }
   if (d.film) { reel.push(d); if (!playing) { playing = performance.now(); requestAnimationFrame(play); } return; }
   if (d.tile) { if (growing) performance.measure('made', { start: 'grow', detail: d.times }); if (slow) return; if (d.kind === 'planet') cutFilm(); arrive(d); return; }
   if (d.replayed) { over = true; if (!playing) rewound(); return; }
@@ -72,9 +89,15 @@ if (worker) worker.onmessage = ({ data: d }) => {
   if (d.undo !== undefined) { canUndo = d.undo; touched = d.touched; if (!growing) $('#undo').disabled = !canUndo; } if (d.colors) colors = d.colors; if (d.finer && !early) say('Adding detail');
   if (d.rest && !growing) { say(''); changed(); } if (d.whole) { save(d.whole, `world-${settings.seed}.png`); say(''); } if (d.file) writeFile(d.file); if (d.redrawn) note('This world was saved by another browser or an older workshop. Its land comes from a rough copy, so small things and its history may differ.');
   if (d.error) { cutFilm(); slow = false; lock(false); view.free(); say('That didn\'t work. Try other settings.'); console.error(d.error); }
-};
-if (worker) worker.onerror = (e) => { lock(false); say('This browser is too old for the workshop.'); console.error(e.message); };
-function begin(o, message) { settings = o; sky.begun(o); ready = false; slow = false; air = null; ores = []; view.flow(null); view.signs(null); $('#finds').hidden = true; nations.clear(); cutFilm(); clearTimeout(timer); lock(true); view.clear(); link(); performance.mark('grow'); say('The plates drift', 0); worker.postMessage(message); worker.postMessage({ do: 'view', chain: [], have: {}, style: $('#style').value }); }
+}
+if (worker) listen(worker);
+let want = 0;
+function begin(o, message) { seedNext = 0; clearTimeout(wait); wait = 0; settings = o; sky.begun(o); ready = false; slow = false; air = null; ores = []; view.flow(null); view.signs(null); $('#finds').hidden = true; nations.clear(); cutFilm(); clearTimeout(timer); lock(true); view.clear(); link(); performance.mark('grow'); const style = $('#style').value;
+  if (message.do === 'grow' && spare?.key === keyOf(o)) { // grown ahead, or nearly
+    const s = spare; spare = { w: worker, key: '', busy: false, news: [] }; worker = s.w; hire(worker); hire(spare.w, true); now = s.here ? s.turn : 0; want = s.turn; worker.postMessage({ do: 'behind', on: false }); worker.postMessage({ do: 'view', chain: [], have: s.tile && s.tile.mark.endsWith(`.${style}`) ? { planet: s.tile.mark } : {}, style });
+    say('Nearly there'); for (const d of s.news) told(d); if (s.tile) { if (s.tile.mark.endsWith(`.${style}`)) told(s.tile); else s.tile.look.close(); } return;
+  }
+  if (spare?.busy) { spare.key = ''; spare.w.postMessage({ do: 'stop' }); } say('The plates drift', 0); want = ++turn; worker.postMessage({ ...message, turn: want }); worker.postMessage({ do: 'view', chain: [], have: {}, style }); }
 const link = () => { const [lat, lon, km] = view.where; history.replaceState(null, '', `#${new URLSearchParams([...Object.keys(FIELDS).map((k) => [k, settings[k]]), ...linkSky(settings), ...(ready && km < 9000 ? [['at', `${lat.toFixed(3)},${lon.toFixed(3)},${Math.round(km)}`]] : []), ...(view.globe ? [] : [['view', 'map']]), ...past()])}`); };
 const past = () => { const k = nations.keep; return k ? [['past', [k.layer, k.plan.seed, k.plan.years, k.plan.magic, k.plan.strife, k.plan.gods ? 1 : 0, k.plan.folk, k.year ?? '', k.plan.wild, writeActs(k.plan.acts)].join(',')]] : []; }; // a history is as good as its settings, so a link can carry it
 const fromLink = (t) => { const [layer, seed, years, magic, strife, gods, folk, year, wild, acts] = (t || '').split(','); return layer ? { layer, year: year ? Number(year) : null, plan: { seed, years, magic, strife, gods, folk, wild: wild || undefined, acts: readActs(acts) } } : null; };
@@ -84,7 +107,7 @@ let sent = '';
 function changed() { // the view has moved: ask for what it lacks, and once it rests for a picture as sharp as the screen
   scale(); if (!ready || growing) return; const chain = view.needs(), have = Object.fromEntries([...view.tiles.values()].filter((t) => t.mark).map((t) => [t.key, t.mark])), style = $('#style').value, now = JSON.stringify([chain.map((c) => c.key), have, style]);
   if (now !== sent) { sent = now; early = false; worker.postMessage({ do: 'view', chain, have, style }); }
-  clearTimeout(timer); clearTimeout(ahead); timer = setTimeout(() => { if (!ready || growing || stroke) return; link(); const c = view.close(); if (c) worker.postMessage({ do: 'sharp', ...c, style }); ahead = setTimeout(grow1, c ? 900 : 350); }, 220);
+  clearTimeout(timer); clearTimeout(ahead); timer = setTimeout(() => { if (!ready || growing || stroke) return; link(); const c = view.close(); if (c) worker.postMessage({ do: 'sharp', ...c, style }); ahead = setTimeout(grow1, c ? 900 : 350); if (!wait) prepare(); }, 220);
 }
 let ahead = 0, early = false, mouse = null, touched = false; // while one looks around, the worker already grows the next finer window under the pointer, so that it is there when one zooms in. Not on painted worlds: windows that were never looked at would end up in their files
 function grow1() { if (!ready || growing || stroke || brush || touched || down.size || document.hidden) return; const list = view.next(mouse && view.pick(...mouse)), have = Object.fromEntries([...view.tiles.values()].filter((t) => t.mark).map((t) => [t.key, t.mark])); if (!list || have[list.at(-1).key]) return; sent = ''; early = true; worker.postMessage({ do: 'view', chain: list, have, style: $('#style').value }); }
@@ -159,10 +182,11 @@ async function writeFile(d) { save(new Blob([await files.write(d)], { type: 'app
 const press = (list, on) => { for (const b of list) b.setAttribute('aria-pressed', String(on(b))); };
 if (view) {
   $('#grow').onclick = () => grow(read());
-  $('#fresh').onclick = () => { $('#seed').value = random(); grow(read()); };
+  $('#fresh').onclick = () => { $('#seed').value = seedNext || random(); grow(read()); };
   $('#watch').onclick = () => { if (!ready || growing) return; lock(true); clearTimeout(timer); view.all(); view.clear(); slow = true; over = false; say('The plates drift', 0); worker.postMessage({ do: 'watch' }); };
   $('#weather').onclick = () => { if (!ready) return; lock(true); view.clear(); nations.clear(true); ready = false; clearTimeout(timer); say('Rivers wear the land down', 0); worker.postMessage({ do: 'weather', years: Number($('#age').value) }); sent = ''; worker.postMessage({ do: 'view', chain: [], have: {}, style: $('#style').value }); };
   $('#undo').onclick = () => { if (growing || !canUndo) return; worker.postMessage({ do: 'undo' }); nations.changed(); say('Going back'); again(); };
+  for (const id of ['#seed', '#land', '#sky']) $(id).closest('details').addEventListener('change', () => prepare(120)); document.addEventListener('visibilitychange', () => { if (!document.hidden) prepare(); });
   $('#age').oninput = (ev) => { $('#yearsout').textContent = ev.target.value; };
   $('#style').onchange = () => { if (ready) { say('Drawing'); again(); } streams(); };
   $('#flow').onchange = streams;

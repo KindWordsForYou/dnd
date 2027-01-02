@@ -15,7 +15,7 @@ Then open <http://localhost:8000>. There is no build step and nothing to install
 ## What happens when a world grows
 
 1. A supercontinent breaks up and its plates drift for 200 million years (`plates.js`). Sinking sea floor pulls them, the mantle drags on them, and thick crust floats higher than thin crust. The crust remembers what it went through: collisions, sea floor sinking under it, rifts, swamps, seas that dried up.
-2. Mountains rise, and rivers carry them back to the sea (`water.js`). The mud they bring builds plains, deltas and the shallow shelf around the continents. Where the sun takes more water than the rivers bring, a basin keeps its own lake or salt flat.
+2. Mountains rise. The plate bends under their weight, so the ground beside them sinks, and rivers fill it with mud. Rivers carry the mountains back to the sea (`water.js`). The mud they bring builds plains, deltas and the shallow shelf around the continents. Where the sun takes more water than the rivers bring, a basin keeps its own lake or salt flat.
 3. The sky sets how much light each latitude gets on each day (`orbit.js`). From that follow temperature, winds and rain in January, April, July and October (`climate.js`). The winds drive the ocean currents, and those warm or cool the coasts (`ocean.js`). Evaporation, rain, rivers and ice make the sea salty or fresh; where its water gets heavy enough it sinks, and warm water follows (`deep.js`, `solver.js`).
 4. In an ice age, ice sheets grow from the snow, flow under their own weight and press the ground down (`ice.js`). They lower the sea, grind valleys and leave lakes, moraines and loess behind.
 5. Star and moons raise tides (`tides.js`).
@@ -58,16 +58,16 @@ Averages of 16 worlds with the standard settings (seeds 401 to 416, which were n
 
 | | Workshop | Single worlds | Earth |
 |---|---|---|---|
-| Median height of the land | 480 m | 380 to 600 m | 380 m |
-| Height that 10% of the land exceeds | 1,240 m | 960 to 1,630 m | 1,440 m |
-| Height that 1% of the land exceeds | 4,330 m | 2,850 to 5,350 m | 4,670 m |
-| Land below 200 m | 21% | 14 to 27% | 30% |
-| Mean depth of the sea | 3,950 m | 3,680 to 4,450 m | 3,690 m |
-| Sea less than 200 m deep, share of the planet | 6.4% | 5.2 to 7.4% | 4.6% |
-| Tropical / dry / mild / snowy / polar climate | 18 / 26 / 15 / 31 / 10% | | 19 / 30 / 13 / 25 / 13% |
-| Rain on land | 760 mm a year | 580 to 860 mm | 800 mm |
-| Water that rivers bring to the sea | 36,600 km³ a year | 24,500 to 44,900 | about 40,000 |
-| Fall of the sea in the last ice age | 190 m | 0 to 420 m | about 130 m |
+| Median height of the land | 410 m | 320 to 560 m | 380 m |
+| Height that 10% of the land exceeds | 1,390 m | 1,150 to 1,760 m | 1,440 m |
+| Height that 1% of the land exceeds | 4,480 m | 3,000 to 5,260 m | 4,670 m |
+| Land below 200 m | 33% | 25 to 39% | 30% |
+| Mean depth of the sea | 4,420 m | 4,020 to 4,830 m | 3,690 m |
+| Sea less than 200 m deep, share of the planet | 5.7% | 4.7 to 6.6% | 4.6% |
+| Tropical / dry / mild / snowy / polar climate | 19 / 29 / 13 / 28 / 11% | | 19 / 30 / 13 / 25 / 13% |
+| Rain on land | 800 mm a year | 600 to 940 mm | 800 mm |
+| Water that rivers bring to the sea | 46,700 km³ a year | 33,800 to 63,600 | about 40,000 |
+| Fall of the sea in the last ice age | 180 m | 80 to 320 m | about 130 m |
 
 Several of these are no proof, because numbers in the code were tuned to them: the heights of the land, the mean temperature, the mean rain on land and the wear by rivers. Shares of climates, rivers and ice ages were not tuned on grown worlds.
 
@@ -77,25 +77,25 @@ The better test gives the same code the real heights of the Earth and compares i
 
 | | Before the physics | Now |
 |---|---|---|
-| Right main climate, all land | 67.0% | 68.5% |
+| Right main climate, all land | 67.0% | 72.1% |
 | Right main climate, Americas and Australia (tuned) | 61.0% | 68.0% |
-| Right main climate, Africa and Eurasia (test) | 70.5% | 68.8% |
-| Yearly rain, correlation with the measured | 0.52 | 0.66 |
-| Yearly rain, mean (measured: 799 mm) | 674 mm | 783 mm |
-| January / July temperature, mean error | +2.4 / +2.3 °C | -1.1 / -0.3 °C |
-| Rivers to the sea (measured: about 40,000 km³ a year) | 22,000 | 30,100 |
-| Fall of the sea in the last ice age, without Greenland and Antarctica (measured: 121 m) | not worked out | 85 m |
+| Right main climate, Africa and Eurasia (test) | 70.5% | 74.5% |
+| Yearly rain, correlation with the measured | 0.52 | 0.71 |
+| Yearly rain, mean (measured: 799 mm) | 674 mm | 848 mm |
+| January / July temperature, mean error | +2.4 / +2.3 °C | -0.6 / -0.2 °C |
+| Rivers to the sea (measured: about 40,000 km³ a year) | 22,000 | 38,200 |
+| Fall of the sea in the last ice age, without Greenland and Antarctica (measured: 121 m) | not worked out | 80 m |
 
-So the physics made the climate right for better reasons and improved rain and warmth, but it did not place more climates right on the half that wasn't tuned.
+The physics places more climates right on both halves. The test half is not quite untouched: the Congo's January rain helped to choose the form of the monsoon's law, though not its numbers.
 
 ### What it gets wrong
 
-- **No monsoon.** Bengal gets a tenth of its rain.
-- **Land a bit too high, too few plains.** No basins sink beside mountain ranges, so mud has nowhere to gather.
-- **Ice ages too strong** on worlds with much land around 60 degrees, and ice in Eastern Siberia, where there was hardly any. Less CO2 alone brings no ice age; how cold it gets is fitted to the last one.
-- **The overturning of the sea is fragile.** On the real Earth water sinks in the North Atlantic and not in the North Pacific, as it should, but slightly different rain stops it. At 24° N the sea gets about 1.2 PW of heat north instead of 1.8.
+- **The monsoon is too weak in places.** Rain now follows the energy that the sun leaves in the air, and India's middle gets its share. Bengal still gets less than half of its rain, and the Horn of Africa and Arabia get several times too much.
+- **The deep sea is too deep**, by about 700 m, and single peaks are too high. The largest river basins are about twice as large as on Earth, and rivers bring a sixth more water to the sea.
+- **Ice ages are too strong on grown worlds and too weak on the real Earth.** Eastern Siberia gets much ice, where there was hardly any. Less CO2 alone brings no ice age; how cold it gets is fitted to the last one.
+- **The sea carries too little heat north**, partly because the winds are too weak. Water sinks in the North Atlantic and not in the North Pacific, as it should, and keeps doing so with more or less rain, but half of it sinks too far north.
 - **Tides** in the open sea fit, but they use up a quarter too much power, and single coasts are often wrong.
-- **Rivers** run wrong where gorges are narrower than the grid, and the largest ones are too small. They also get 7 to 25% more water than the air leaves on land, because their yearly balance is worked out apart from the climate's.
+- **Rivers** run wrong where gorges are narrower than the grid, and the largest ones carry too little water.
 - **Chance** still fills in what the grid is too coarse for: ragged coasts, small hills, showers, and which of several likely places gets an ore.
 
 The numbers of most mines are made up so that a map is neither empty nor covered. Where they lie, and that some peoples have no tin for a thousand miles, follows from the geology.
@@ -107,7 +107,7 @@ Most numbers in the code have their source beside them, or say that they were ca
 | Part | From |
 |---|---|
 | Plates | Forsyth & Uyeda 1975, Conrad & Lithgow-Bertelloni 2004, Cogley 1984, McKenzie 1978, Cloos 1993 |
-| Rivers and mud | Braun & Willett 2013, Yuan et al. 2019, Willenbring et al. 2014, Moosdorf et al. 2018, Priestley & Taylor 1972, Oudin et al. 2005, Choudhury 1999 |
+| Rivers and mud | Braun & Willett 2013, Yuan et al. 2019, Willenbring et al. 2014, Moosdorf et al. 2018, Turcotte & Schubert, Pérez-Gussinyé & Watts 2005, Priestley & Taylor 1972, Oudin et al. 2005, Choudhury 1999 |
 | Star and orbits | Berger 1978, Eker et al. 2018, Kopparapu et al. 2014, Gladman 1993, Chambers et al. 1996 |
 | Climate | North et al. 1981, Siler et al. 2018, Lindzen & Hou 1988, Bretherton et al. 2004, Held 1999, Peel et al. 2007 |
 | Ocean | Stommel 1948, Godfrey 1989, Gnanadesikan 1999, Munk & Wunsch 1998, Roquet et al. 2015 |
@@ -117,7 +117,7 @@ Most numbers in the code have their source beside them, or say that they were ca
 
 ## How fast it is
 
-On a laptop with 8 cores (Intel Core Ultra 5 325) the first world takes about 1.6 seconds and later ones 1.2. It is slower where Windows saves power, as it does with hidden windows.
+On a laptop with 8 cores (Intel Core Ultra 5 325) the first world takes about 1.4 seconds and later ones 1.0 to 1.1. **New world** is quicker: while you look at one world, a second worker grows the next one and draws it, so a click only swaps the two, in 0.03 to 0.08 seconds. The same goes for **Grow** once a slider has rested for some seconds. If you click before the next world is ready, it takes up to a second. Nothing is grown ahead on painted worlds, in hidden windows, or on computers with little memory or few cores. All this is slower where Windows saves power.
 
 `loops.js` holds the heavy loops as plain functions. `swift.js` translates them into WebAssembly when the page opens. Without WebAssembly the same functions run as they are and give the same world, only slower. `worker.js` shares the work among up to six helpers (`painter.js`). The number of helpers doesn't change the world either.
 

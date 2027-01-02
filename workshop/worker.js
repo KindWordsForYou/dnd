@@ -13,6 +13,7 @@ let P = null, base = null, stroke = null, want = null, sharp = null, running = f
 const tiles = new Map(), todo = [], KEEP = 10, UNDO = 8;
 let kept = new Map(); // painted windows that had to make room: the rivers would run through what was painted if they grew again as things are now. Without heights (z) they came with a file, and regrow brings them back
 let ops = []; // what was done by hand: strokes and weathering
+let behind = false, stopped = false; // it grows a world ahead, which nobody sees yet; nobody wants it any more
 let origin = null; // heights this world started from, if it didn't grow out of its settings: {n (what was done before), z, first, rough}
 const strokes = () => ops.filter((o) => o.at);
 
@@ -33,6 +34,7 @@ async function pixels(D, S, style, box) { // strips, each from another helper
 }
 // Parts of a new planet, worked out beside the main work. The last helper draws the film
 async function help(name, ...a) {
+  if (stopped) throw STALE;
   a = a.map(own); // what lies in the loops' memory can't travel
   if (name === 'sprouts' || name === 'grains') { const all = helpers(), { h } = a[0], n = all.length * (name === 'grains' ? 2 : 1); try { if (n) return await Promise.all(Array.from({ length: n }, (_, i) => hand(all[i % all.length], { help: [name, [a[0], Math.round((h * i) / n), Math.round((h * (i + 1)) / n)]] }))); } catch { /* done here then */ } return [HELP[name](a[0], 0, h)]; }
   const all = helpers(), k = all.length; if (!k) return name === 'basins' ? Array.from({ length: TEAMS + SEAS }, (_, q) => basins(a[0], q)) : HELP[name](...a);
@@ -40,8 +42,8 @@ async function help(name, ...a) {
   if (name === 'ice') return hand(all[k > 2 ? 2 : 0], { help: [name, a] });
   if (name === 'year') return hand(all[Math.min(k - 1, Math.max(0, a[3]))], { help: [name, a] });
   if (name === 'basins') { // two teams wait at each helper, so that none stands still; whoever is done takes the next one. The open sea is quickly done here
-    const style = want && !['soil', 'wood', 'tides', 'salt'].includes(want.style) ? want.style : null, land = { ...a[0], style }, out = []; for (const h of all) h.postMessage({ land }); let next = 0; const queue = async (h) => { while (next < TEAMS) { const q = next++; out[q] = await hand(h, { team: q }); } }, busy = Promise.all([...all, ...all].map(queue));
-    for (let q = TEAMS; q < TEAMS + SEAS; q++) { await breath(); out[q] = basins(land, q, dress(style)); } await busy; return out;
+    const style = want && !['soil', 'wood', 'tides', 'salt'].includes(want.style) ? want.style : null, land = { ...a[0], style }, out = []; for (const h of all) h.postMessage({ land }); let next = 0; const queue = async (h) => { while (next < TEAMS && !stopped) { const q = next++; out[q] = await hand(h, { team: q }); } }, busy = Promise.all([...all, ...all].map(queue));
+    for (let q = TEAMS; q < TEAMS + SEAS; q++) { await breath(); out[q] = basins(land, q, dress(style)); } await busy; if (stopped) throw STALE; return out;
   }
   if (name === 'tides') { away = all.at(-1); try { return await hand(away, { help: [name, a] }); } finally { away = null; } }
   const w = a[1], h = w / 2, by = k > 2 ? all.slice(1, -1) : all, n = by.length * 2, parts = await Promise.all(Array.from({ length: n }, (_, i) => hand(by[i % by.length], { help: [name, [...a, Math.round((h * i) / n), Math.round((h * (i + 1)) / n)]] }))), out = {};
@@ -100,7 +102,7 @@ async function step() { // the next thing the view lacks
 async function closeUp({ key, box, S, style, mark }) { const D = key === 'planet' ? P : tiles.get(key); if (!D || D.stale || `${D.id}.${D.ver}.${style}` !== mark) return; const look = (await picture(D, S, style, box)).transferToImageBitmap(); postMessage({ sharp: key, mark, box, look }, [look]); }
 
 let reels = []; // pictures on their way
-const film = (every = false) => { const all = helpers(), h = all.at(-1); let last = 0; reels = []; const f = (x) => { const now = performance.now(); if (!h || (!every && now - last < 45)) return; last = now; const { crust, g, z, ice, ...rest } = x; reels.push(hand(h, { film: { ...rest, ...(crust ? { crust: { R: crust.G.R, kind: crust.kind, thick: crust.thick, age: crust.age, fresh: crust.fresh, volc: crust.volc } } : { g: { w: g.w, h: g.h, wrap: g.wrap, dy: g.dy }, z: own(z), ice: ice && own(ice) }) } }).then((d) => postMessage(d, [d.film]), () => {})); }; f.every = every; return f; };
+const film = (every = false) => { const all = helpers(), h = all.at(-1); let last = 0; reels = []; const f = (x) => { const now = performance.now(); if (!h || behind || (!every && now - last < 45)) return; last = now; const { crust, g, z, ice, ...rest } = x; reels.push(hand(h, { film: { ...rest, ...(crust ? { crust: { R: crust.G.R, kind: crust.kind, thick: crust.thick, age: crust.age, fresh: crust.fresh, volc: crust.volc } } : { g: { w: g.w, h: g.h, wrap: g.wrap, dy: g.dy }, z: own(z), ice: ice && own(ice) }) } }).then((d) => d && postMessage(d, [d.film]), () => {})); }; f.every = every; return f; };
 const raise = async (settings) => { await swift; const W = await planet(settings, film(), 1024, help); if (W.red) { W.tone = { style: want.style, c: [W.red, W.green, W.blue] }; W.wash = want.style === 'warmth'; } return W; };
 const touch = (D) => { D.ver++; D.stale = true; D.copy = null; };
 function refresh(D) { // climate, rivers and rocks after a change. A new climate of the planet is one for its windows too
@@ -136,9 +138,10 @@ const snap = (c) => c.map((v) => Math.round(v * 1048576) / 1048576); // to 6 m, 
 const sumOf = (z) => { const a = new Uint32Array(z.buffer, z.byteOffset, z.length); let h = 2166136261; for (let i = 0; i < a.length; i++) h = Math.imul(h ^ a[i], 16777619); return h >>> 0; };
 const state = () => postMessage({ undo: P.past.length > 0 && ops.length > 0, touched: ops.length > 0, seed: P.settings.seed });
 const COMMANDS = {
-  async grow({ settings }) { stroke = null; ops = []; tiles.clear(); kept.clear(); origin = null; once = []; P = adopt(await raise(settings)); P.key = 'planet'; setBase(); state(); },
+  async grow({ settings, turn }) { postMessage({ turn }); stroke = null; // turn: what was told before belongs to the world before
+    ops = []; tiles.clear(); kept.clear(); origin = null; once = []; let W = null; try { W = await raise(settings); } catch (e) { if (e !== STALE) throw e; P = null; return; } P = adopt(W); P.key = 'planet'; setBase(); state(); },
   // start: heights to begin with where the settings don't give them, and how much was done before them. sum: of the planet after its last weathering. A file from before that has all heights (z, first) and no sum
-  async load({ settings, done, near, sum, grown, start }) {
+  async load({ settings, done, near, sum, grown, start, turn }) { postMessage({ turn });
     stroke = null; ops = []; tiles.clear(); once = []; origin = null; base = null; P = adopt(await raise(settings)); P.key = 'planet'; cones(P); const wild = P.z.slice(), n = done.findLastIndex((o) => o.years) + 1, same = (a) => a.every((v, i) => v === P.z[i]);
     const replay = (from, to) => { for (const o of done.slice(from, to)) { if (o.years) { refresh(P); weather(P, o.years); } else stroked(P, o); touch(P); } }, lay = (z) => { P.z.set(z); touch(P); refresh(P); };
     const end = (from) => { refresh(P); setBase(); base.n = n; replay(Math.max(n, from), done.length); }; let good = false;
@@ -176,5 +179,5 @@ async function run() {
   running = false; if (P && !P.stale && !P.ores && !todo.length) { await breath(); if (!running && !todo.length) finds(); }
   if (P && !P.stale && !running && !todo.length) swell(); if (!running) postMessage({ rest: true });
 }
-onmessage = ({ data: d }) => { if (d.do === 'meet') { meet(d.lines); return; } if (d.do === 'lost') { hands = []; for (const [, no] of asked.values()) no(new Error('helper')); asked.clear(); return; } if (d.do === 'view') want = d; else if (d.do === 'sharp') sharp = d; else todo.push(d); run(); };
+onmessage = ({ data: d }) => { if (d.do === 'meet') { meet(d.lines); return; } if (d.do === 'lost') { hands = []; for (const [, no] of asked.values()) no(new Error('helper')); asked.clear(); return; } if (d.do === 'behind') { behind = d.on; return; } if (d.do === 'stop') { stopped = true; return; } if (d.do === 'grow' || d.do === 'load') stopped = false; if (d.do === 'view') want = d; else if (d.do === 'sharp') sharp = d; else todo.push(d); run(); };
 postMessage({ colors: { biomes: BIOME_COLORS, climate: KOPPEN_COLORS, rock: ROCK_COLORS }, ratio: RATIO });

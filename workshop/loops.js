@@ -88,17 +88,19 @@ export function put(i /*i*/, v, next /*I**/, head /*I**/, most /*i*/) /*i*/ { le
 export function thirst(ta, tb, tc, td, sunny /*F*/, at /*i*/, na, nb, nc, nd, known /*i*/, high) /*f*/ {
   const mean = (ta + tb + tc + td) / 4, c1 = (ta - tb) / 2, s1 = (tc - td) / 2, c2 = (ta + tb - tc - td) / 4; let sum = 0.0;
   if (known === 0) { for (let q = 0; q < 12; q++) { const t = mean + c1 * sunny[q] + s1 * sunny[12 + q] + c2 * sunny[24 + q] + 5; if (t > 0) sum += sunny[at + q] * t; } return sum; }
-  const gas = 0.0673645 * Math.pow((293 - 0.0065 * high) / 293, 5.26); for (let q = 0; q < 12; q++) { const net = (na + nb + nc + nd) / 4 + ((na - nb) / 2) * sunny[q] + ((nc - nd) / 2) * sunny[12 + q] + ((na + nb - nc - nd) / 4) * sunny[24 + q]; if (net <= 0) continue; const t = mean + c1 * sunny[q] + s1 * sunny[12 + q] + c2 * sunny[24 + q], e = t + 237.3, k = (2503.058 * Math.exp((17.27 * t) / e)) / (e * e); sum += (net * k) / (k + gas); }
+  const gas = 0.0673645 * Math.pow((293 - 0.0065 * high) / 293, 5.26); for (let q = 0; q < 12; q++) { const net = (na + nb + nc + nd) / 4 + ((na - nb) / 2) * sunny[q] + ((nc - nd) / 2) * sunny[12 + q] + ((na + nb - nc - nd) / 4) * sunny[24 + q]; if (net <= 0) continue; const t = mean + c1 * sunny[q] + s1 * sunny[12 + q] + c2 * sunny[24 + q], e = t + 237.3, k = (2503.058 * power((17.27 * t) / e)) / (e * e); sum += (net * k) / (k + gas); }
   return sum * 1.32378; // 1.26, and 1.0506 mm in 30.4 days for each W/m2 (2.5 MJ make a kg of vapor), as in the climate (steam)
 }
-// How much of the rain goes back into the air, mm a year: Choudhury 1999, with the 1.88 that stands for Budyko's own curve (Fu's 2.6, less 0.72: Yang et al. 2008)
-export function spent(rain, sun) /*f*/ { return rain > 0 && sun > 0 ? (rain * sun) / Math.pow(Math.pow(rain, 1.88) + Math.pow(sun, 1.88), 1 / 1.88) : 0.0; }
+// e to the power of x for x between -30 and 30, without a call out of WebAssembly
+export function power(x) /*f*/ { let q = clamp(x, -30, 30) / 64; q = 1 + q * (1 + q * (0.5 + q * (0.16666667 + q * (0.04166667 + q * 0.00833333)))); q = q * q; q = q * q; q = q * q; q = q * q; q = q * q; return q * q; }
+// How much of the rain goes back into the air, mm a year: the curve of Turc 1954 and Pike 1964, with the power 2, which takes only a root. Budyko's own is nearest to 1.88 (Yang et al. 2008)
+export function spent(rain, sun) /*f*/ { return rain > 0 && sun > 0 ? (rain * sun) / Math.sqrt(rain * rain + sun * sun) : 0.0; }
 // For the rivers that shape the land: runoff, and how much more a lake would lose than the land under it, both in 300 mm a year (the Earth's mean runoff). x, y: places on the climate's grid
-export function supply(n /*i*/, x /*F*/, y /*F*/, z /*F*/, sw /*i*/, sh /*i*/, T0 /*F*/, T1 /*F*/, T2 /*F*/, T3 /*F*/, R0 /*F*/, R1 /*F*/, R2 /*F*/, R3 /*F*/, N0 /*F*/, N1 /*F*/, N2 /*F*/, N3 /*F*/, known /*i*/, sunny /*F*/, lapse, rain /*F**/, dry /*F**/) {
+export function supply(n /*i*/, x /*F*/, y /*F*/, z /*F*/, sw /*i*/, sh /*i*/, T0 /*F*/, T1 /*F*/, T2 /*F*/, T3 /*F*/, R0 /*F*/, R1 /*F*/, R2 /*F*/, R3 /*F*/, keep /*F*/, kept /*i*/, N0 /*F*/, N1 /*F*/, N2 /*F*/, N3 /*F*/, known /*i*/, sunny /*F*/, lapse, rain /*F**/, dry /*F**/) {
   for (let i = 0; i < n; i++) {
     const X = x[i], Y = y[i], high = clamp(z[i], 0, 12000), row = within((Y + 0.5) | 0, 0, sh - 1), cool = high * lapse, fall = Math.max(0, (sample(R0, sw, sh, 1, X, Y) + sample(R1, sw, sh, 1, X, Y) + sample(R2, sw, sh, 1, X, Y) + sample(R3, sw, sh, 1, X, Y)) * 3);
     let na = 0.0, nb = 0.0, nc = 0.0, nd = 0.0; if (known) { na = sample(N0, sw, sh, 1, X, Y); nb = sample(N1, sw, sh, 1, X, Y); nc = sample(N2, sw, sh, 1, X, Y); nd = sample(N3, sw, sh, 1, X, Y); }
-    const sun = thirst(sample(T0, sw, sh, 1, X, Y) - cool, sample(T1, sw, sh, 1, X, Y) - cool, sample(T2, sw, sh, 1, X, Y) - cool, sample(T3, sw, sh, 1, X, Y) - cool, sunny, 36 + row * 12, na, nb, nc, nd, known, high), back = spent(fall, sun); rain[i] = Math.max(0.01, (fall - back) / 300); dry[i] = Math.max(0, sun - back) / 300;
+    const sun = thirst(sample(T0, sw, sh, 1, X, Y) - cool, sample(T1, sw, sh, 1, X, Y) - cool, sample(T2, sw, sh, 1, X, Y) - cool, sample(T3, sw, sh, 1, X, Y) - cool, sunny, 36 + row * 12, na, nb, nc, nd, known, high), back = Math.min(Math.min(fall, sun), spent(fall, sun) * (kept ? sample(keep, sw, sh, 1, X, Y) : 1)); rain[i] = Math.max(0.01, (fall - back) / 300); dry[i] = Math.max(0, sun - back) / 300;
   }
 }
 // Which way water runs; gives the number of land cells. pits: hollows where it stays, as the height of their brim (0: none). done: 0 dry so far, 1 reached by the water, 2 settled. O: a small working space
@@ -107,6 +109,7 @@ export function flood(z /*F*/, fill /*F**/, down /*I**/, done /*B**/, next /*I**
   for (let i = 0; i < n; i++) { done[i] = 1; down[i] = -1; } for (let k = 0; k < most; k++) head[k] = -1; for (let c = 0; c < count; c++) { const i = every ? c : cells[c]; if (z[i] > 0) done[i] = 0; }
   for (let c = 0; c < count; c++) {
     const i = every ? c : cells[c]; if (z[i] <= 0) continue; const y = (i / w) | 0, x = i - y * w; if (some && pits[i] > 0) { done[i] = 1; low = Math.min(low, put(i, z[i], next, head, most)); wait++; } if (done[i] === 0 && open && (x === 0 || y === 0 || x === w - 1 || y === h - 1)) { done[i] = 1; low = Math.min(low, put(i, z[i], next, head, most)); wait++; }
+    if (x > 0 && y > 0 && x < w - 1 && y < h - 1 && z[i - 1] > 0 && z[i + 1] > 0 && z[i - w] > 0 && z[i + w] > 0 && z[i - w - 1] > 0 && z[i - w + 1] > 0 && z[i + w - 1] > 0 && z[i + w + 1] > 0) continue; // no sea beside it
     for (let k = 0; k < 8; k++) { const j = i + (k === 0 ? L[x] : k === 1 ? R[x] : k === 2 ? U[y] : k === 3 ? D[y] : k < 6 ? (U[y] === 0 ? 0 : U[y] + (k === 4 ? L[x] : R[x])) : D[y] === 0 ? 0 : D[y] + (k === 6 ? L[x] : R[x])); if (z[j] <= 0 && done[j] !== 2) { done[j] = 2; low = Math.min(low, put(j, 0, next, head, most)); wait++; } }
   }
   O[0] = -1; O[1] = 1; O[2] = -w; O[3] = w; O[4] = -w - 1; O[5] = -w + 1; O[6] = w - 1; O[7] = w + 1;
@@ -128,17 +131,25 @@ export function flood(z /*F*/, fill /*F**/, down /*I**/, done /*B**/, next /*I**
   }
   return m;
 }
-// How high mud may lie in the sea: from the shore, near, down to the edge of the continent, far, where waves and the rivers of the ice ages have left it (edge, m). 0: sea floor too steep and deep to keep it
-export function berm(top /*F**/, near /*F*/, far /*F*/, cont /*B*/, n /*i*/, edge) { for (let i = 0; i < n; i++) top[i] = cont[i] && near[i] > 0 ? -10 - (edge - 10) * (near[i] / (near[i] + far[i])) : 0; }
+// How far it is over the sea to where d is 0, m; land (z above 0) is in the way
+export function offing(d /*F**/, z /*F*/, w /*i*/, h /*i*/, turns /*i*/, dy, dx /*F*/, far /*F*/, L /*I*/, R /*I*/, U /*I*/, D /*I*/) {
+  for (let t = 0; t < turns; t++) for (let back = 0; back < 2; back++) for (let q = 0; q < h; q++) { const y = back ? h - 1 - q : q, c = dx[y], f = far[y], u = back ? D[y] : U[y]; for (let p = 0; p < w; p++) {
+    const x = back ? w - 1 - p : p, i = y * w + x; if (z[i] > 0) continue; let v = d[i]; if (v === 0) continue; const l = L[x], r = R[x], s = back ? r : l; if (s) v = Math.min(v, d[i + s] + c); if (u) { v = Math.min(v, d[i + u] + dy); if (l) v = Math.min(v, d[i + l + u] + f); if (r) v = Math.min(v, d[i + r + u] + f); } d[i] = v; } }
+}
+// How high mud may lie in the sea: from the shore, near, down to the edge of the continent, far over the sea, where waves and the rivers of the ice ages have left it (edge, m). 0: sea floor too steep and deep to keep it.
+// Further than wide from that edge, or behind land, nothing takes the mud away: the sea silts up to a plain, 5 m higher every 100 km (chosen)
+export function berm(top /*F**/, near /*F*/, far /*F*/, cont /*B*/, n /*i*/, edge, wide) { for (let i = 0; i < n; i++) top[i] = !(cont[i] && near[i] > 0) ? 0 : far[i] > wide ? Math.min(15.0, 2 + (far[i] - wide) * 0.00005) : -10 - (edge - 10) * (near[i] / (near[i] + far[i])); }
+// Where the sea has come into a plain of mud again, rivers soon close its small holes: shallow cells (above -least) with land on three sides or more. Two turns
+export function heal(z /*F**/, top /*F*/, w /*i*/, h /*i*/, least, L /*I*/, R /*I*/, U /*I*/, D /*I*/) { for (let t = 0; t < 2; t++) for (let y = 0, i = 0; y < h; y++) for (let x = 0; x < w; x++, i++) if (z[i] <= 0 && z[i] > -least && top[i] !== 0) { let k = 0; if (z[i + L[x]] > 0) k++; if (z[i + R[x]] > 0) k++; if (z[i + U[y]] > 0) k++; if (z[i + D[y]] > 0) k++; if (k > 2) z[i] = 2; } }
 // The mud of all rivers (load, at the cells of the sea that they end in, m over the cell). Waves and currents spread it over the drowned rim of the continent, the nearest places first, each up to its top, or up to some height
 // (high > 0). Gives what finds no room within reach, in km2 times m: it slides down into the deep sea. 1 m of rock fills 1 m of water: as mud with 40% pores it is 1.78 m thick, and the floor sinks by 0.43 m under each meter of that.
 // seen: whose mud a cell has, as the cell of the river's mouth + 1; 0: nobody's. all: the cells to come, by turns from every mouth
-export function seabed(z /*F**/, fill /*F*/, load /*F**/, top /*F*/, based /*i*/, high, reach, seen /*I**/, all /*I**/, n /*i*/, down /*I*/, order /*I*/, count /*i*/, w /*i*/, dy, dx /*F*/, L /*I*/, R /*I*/, U /*I*/, D /*I*/, mine /*B*/, owned /*i*/) /*f*/ {
+export function seabed(z /*F**/, mud /*F**/, fill /*F*/, load /*F**/, top /*F*/, based /*i*/, high, reach, seen /*I**/, all /*I**/, n /*i*/, down /*I*/, order /*I*/, count /*i*/, w /*i*/, dy, dx /*F*/, L /*I*/, R /*I*/, U /*I*/, D /*I*/, mine /*B*/, owned /*i*/) /*f*/ {
   const ky = dy / 1000000.0; let m = 0, rest = 0.0; for (let q = 0; q < count; q++) { const j = down[order[q]]; if (j >= 0 && fill[j] <= 0 && load[j] > 0 && seen[j] === 0) { seen[j] = j + 1; all[m++] = j; } } const mouths = m;
-  for (let q = 0; q < m; q++) {
-    const j = all[q], from = seen[j] - 1; if (load[from] <= 0) { seen[j] = 0; continue; } const y = (j / w) | 0, x = j - y * w, on = (based ? top[j] < 0 : z[j] > -130) && !(owned && mine[j] === 0); if (!on && j !== from) continue;
+  for (let round = 0; round < 2; round++) for (let q = 0; q < m; q++) { // the second time mud goes on into what other rivers could not fill; cells given back by then belong to none
+    const j = all[q], from = seen[j] - 1; if (from < 0) continue; if (load[from] <= 0) { seen[j] = 0; continue; } const y = (j / w) | 0, x = j - y * w, on = (based ? top[j] !== 0 : z[j] > -130) && !(owned && mine[j] === 0); if (!on && j !== from) continue;
     if (j !== from) { const Y = (from / w) | 0, ax = Math.abs(x - (from - Y * w)), px = Math.min(ax, w - ax) * dx[y], py = (y - Y) * dy; if (px * px + py * py > reach * reach) { seen[j] = 0; continue; } }
-    if (on) { const size = dx[y] / dx[(from / w) | 0], old = z[j], to = high > 0 ? high : based ? top[j] : old; if (to > old) { let v = Math.min(to, old + load[from] / size); if (v > -1 && v < 1) v = -1; z[j] = v; load[from] = Math.max(0, load[from] - (v - old) * size); if (load[from] <= 0) { seen[j] = 0; continue; } } }
+    if (on) { const size = dx[y] / dx[(from / w) | 0], old = z[j], to = high > 0 ? high : based ? top[j] : old; if (to > old) { let v = Math.min(to, old + load[from] / size); if (v > -1 && v < 1) v = -1; z[j] = v; mud[j] += v - old; load[from] = Math.max(0, load[from] - (v - old) * size); if (load[from] <= 0) { seen[j] = 0; continue; } } }
     for (let k = 0; k < 4; k++) { const o = j + (k === 0 ? L[x] : k === 1 ? R[x] : k === 2 ? U[y] : D[y]); if (seen[o] === 0 && fill[o] <= 0 && m < n) { seen[o] = from + 1; all[m++] = o; } }
   }
   for (let q = 0; q < mouths; q++) { const j = all[q]; rest += load[j] * dx[(j / w) | 0] * ky; load[j] = 0; } return rest;
@@ -182,7 +193,7 @@ export function wear(z /*F**/, rise /*F*/, rises /*i*/, soft /*F*/, rain /*F*/, 
     }
   }
   let mud0 = 0.0; for (let q = 0; q < m; q++) { const j = down[order[q]]; if (j >= 0 && fill[j] <= 0 && load[j] > 0 && seen[j] === 0) { seen[j] = 1; mud0 += load[j] * dx[(j / w) | 0] * ky; } } for (let q = 0; q < m; q++) { const j = down[order[q]]; if (j >= 0) seen[j] = 0; }
-  const rest = seabed(z, fill, load, top, based, high, reach, seen, all, size, down, order, m, w, dy, dx, L, R, U, D, mine, owned); book[2] += mud0 - rest; book[3] += rest;
+  const rest = seabed(z, mud, fill, load, top, based, high, reach, seen, all, size, down, order, m, w, dy, dx, L, R, U, D, mine, owned); book[2] += mud0 - rest; book[3] += rest;
   if (shut) for (let q = 0; q < m; q++) { const i = order[q]; if (down[i] < 0 && pits[i] > 0 && load[i] > 0) { const out = pond(z, i, load[i] * dx[(i / w) | 0] * ky, pits[i], seen, size + q, all, w, dy, dx, L, R, U, D); book[1] -= out; book[3] += out; } }
 }
 // The crust floats up where rivers took weight off it and sinks under mud, spread over its stiffness. gone: what the land lost; on: 1 for the land that counts. side, along: how much neighbors share
@@ -288,17 +299,18 @@ export function age(N /*i*/, P /*F*/, nb /*I*/, own /*I*/, loc /*I*/, step, terr
     if (kind[j] === 2) {
       thick[j] += more[i]; grew[j] += 0.5 * more[i] / step; fresh[j] += gain[i]; fold[j] += gain[i]; arc[j] += melt[i]; clash[j] += hit[i]; if (gain[i] > 0.4) { old[j] *= 0.8; stretch[j] = 0; }
     } else if (arcs[i] > 0.05) { volc[j] += arcs[i] * 1500 * Math.max(0.0, 1 - volc[j] / pile); fresh[j] += arcs[i] * 0.6; thick[j] += arcs[i] * magma; grew[j] += 0.5 * arcs[i] * magma / step; if (thick[j] > terrane) { kind[j] = 2; arc[j] += 2; book[2] += thick[j]; } }
-    fresh[j] *= 0.8; volc[j] *= 0.955; if (wears && kind[j] === 2 && thick[j] > 36) { const e = (thick[j] - 36) * 0.0056 * step; thick[j] -= e; book[3] += e; } // rivers wear high land down: 180 My for a root. Both calibrated on the heights of the Earth's land
+    fresh[j] *= 0.8; volc[j] *= 0.955; if (wears && kind[j] === 2 && thick[j] > 42) { const e = (thick[j] - 42) * 0.0056 * step; thick[j] -= e; book[3] += e; } // rivers wear high land down: 180 My for a root. Both calibrated on the heights of the Earth's land
   }
 }
+// laid: the part of it that lifts the ground, by 0.27 m per m (1 - 2400 / 3300, densities of sediment, chosen, and mantle); it fills up to 100 m, as high as the sea stood for long times in the last 100 My (100 +- 50 m, Miller et al. 2005, abstract only).
 // What lies on the old rock: sediment, in m. It gathers on low ground and in shallow seas and is worn off high ground; where it is gone, the old rock shows, and a cover below 0 says how much of that is gone too.
 // The height follows from the thickness of the crust: level km float at the sea, each km more lifts it by 142 m (see lay). Nothing here presses the crust down, and what is worn off in one place is not what gathers in another
-export function bury(N /*i*/, P /*F*/, nb /*I*/, own /*I*/, loc /*I*/, step, level, damp /*F*/, sunny /*F*/, gain /*F*/, kind /*B*/, thick /*F*/, fresh /*F*/, torn /*F*/, isle /*F**/, cover /*F**/, reef /*F**/, peat /*F**/, salt /*F**/, ooze /*F**/) {
+export function bury(N /*i*/, P /*F*/, nb /*I*/, own /*I*/, loc /*I*/, step, level, damp /*F*/, sunny /*F*/, gain /*F*/, kind /*B*/, thick /*F*/, fresh /*F*/, torn /*F*/, isle /*F**/, cover /*F**/, reef /*F**/, peat /*F**/, salt /*F**/, ooze /*F**/, laid /*F**/) {
   for (let i = 0; i < N; i++) {
-    if (own[i] < 0) continue; const j = loc[i]; if (kind[j] !== 2) { isle[j] = 1; cover[j] = 0; reef[j] = 0; continue; } const h = (thick[j] - level) * 142;
-    if (h > 200) { cover[j] = Math.max(-20000, cover[j] - step * 0.0056 * h); continue; } if (gain[i] > 0.6) continue; // as fast as rivers wear down thick crust (see age): 180 My, calibrated. 2.8 m in a million years at 500 m; bare rock loses 5 (median, Portenga & Bierman 2011)
+    if (own[i] < 0) continue; const j = loc[i]; if (kind[j] !== 2) { isle[j] = 1; cover[j] = 0; reef[j] = 0; laid[j] = 0; continue; } const h = (thick[j] - level) * 142 + 0.27 * laid[j];
+    if (h > 200) { cover[j] = Math.max(-20000, cover[j] - step * 0.0056 * h); laid[j] = Math.max(0, laid[j] - step * 0.0056 * h); continue; } if (gain[i] > 0.6) continue; // as fast as rivers wear down thick crust (see age): 180 My, calibrated. 2.8 m in a million years at 500 m; bare rock loses 5 (median, Portenga & Bierman 2011)
     let near = 0.0; for (let q = i * 8; q < i * 8 + 8; q++) if (own[nb[q]] >= 0) near = Math.max(near, fresh[loc[nb[q]]]); const sink = Math.min(1, 0.15 + near * 0.8 + torn[j] * 0.5); // by a young range or in a rift the ground sinks and keeps what falls on it. The shares are calibrated
-    const more = step * 60 * sink; cover[j] = Math.max(0, cover[j]) + more; if (h < 0 && Math.abs(P[i * 3 + 1]) < 0.64) reef[j] += more; // m. Quiet platforms 9 m in a million years (7 in the Sahara's basins, 5 to 50 where they sink, Perron et al. 2018), at most 60: basins by mountains fill with 90 to 845 (Vinyoles et al. 2021), but are narrower than a cell. Reefs up to 40 degrees
+    const more = step * 60 * sink; cover[j] = Math.max(0, cover[j]) + more; laid[j] += Math.max(0, Math.min(more, (100 - h) / 0.27)); if (h < 0 && Math.abs(P[i * 3 + 1]) < 0.64) reef[j] += more; // m. Quiet platforms 9 m in a million years (7 in the Sahara's basins, 5 to 50 where they sink, Perron et al. 2018), at most 60: basins by mountains fill with 90 to 845 (Vinyoles et al. 2021), but are narrower than a cell. Reefs up to 40 degrees
     if (h > -100) peat[j] += step * damp[i] * sink; if (h < 70) { salt[j] += step * sunny[i] * (0.1 + 0.9 * Math.min(1, torn[j])) * sink; ooze[j] += step * (Math.abs(P[i * 3 + 1]) < 0.707 ? 1 : 0.35) * (0.3 + 0.7 * sink); } // swamps by the sea; seas that dry up; mud rich in life
   }
 }
@@ -318,16 +330,56 @@ export function once(N /*i*/, own /*I*/, loc /*I*/, at /*I**/, to /*I**/, more /
     more[k] += more[i]; more[i] = 0; arcs[k] += arcs[i]; arcs[i] = 0; gain[k] = Math.max(gain[k], gain[i]); melt[k] = Math.max(melt[k], melt[i]); hit[k] = Math.max(hit[k], hit[i]);
   }
 }
-export function near(N /*i*/, P /*F*/, m /*i*/, Q /*D*/, zone /*I**/) { // which of m places is nearest to each cell
-  for (let i = 0; i < N; i++) { let best = -2.0, k = 0; const x = P[i * 3], y = P[i * 3 + 1], z = P[i * 3 + 2]; for (let a = 0; a < m; a++) { const c = x * Q[a * 3] + y * Q[a * 3 + 1] + z * Q[a * 3 + 2]; if (c > best) { best = c; k = a; } } zone[i] = k; }
+export function near(N /*i*/, P /*F*/, m /*i*/, Q /*D*/, zone /*I**/) { // which of m places is nearest to each cell. They come by latitude, and none is further than 0.14 from the next one
+  const far = (m * 0.07 + 2) | 0; for (let i = 0; i < N; i++) { const x = P[i * 3], y = P[i * 3 + 1], z = P[i * 3 + 2], at = ((1 - y) * 0.5 * m) | 0, to = Math.min(m, at + far); let best = -2.0, k = 0; for (let a = Math.max(0, at - far); a < to; a++) { const c = x * Q[a * 3] + y * Q[a * 3 + 1] + z * Q[a * 3 + 2]; if (c > best) { best = c; k = a; } } zone[i] = k; }
 }
 // How the upper mantle flows, m/s, at each of m places: toward the slabs that sink below, while it rises evenly everywhere else, so that as much comes up as goes down (flow of a sheet on a sphere from its sinks)
-export function stir(m /*i*/, Q /*D*/, cold /*D*/, much, flow /*D**/) {
+export function stir(m /*i*/, close /*F*/, Q /*D*/, cold /*D*/, much, flow /*D**/) { // close: 1 / (1 - cosine between two places)
   for (let a = 0; a < m; a++) {
-    const x = Q[a * 3], y = Q[a * 3 + 1], z = Q[a * 3 + 2]; let u = 0.0, v = 0.0, w = 0.0;
-    for (let b = 0; b < m; b++) { const X = Q[b * 3], Y = Q[b * 3 + 1], Z = Q[b * 3 + 2], c = x * X + y * Y + z * Z; if (b === a || cold[b] === 0) continue; const f = cold[b] / (1.0 - Math.min(c, 0.99)); u += f * (X - c * x); v += f * (Y - c * y); w += f * (Z - c * z); }
-    flow[a * 3] = u * much; flow[a * 3 + 1] = v * much; flow[a * 3 + 2] = w * much;
+    const x = Q[a * 3], y = Q[a * 3 + 1], z = Q[a * 3 + 2], o = a * m; let u = 0.0, v = 0.0, w = 0.0; for (let b = 0; b < m; b++) { const f = cold[b] * close[o + b]; u += f * Q[b * 3]; v += f * Q[b * 3 + 1]; w += f * Q[b * 3 + 2]; }
+    const up = u * x + v * y + w * z; flow[a * 3] = (u - up * x) * much; flow[a * 3 + 1] = (v - up * y) * much; flow[a * 3 + 2] = (w - up * z) * much; // only what runs along the sphere
   }
+}
+export function fallen(N /*i*/, zone /*I*/, arc /*F*/, melt /*F*/, size, cold /*D**/) { for (let i = 0; i < N; i++) cold[zone[i]] += (arc[i] + melt[i]) * size; }
+// Gaps between the plates. mark: 1 a gap, 2 looked at, 3 continent on all sides that tears. Fields of stuff (see FLOATS in plates.js), most * N numbers each: 0 thick, 1 born, 6 stretch, 7 since
+export function underAt(p /*i*/, x, y, z, N /*i*/, M /*D*/, R /*i*/, rows /*I*/, edge /*D*/, n /*I*/, first /*I*/) /*i*/ { const m = p * 9; return p * N + cellAt(M[m] * x + M[m + 3] * y + M[m + 6] * z, M[m + 1] * x + M[m + 4] * y + M[m + 7] * z, M[m + 2] * x + M[m + 5] * y + M[m + 8] * z, R, rows, edge, n, first); } // the cell of plate p at a place
+export function alone(p /*i*/, j /*i*/, N /*i*/, P /*F*/, kind /*B*/, M /*D*/, C /*D*/, on /*I*/, count /*i*/, R /*i*/, rows /*I*/, edge /*D*/, n /*I*/, first /*I*/) /*i*/ { // no other plate covers the middle of cell j of plate p
+  const k = (j - p * N) * 3, m = p * 9, a = P[k], b = P[k + 1], c = P[k + 2], x = M[m] * a + M[m + 1] * b + M[m + 2] * c, y = M[m + 3] * a + M[m + 4] * b + M[m + 5] * c, z = M[m + 6] * a + M[m + 7] * b + M[m + 8] * c;
+  for (let q = 0; q < count; q++) { const o = on[q]; if (o === p || C[o * 4] * x + C[o * 4 + 1] * y + C[o * 4 + 2] * z < C[o * 4 + 3]) continue; if (kind[underAt(o, x, y, z, N, M, R, rows, edge, n, first)]) return 0; } return 1;
+}
+export function darn(N /*i*/, P /*F*/, nb /*I*/, own /*I**/, loc /*I**/, kind /*B**/, stuff /*F**/, fields /*i*/, most /*i*/, M /*D*/, C /*D*/, on /*I*/, count /*i*/, R /*i*/, rows /*I*/, edge /*D*/, n /*I*/, first /*I*/, gaps /*I**/, holes /*i*/, now, tears, floor, salt /*i*/, rest /*I**/, mark /*I**/, pick /*I**/) {
+  const F = N * most; let m = 0; for (let c = 0; c < holes; c++) mark[gaps[c]] = 1;
+  for (let c = 0; c < holes; c++) { // gaps with the same plate all around are no rift. They take the crust beside them; on a continent the neighbors give up as much
+    if (mark[gaps[c]] !== 1) continue; let len = 1, one = -1, many = 0; const at = m; rest[at] = gaps[c]; mark[gaps[c]] = 2;
+    for (let q = 0; q < len; q++) for (let e = 0; e < 8; e++) { const b = nb[rest[at + q] * 8 + e]; if (own[b] >= 0) { if (one < 0) one = own[b]; else if (one !== own[b]) many = 1; } else if (mark[b] === 1) { mark[b] = 2; rest[at + len] = b; len++; } }
+    if (many || one < 0) { m += len; continue; }
+    while (len > 0) {
+      let wait = 0; for (let q = 0; q < len; q++) {
+        const i = rest[at + q], x = P[i * 3], y = P[i * 3 + 1], z = P[i * 3 + 2]; let from = -1, near = 0, sum = 0.0; for (let e = 0; e < 8; e++) { const a = nb[i * 8 + e]; if (own[a] === one && (from < 0 || kind[loc[a]] < kind[from])) from = loc[a]; } if (from < 0) { rest[at + wait] = i; wait++; continue; }
+        const j = underAt(one, x, y, z, N, M, R, rows, edge, n, first); if (kind[j] === 0) { kind[j] = kind[from]; for (let f = 0; f < fields; f++) stuff[f * F + j] = stuff[f * F + from]; if (kind[j] === 2) {
+          for (let e = 0; e < 8; e++) { const a = nb[i * 8 + e]; let twice = own[a] === one ? 0 : 1; for (let g = 0; g < e; g++) if (own[nb[i * 8 + g]] === one && loc[nb[i * 8 + g]] === loc[a]) twice = 1; pick[e] = twice ? -1 : loc[a]; if (!twice) near++; }
+          for (let e = 0; e < 8; e++) if (pick[e] >= 0) { const give = stuff[pick[e]] / (near + 1); stuff[pick[e]] -= give; sum += give; } stuff[j] = sum; } }
+        own[i] = one; loc[i] = j;
+      } if (wait === len) break; len = wait;
+    }
+  }
+  for (let c = 0; c < holes; c++) mark[gaps[c]] = 0;
+  for (let c = 0; c < m; c++) { const i = rest[c]; let all = 1; for (let e = 0; e < 8; e++) { const a = nb[i * 8 + e]; if (own[a] >= 0 && (kind[loc[a]] !== 2 || stuff[loc[a]] <= tears)) all = 0; } gaps[c] = i; if (all) mark[i] = 3; } const torn = m; for (let c = 0; c < m; c++) rest[c] = gaps[c];
+  for (let turn = 0; m > 0 && turn < 40; turn++) { // where plates have parted
+    for (let c = 0; c < m; c++) { // the plate that gets a gap: the one with most of the cells around it, so that ridges stay smooth, if no other plate covers the middle of its cell there (+ N in pick); else the gap is one of the grids and not of the plates
+      const i = rest[c], x = P[i * 3], y = P[i * 3 + 1], z = P[i * 3 + 2]; let got = -1, some = -1, tried = -1, least = 999; pick[c] = -1;
+      while (got < 0) { let b1 = -1, n1 = 0; for (let e = 0; e < 8; e++) { const a = nb[i * 8 + e], o = own[a]; if (o < 0) continue; let k = 0, old = 0; for (let g = 0; g < 8; g++) if (own[nb[i * 8 + g]] === o) { if (g < e) old = 1; k += 16; } if (old) continue; k += (hash(i, o, salt) * 15.0) | 0; if (k < least && k > n1) { n1 = k; b1 = a; } } // chance decides between plates with as many
+        if (b1 < 0) break; if (some < 0) some = b1; least = n1; tried = own[b1]; const j = underAt(tried, x, y, z, N, M, R, rows, edge, n, first); if (kind[j] || alone(tried, j, N, P, kind, M, C, on, count, R, rows, edge, n, first)) got = b1; }
+      if (got >= 0) pick[c] = got + N; else pick[c] = some;
+    }
+    let wait = 0; for (let c = 0; c < m; c++) {
+      const i = rest[c]; let a = pick[c]; if (a < 0) { rest[wait] = i; wait++; continue; } const free = a >= N; if (free) a -= N; const p = own[a], from = loc[a]; own[i] = p; if (!free) { loc[i] = from; continue; } const j = underAt(p, P[i * 3], P[i * 3 + 1], P[i * 3 + 2], N, M, R, rows, edge, n, first); loc[i] = j; if (kind[j]) continue;
+      // between two continents the crust stretches first, before it breaks: one cell of it becomes two, thinned evenly from all to nothing, so 3/4 and 1/4 of it is left in them. Else new ocean floor
+      if (mark[i] === 3 && stuff[from] > tears) { kind[j] = kind[from]; for (let f = 0; f < fields; f++) stuff[f * F + j] = stuff[f * F + from]; const was = Math.max(1, stuff[6 * F + from]); stuff[j] *= 0.25; stuff[from] *= 0.75; stuff[6 * F + j] = was * 4; stuff[6 * F + from] = (was * 4) / 3; stuff[7 * F + j] = now; stuff[7 * F + from] = now; }
+      else { kind[j] = 1; for (let f = 0; f < fields; f++) stuff[f * F + j] = 0; stuff[F + j] = now; stuff[j] = floor; }
+    } if (wait === m) break; m = wait;
+  }
+  for (let c = 0; c < torn; c++) mark[gaps[c]] = 0;
 }
 // What pushes and pulls on each plate. out: nine numbers for each, how hard it is to turn (xx, xy, xz, yy, yz, zz) and the turning force; spin: how it turns now (radians a second);
 // len: the length of an edge between two cells, cell: the area of one, in m; the forces in N for a meter of edge
@@ -352,6 +404,20 @@ export function push(N /*i*/, P /*F*/, nb /*I*/, own /*I*/, loc /*I*/, kind /*B*
     const hold = root * drag * cell, f = zone[i] * 3, mx = flow[f], my = flow[f + 1], mz = flow[f + 2]; out[o + 6] += hold * (y * mz - z * my); out[o + 7] += hold * (z * mx - x * mz); out[o + 8] += hold * (x * my - y * mx); // the mantle flows, and takes along what lies on it
     pull[i * 3] += hold * (mx - ux); pull[i * 3 + 1] += hold * (my - uy); pull[i * 3 + 2] += hold * (mz - uz); // N on this cell, with the drag below it
     out[o] += stiff * (1 - x * x); out[o + 1] -= stiff * x * y; out[o + 2] -= stiff * x * z; out[o + 3] += stiff * (1 - y * y); out[o + 4] -= stiff * y * z; out[o + 5] += stiff * (1 - z * z);
+  }
+}
+// Of 60 straight cuts through the continent of plate p, the one along which its halves would part fastest. Out: how fast (mm a year, 0: none tears), the cut's normal and how far it lies from the middle. list: to work in, 8 for each cell of the plate: its place, how the forces there turn it, how hard the mantle holds it, 1 on a continent
+export function tear(N /*i*/, P /*F*/, pull /*F*/, own /*I*/, loc /*I*/, kind /*B*/, age /*F*/, p /*i*/, rooted, keel, cell, held, strength, list /*F**/, out /*D**/) {
+  let m = 0, a = 0.0, b = 0.0, c = 0.0; for (let i = 0; i < N; i++) if (own[i] === p) { const x = P[i * 3], y = P[i * 3 + 1], z = P[i * 3 + 2], u = pull[i * 3], v = pull[i * 3 + 1], w = pull[i * 3 + 2], j = loc[i]; list[m] = x; list[m + 1] = y; list[m + 2] = z; list[m + 3] = y * w - z * v; list[m + 4] = z * u - x * w; list[m + 5] = x * v - y * u; list[m + 6] = 1; list[m + 7] = 0; if (kind[j] === 2) { a += x; b += y; c += z; list[m + 7] = 1; if (age[j] > rooted) list[m + 6] = keel; } m += 8; }
+  out[0] = 0; const l = Math.sqrt(a * a + b * b + c * c); if (!(l > 0)) return; a /= l; b /= l; c /= l; let ax = -c, ay = 0.0, az = a; if (Math.abs(b) >= 0.9) { ax = 0; ay = c; az = -b; } const s = Math.sqrt(ax * ax + ay * ay + az * az); ax /= s; ay /= s; az /= s; const bx = b * az - c * ay, by = c * ax - a * az, bz = a * ay - b * ax;
+  for (let k = 0; k < 12; k++) {
+    const u = Math.cos((k * Math.PI) / 12), v = Math.sin((k * Math.PI) / 12), nx = (u * ax + v * bx) / 0.15, ny = (u * ay + v * by) / 0.15, nz = (u * az + v * bz) / 0.15, hx = b * nz - c * ny, hy = c * nx - a * nz, hz = a * ny - b * nx, wide = cell / 0.3; for (let q = 8; q < 32; q++) out[q] = 0;
+    for (let q = 0; q < m; q += 8) { // in six strips between the five cuts of this direction: 8 force, 14 hold, 20 continent; 26 length of each cut
+      const x = list[q], y = list[q + 1], z = list[q + 2], e = x * nx + y * ny + z * nz + 2.0; let g = 0; if (e > 0) { g = (e | 0) + 1; if (g > 5) g = 5; } const r = (e + 0.5) | 0;
+      out[8 + g] += list[q + 3] * hx + list[q + 4] * hy + list[q + 5] * hz; out[14 + g] += list[q + 6]; out[20 + g] += list[q + 7]; if (r < 5 && e > -wide && Math.abs(e - r) < wide) out[26 + r] += Math.max(0, x * a + y * b + z * c);
+    }
+    for (let r = 0; r < 5; r++) { let force = 0.0, other = 0.0, hold = 0.0, back = 0.0, land = 0.0, far = 0.0; for (let g = 0; g < 6; g++) if (g > r) { force += out[8 + g] * 0.15; hold += out[14 + g]; land += out[20 + g]; } else { other -= out[8 + g] * 0.15; back += out[14 + g]; far += out[20 + g]; }
+      if (Math.min(land, far) <= N * 0.01 || Math.min(force, other) / (out[26 + r] * cell * 6371000.0) <= strength) continue; const fast = (Math.max(0, force) / hold + Math.max(0, other) / back) / held * 31560000000.0; if (fast > out[0]) { out[0] = fast; out[1] = nx * 0.15; out[2] = ny * 0.15; out[3] = nz * 0.15; out[4] = r * 0.15 - 0.3; } }
   }
 }
 export function extent(N /*i*/, P /*F*/, kind /*B*/, o /*i*/, out /*D**/) { // the middle and the reach of a plate
@@ -382,10 +448,10 @@ export function share(n /*i*/, N /*i*/, w /*i*/, lat /*F*/, from /*I*/, cont /*B
 }
 // Height of the crust in m, as if the sea stood where the Earth's does and bore down on what is below it. Continent: by its thickness, and where it was torn the mantle below is still hot and cools (McKenzie 1978).
 // 2200 m: his 3.2 km under the sea over 1.454; 62.8 My: how fast it cools (his equations 10 to 12). The other 2200: how much deeper a trench lies than the floor beside it, kept from before (calibrated)
-export function settle(n /*i*/, from /*I*/, cont /*B*/, thick /*F*/, years /*F*/, trench /*B*/, stretch /*F*/, since /*F*/, base /*F**/) {
+export function settle(n /*i*/, from /*I*/, cont /*B*/, thick /*F*/, years /*F*/, trench /*B*/, stretch /*F*/, since /*F*/, laid /*F*/, base /*F**/) {
   for (let i = 0; i < n; i++) {
     const j = from[i]; if (cont[i] === 0) { base[i] = (thick[i] - 7.1) * 142.4 * 1.454 - floorAt(years[j]) - (trench[j] ? 2200 : 0); continue; }
-    const B = stretch[j]; let e = (thick[i] - 34) * 142.4; if (B > 1) e += 2200 * (B / Math.PI) * Math.sin(Math.PI / B) * Math.exp(since[j] / 62.8); base[i] = e < 0 ? e * 1.454 : e;
+    const B = stretch[j]; let e = (thick[i] - 34) * 142.4 + 0.27 * laid[j]; if (B > 1) e += 2200 * (B / Math.PI) * Math.sin(Math.PI / B) * Math.exp(since[j] / 62.8); base[i] = e < 0 ? e * 1.454 : e;
   }
 }
 // Heights as the crust floats today, before rivers touch it, as if the sea were air (see drown), and what the ground is made of: it follows from what happened to it. Rocks: 1 granite, 2 slate, 3 sandstone, 4 limestone, 5 shale and coal, 6 basalt (above hot spots and below the sea), 7 andesite and ash (above sunken sea floor), 9 gneiss. cover, reef: see bury; arcs: how much sea floor sank below
@@ -406,19 +472,18 @@ export function highest(a /*F*/, n /*i*/) /*f*/ { let t = 0.0; for (let i = 0; i
 export function whole(a /*F**/, n /*i*/) { for (let i = 0; i < n; i++) if (a[i] < 1 && a[i] > -1) a[i] = a[i] < 0 ? -1 : 1; }
 // The land before it grew: low and uneven, so that rivers find their ways like the branches of a tree. rate: how fast it rises to where the crust floats (z), in m a million years
 export function lowLand(z /*F**/, rate /*F**/, lumps /*F*/, n /*i*/, years, s /*i*/) { for (let i = 0; i < n; i++) { const v = z[i]; if (v <= 0) continue; z[i] = Math.max(1, v * clamp(0.3 + 0.6 * lumps[i] + 0.4 * (hash(i, 5, s) - 0.3), 0.05, 1)); rate[i] = (v - z[i]) / years; } }
-// On to a finer grid: the crust's own shape there, and what rivers have done to it since was. Some meters of chance, or rivers would run straight
-export function blend(z /*F**/, iso /*F*/, was /*F*/, n /*i*/, s /*i*/) { for (let i = 0; i < n; i++) { const v = iso[i], d = z[i] - was[i]; z[i] = v > 0 ? Math.max(2, v + d + 30 * (hash(i, 6, s) - 0.5)) : Math.min(-1, v + Math.max(0, d)); } }
+// On to a finer grid: the crust's own shape there, and what rivers have done to it since was. Some meters of chance (at most 15, and less on low plains, chosen), or rivers would run straight
+export function blend(z /*F**/, iso /*F*/, was /*F*/, n /*i*/, s /*i*/) { for (let i = 0; i < n; i++) { const v = iso[i], d = z[i] - was[i]; z[i] = v > 0 ? Math.max(2, v + d + Math.min(30, 0.3 * Math.max(0, v + d)) * (hash(i, 6, s) - 0.5)) : Math.min(-1, v + Math.max(0, d)); } }
 
 /* ---------- warmth ---------- */
 
 export function table(a /*D*/, t) /*f*/ { const x = clamp(t + 90, 0, 298.9), i = x | 0; return a[i] + (a[i + 1] - a[i]) * (x - i); } // one value for each °C from -90 on
-// Energy in, out and across, for some years in steps of some days, until the seasons repeat: C dT/dt = sun (1 - a) - (A + B T) + div(K grad T) + what the sea brings.
+// Energy in, out and across for one year in steps of some days: C dT/dt = sun (1 - a) - (A + B T) + div(K grad T) + what the sea brings.
 // Implicit, one direction after the other (Beam & Warming's factoring), so that large steps are safe and the end does not hang on them
-export function balance(T /*D**/, out /*F**/, kept /*F**/, got /*F**/, year /*F**/, from /*I*/, land /*F*/, high /*F*/, bring /*F*/,  Q /*D*/, hold /*D*/, w /*i*/, h /*i*/, steps /*i*/, years /*i*/, period, A, B, base, air, leap, sea, below, seep, thinly, S /*D**/, U /*D**/, old /*D**/, H /*D**/, K /*D**/, C /*D**/, d /*D**/, e /*D**/, p /*D**/, q /*D**/, ce /*D**/, cs /*D**/, sn /*D**/) {
-  const n = w * h, dl = (2 * Math.PI) / w, df = Math.PI / h, dt = period / steps; for (let y = 0; y < h; y++) { const l = (0.5 - (y + 0.5) / h) * Math.PI; cs[y] = Math.cos(l); sn[y] = Math.sin(l); ce[y] = y ? Math.cos((0.5 - y / h) * Math.PI) : 0.0; } ce[h] = 0;
-  for (let k = 0; k < years * steps; k++) {
-    const s = k % steps; if (!s) { const yr = (k / steps) | 0, far = yr > 0 && yr < years - 1 ? leap : 0.0; for (let i = 0; i < n; i++) { const t = T[i]; if (far > 0 && land[i] < 1) { const more = clamp(far * (t - old[i]), -6, 6); T[i] += more; U[i] += more; } if (!k) U[i] = t; old[i] = T[i]; } } // the sea would take decades: each year it is sent some years ahead
-    const last = k >= (years - 1) * steps, span = Math.max(1, (steps / 12) | 0), share = 1 / span;
+export function balance(T /*D**/, out /*F**/, kept /*F**/, got /*F**/, year /*F**/, from /*I*/, land /*F*/, high /*F*/, bring /*F*/,  Q /*D*/, hold /*D*/, w /*i*/, h /*i*/, steps /*i*/, last /*i*/, period, A, B, base, air, sea, below, seep, thinly, S /*D**/, U /*D**/, left /*D**/, H /*D**/, K /*D**/, C /*D**/, d /*D**/, e /*D**/, p /*D**/, q /*D**/, ce /*D**/, cs /*D**/, sn /*D**/) {
+  const n = w * h, dl = (2 * Math.PI) / w, df = Math.PI / h, dt = period / steps; for (let y = 0; y < h; y++) { const l = (0.5 - (y + 0.5) / h) * Math.PI; cs[y] = Math.cos(l); sn[y] = Math.sin(l); ce[y] = y ? Math.cos((0.5 - y / h) * Math.PI) : 0.0; } ce[h] = 0; for (let i = 0; i < n; i++) left[i] = 0; // left: what a year leaves in a place, W/m2. Zero once the seasons repeat
+  for (let s = 0; s < steps; s++) {
+    const span = Math.max(1, (steps / 12) | 0), share = 1 / span;
     for (let y = 0; y < h; y++) { const P = 0.5 * (3 * sn[y] * sn[y] - 1); for (let x = 0; x < w; x++) {
       const i = y * w + x, t = T[i], L = land[i], cold = t - high[i], snow = clamp(-cold / 25, 0, 1) * (S[i] / (S[i] + thinly)), ice = clamp((-2 - t) / 13, 0, 1), white = L * mix(0.32 + 0.05 * P, 0.7, snow) + (1 - L) * mix(0.289 + 0.08 * P, 0.6, ice);
       const days = dt / 86400; S[i] = cold < 0 ? Math.min(300, S[i] + (days * 0.6 * 1.2 * depth(cold) * hydro(cold)) / 8.5) : Math.max(0, S[i] - days * 4 * cold); // snow on the ground, mm of water. Cold air holds little, so little can fall: air 60% full, renewed every 8.5 days (van der Ent & Tuinenburg 2017). 4 mm melt a day and degree
@@ -437,7 +502,7 @@ export function balance(T /*D**/, out /*F**/, kept /*F**/, got /*F**/, year /*F*
     }
     for (let y = 0; y < h; y++) { const up = ce[y], dn = ce[y + 1]; for (let x = 0; x < w; x++) { const i = y * w + x, c = dt / (C[i] * df * df * cs[y]), a = y ? -c * K[i - w] * up : 0.0, z = y + 1 < h ? -c * K[i + w] * dn : 0.0, g = 1 / (1 + c * K[i] * (up + dn) - (y ? a * e[i - w] : 0)); e[i] = z * g; d[i] = (d[i] - (y ? a * d[i - w] : 0)) * g; } }
     for (let i = n - 1; i >= 0; i--) { if (i < n - w) d[i] -= e[i] * d[i + w]; const t0 = T[i], open = below * (1 - land[i]), c = C[i]; T[i] += d[i]; let down = 0.0;
-      if (open > 0) { const m = (c * open) / (c + open), gap = T[i] - U[i]; down = clamp((t0 + 15) / 13, 0, 1) * m * gap * (gap < 0 ? 1.0 : 1 - Math.exp((-dt * seep * (1 - land[i])) / m)); T[i] -= down / c; U[i] += down / open; } // the sea's top layer over its store: a colder top sinks and stirs both, a warmer one floats and leaks little. Ice keeps them apart
+      if (open > 0) { const m = (c * open) / (c + open), gap = T[i] - U[i]; down = clamp((t0 + 15) / 13, 0, 1) * m * gap * (gap < 0 ? 1.0 : 1 - Math.exp((-dt * seep * (1 - land[i])) / m)); T[i] -= down / c; U[i] += down / open; } left[i] += ((c - air) * (T[i] - t0) + down) / period; // the sea's top layer over its store: a colder top sinks and stirs both, a warmer one floats and leaks little. Ice keeps them apart
       if (last) { for (let m = 0; m < 4; m++) if ((s - from[m] + steps) % steps < span) { out[m * n + i] += T[i] * share; kept[m * n + i] += (((c - air) * (T[i] - t0) + down) / dt) * share; } year[i] += T[i] / steps; } }
   }
 }
@@ -447,9 +512,20 @@ export function balance(T /*D**/, out /*F**/, kept /*F**/, got /*F**/, year /*F*
 export function hydro(T) /*f*/ { const t = clamp(T, -60, 45); return 0.003767 * Math.exp((17.27 * t) / (t + 237.3)); } // water in full air at the ground, kg/kg (Tetens' formula at 1,010 hPa)
 export function depth(T) /*f*/ { const t = clamp(T, -25, 45); return 1707 + 30.5 * t + 0.56 * t * t; } // m, water in a column as full as it can be, over that at the ground: worked out along the moist adiabat (column.mjs). Warm air is full much higher up
 export function patch(T /*F**/, w /*i*/, h /*i*/, land /*F*/, coarse /*F*/, gap /*D*/) { for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = y * w + x; T[i] += (land[i] - coarse[i]) * gap[y]; } } // coasts sharper than the energy balance sees them
-export function press(P /*F**/, up /*F**/, T /*F*/, w /*i*/, h /*i*/, base /*D*/, heavy, above) { for (let y = 0; y < h; y++) { let t = 0.0; for (let x = 0; x < w; x++) t += T[y * w + x]; t /= w; for (let x = 0; x < w; x++) { const i = y * w + x; P[i] = base[y] - heavy * (T[i] - t); up[i] = P[i] + above * T[i]; } } }
+export function press(P /*F**/, up /*F**/, T /*F*/, w /*i*/, h /*i*/, base /*D*/, low /*F*/, heavy, above) { for (let y = 0; y < h; y++) { let t = 0.0; for (let x = 0; x < w; x++) t += T[y * w + x]; t /= w; for (let x = 0; x < w; x++) { const i = y * w + x; P[i] = base[y] + low[i] - heavy * (T[i] - t); up[i] = P[i] + above * T[i]; } } }
 export function blowing(u /*F**/, v /*F**/, P /*F*/, drag, across, most, w /*i*/, h /*i*/, dy, dx /*F*/, lat /*F*/, spin, L /*I*/, R /*I*/, U /*I*/, D /*I*/) { // pressure falls: air follows, bent by the spin, held by the ground. across: how much of what runs straight into the low counts
   for (let y = 0; y < h; y++) { const f = 2 * spin * Math.sin(lat[y]), q = drag * drag + f * f; for (let x = 0; x < w; x++) { const i = y * w + x, px = ((P[i + R[x]] - P[i + L[x]]) * 100) / (dx[y] * 2) / 1.2, py = ((P[i + U[y]] - P[i + D[y]]) * 100) / (dy * 2) / 1.2, a = (-drag * across * px - f * py) / q, b = (-drag * across * py + f * px) / q, m = Math.sqrt(a * a + b * b), k = m > most ? most / m : 1; u[i] = a * k; v[i] = b * k; } }
+}
+// Where the air over a place gains more energy than it sends out, it rises, and the surplus leaves aloft: the low below it draws in air, bent by the spin and held by the ground as in "blowing" (a steady answer to heat after Gill 1980, with the energy of moist air in place of rain: Neelin & Held 1987).
+// div((rise r/q + storms) grad s) - (rise f/q)' ds/dx = -gain, with q = r2 + f2. Worked out wave by wave around the planet, so it is exact. s: how much warmer the air aloft is, K
+export function draw(s /*F**/, gain /*F*/, w /*i*/, h /*i*/, rise, drag, spin, storms /*D*/, lose, wave /*D**/, A /*D**/, a /*D**/, b /*D**/, c /*D**/, d /*D**/) {
+  const df = Math.PI / h, many = (w / 3) | 0; for (let x = 0; x < w; x++) { wave[x] = Math.cos((2 * Math.PI * x) / w); wave[w + x] = Math.sin((2 * Math.PI * x) / w); } for (let i = 0; i < w * h; i++) s[i] = 0;
+  for (let y = 0; y <= h; y++) { const l = (0.5 - y / h) * Math.PI, f = 2 * spin * Math.sin(l); A[y] = y > 0 && y < h ? ((rise * drag) / (drag * drag + f * f) + (storms[y - 1] + storms[y]) / 2) * Math.cos(l) : 0.0; A[h + 1 + y] = (rise * f) / (drag * drag + f * f); }
+  for (let k = 0; k <= many; k++) { const part = (k ? 2 : 1) / w; for (let y = 0; y < h; y++) { // real and imaginary part side by side
+    const l = (0.5 - (y + 0.5) / h) * Math.PI, cs = Math.cos(l), f = 2 * spin * Math.sin(l), m = (rise * drag) / (drag * drag + f * f) + storms[y], up = A[y] / (df * df * cs), dn = A[y + 1] / (df * df * cs), turn = (-k * (A[h + 1 + y] - A[h + 2 + y])) / (df * cs), hold = up + dn + (m * k * k) / (cs * cs) + lose; let p = 0.0, q = 0.0;
+    for (let x = 0; x < w; x++) { const j = (k * x) % w, v = gain[y * w + x] * part; p += v * wave[j]; q -= v * wave[w + j]; }
+    let br = hold, bi = -turn; if (y) { br -= up * a[y - 1]; bi -= up * b[y - 1]; p += up * c[y - 1]; q += up * d[y - 1]; } const g = 1 / (br * br + bi * bi); a[y] = dn * br * g; b[y] = -dn * bi * g; c[y] = (p * br + q * bi) * g; d[y] = (q * br - p * bi) * g; }
+    for (let y = h - 1; y >= 0; y--) { if (y < h - 1) { const p = c[y + 1], q = d[y + 1]; c[y] += a[y] * p - b[y] * q; d[y] += a[y] * q + b[y] * p; } for (let x = 0; x < w; x++) { const j = (k * x) % w; s[y * w + x] += c[y] * wave[j] - d[y] * wave[w + j]; } } }
 }
 export function steam(full /*F**/, sun /*F**/, thin /*F**/, T /*F*/, hill /*F*/, net /*F*/, n /*i*/, lapse) { // how much water the air over a cell can hold, mm; how much the sun can dry up, mm/s (Priestley & Taylor)
   for (let i = 0; i < n; i++) { const t = T[i] - hill[i] * lapse, q = hydro(t), b = clamp(t, -60, 45) + 237.3, s = (q * 4098.2) / (b * b); full[i] = Math.max(0.05, 1.2 * depth(t) * q); thin[i] = full[i] / Math.max(0.05, 1.2 * depth(T[i]) * hydro(T[i])); sun[i] = Math.max(0, (((1.26 * s) / (s + 0.000402)) * net[i]) / 2500000); }
@@ -461,13 +537,13 @@ export function trade(part /*F**/, out /*F**/, u /*F*/, v /*F*/, thin /*F*/, mix
     if (low) { const j = i + w, V = ((v[i] + v[j]) * mid) / (2 * dy), m = Y * Math.min(thin[i], thin[j]), n = Math.max(0, -V) + m / thin[i], s = Math.max(0, V) + m / thin[j]; out[i] += n / dx[y]; part[j * 4 + 2] = n / dx[y + 1]; out[j] += s / dx[y + 1]; part[i * 4 + 3] = s / dx[y]; } else part[i * 4 + 3] = 0; if (!y) part[i * 4 + 2] = 0;
   } }
 }
-// The water in the air when as much comes as goes in every cell: in + evaporation = out + rain. Rain grows steeply with how full the air is (Bretherton et al. 2004), land gives back what Budyko's curve says. Cell after cell, back and forth, until it holds. Gives the largest error left, in mm a day
-export function raining(W /*F**/, rain /*F**/, back /*F**/, part /*F*/, out /*F*/, full /*F*/, sun /*F*/, land /*F*/, soil /*F*/, w /*i*/, h /*i*/, turns /*i*/, steep, half, ground, sink, power) /*f*/ {
-  let worst = 0.0; for (let k = 0; k < turns; k++) { worst = 0; const down = k % 2 < 1, right = k % 4 < 2; for (let a = 0; a < h; a++) { const y = down ? a : h - 1 - a; for (let b = 0; b < w; b++) {
+// The water in the air when as much comes as goes in every cell: in + evaporation = out + rain. Rain grows steeply with how full the air is (Bretherton et al. 2004), land gives back what Budyko's curve says. Cell after cell, back and forth, until no cell is more than close (mm a day) off. Gives the sweeps it took
+export function raining(W /*F**/, rain /*F**/, back /*F**/, part /*F*/, out /*F*/, full /*F*/, sun /*F*/, land /*F*/, soil /*F*/, w /*i*/, h /*i*/, turns /*i*/, close, steep, half, ground, sink) /*i*/ {
+  const least = close / 86400; for (let k = 0; k < turns; k++) { let worst = 0.0; const down = k % 2 < 1, right = k % 4 < 2; for (let a = 0; a < h; a++) { const y = down ? a : h - 1 - a; for (let b = 0; b < w; b++) {
     const x = right ? b : w - 1 - b, i = y * w + x, l = x ? i - 1 : i + w - 1, r = x + 1 === w ? i - w + 1 : i + 1, come = W[l] * part[i * 4] + W[r] * part[i * 4 + 1] + (y ? W[i - w] * part[i * 4 + 2] : 0) + (y + 1 < h ? W[i + w] * part[i * 4 + 3] : 0), F = full[i], S = sun[i], L = land[i], at = half + (ground - half) * L + sink * Math.max(0, out[i] - part[i * 4] - part[i * 4 + 1] - part[i * 4 + 2] - part[i * 4 + 3]); let t = W[i], p = 0.0, e = 0.0;
-    { p = Math.exp(steep * (t / F - at)) / 86400; let de = 0.0; e = (1 - L) * S; if (L > 0 && S > 0) { const m = p + soil[i], c = Math.pow(1 + Math.pow(m / S, power), -1 / power); e += L * m * c; de = L * c * c * c; } const g = t * out[i] + p - e - come; const d = Math.abs(g); if (d > worst) worst = d; t += clamp(-g / (out[i] + (p * steep * (1 - de)) / F), -0.15 * F, 0.15 * F); if (t < 0) t = 0; }
-    W[i] = t; if (k === turns - 1) { rain[i] = p; back[i] = e; }
-  } } } return worst * 86400;
+    { p = power(steep * (t / F - at)) / 86400; let de = 0.0; e = (1 - L) * S; if (L > 0 && S > 0) { const m = p + soil[i], c = S / Math.sqrt(S * S + m * m); e += L * m * c; de = L * c * c * c; } const g = t * out[i] + p - e - come; const d = Math.abs(g); if (d > worst) worst = d; t += clamp(-g / (out[i] + (p * steep * (1 - de)) / F), -0.15 * F, 0.15 * F); if (t < 0) t = 0; }
+    W[i] = t; rain[i] = p; back[i] = e;
+  } } if (worst < least) return k + 1; } return turns;
 }
 
 // The same places read again and again: where each cell's four neighbors are and how much each counts
@@ -526,11 +602,14 @@ export function winter(rho /*D**/, low /*D**/, drop /*D**/, T /*D*/, B /*D*/, S 
     if (r > under) { let a = t, b = Math.max(t, T[i]); for (let q = 0; q < 8; q++) { const e = (a + b) / 2; if (dense(e, S[i]) > under) a = e; else b = e; } const k = high / (high + deep), end = Math.max(-1.8, k * b + (1 - k) * B[i] - (b - t) * k); r = dense(end, k * S[i] + (1 - k) * Z[i]); d = Math.max(0, B[i] - end); }
     rho[i] = r; low[i] = under; drop[i] = d; }
 }
-export function mingle(T /*D**/, B /*D**/, air /*D**/, S /*D**/, Z /*D**/, by /*D*/, sea /*D*/, all /*D*/, gain /*D*/, qx /*D*/, qy /*D*/, px /*D*/, py /*D*/, kx /*D*/, ky /*D*/, up /*D*/, down /*D*/, cold /*D*/, edge /*D*/, w /*i*/, h /*i*/, dy, touch, lose, mix, stir, high, low, Td, Sd, over /*D**/, turns /*i*/) /*f*/ {
-  let change = 0.0; for (let turn = 0; turn < turns; turn++) { change = 0.0; for (let a = 0; a < h; a++) { const y = turn & 1 ? h - 1 - a : a; for (let c = 0; c < w; c++) {
-    const x = turn & 2 ? w - 1 - c : c, i = y * w + x, v = x > 0 ? i - 1 : i + w - 1, e = x < w - 1 ? i + 1 : i - w + 1, k = mix * dy * dy / all[i], north = y > 0 ? mix * edge[y] / dy : 0.0, south = y < h - 1 ? mix * edge[y + 1] / dy : 0.0, s = sea[i] * touch; let m = lose * all[i] + 2 * k + north + south + s, g = k * (air[v] + air[e]); if (y > 0) g += north * air[i - w]; if (y < h - 1) g += south * air[i + w];
+export function mingle(T /*D**/, B /*D**/, air /*D**/, S /*D**/, Z /*D**/, by /*D*/, sea /*D*/, all /*D*/, gain /*D*/, qx /*D*/, qy /*D*/, px /*D*/, py /*D*/, kx /*D*/, ky /*D*/, up /*D*/, down /*D*/, cold /*D*/, edge /*D*/, w /*i*/, h /*i*/, dy, touch, lose, mix, stir, high, low, Td, Sd, over /*D**/, C /*D**/, turns /*i*/) /*f*/ {
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { // C: what comes in through the four sides above and below, and both sums. It stays the same in all turns
+    const i = y * w + x, o = i * 10, v = x > 0 ? i - 1 : i + w - 1, j = y < h - 1 ? i + w : i, t = y > 0 ? 1.0 : 0.0, b = y < h - 1 ? 1.0 : 0.0; if (sea[i] <= 0) continue;
+    C[o] = Math.max(0, qx[v]) + kx[v] * high; C[o + 1] = Math.max(0, -qx[i]) + kx[i] * high; C[o + 2] = t * (Math.max(0, -qy[i]) + ky[i] * high); C[o + 3] = b * (Math.max(0, qy[j]) + ky[j] * high); C[o + 4] = Math.max(0, px[v]) + kx[v] * low; C[o + 5] = Math.max(0, -px[i]) + kx[i] * low; C[o + 6] = t * (Math.max(0, -py[i]) + ky[i] * low); C[o + 7] = b * (Math.max(0, py[j]) + ky[j] * low); C[o + 8] = C[o] + C[o + 1] + C[o + 2] + C[o + 3]; C[o + 9] = C[o + 4] + C[o + 5] + C[o + 6] + C[o + 7]; }
+  let change = 0.0; for (let turn = 0; turn < turns; turn++) { change = 0.0; for (let a = 0; a < h; a++) { const y = turn & 1 ? h - 1 - a : a, k = mix * dy * dy / all[y * w], north = y > 0 ? mix * edge[y] / dy : 0.0, south = y < h - 1 ? mix * edge[y + 1] / dy : 0.0; for (let c = 0; c < w; c++) {
+    const x = turn & 2 ? w - 1 - c : c, i = y * w + x, v = x > 0 ? i - 1 : i + w - 1, e = x < w - 1 ? i + 1 : i - w + 1, s = sea[i] * touch; let m = lose * all[i] + 2 * k + north + south + s, g = k * (air[v] + air[e]); if (y > 0) g += north * air[i - w]; if (y < h - 1) g += south * air[i + w];
     if (s <= 0) { air[i] = g / m; continue; }
-    let p = 0.0, t = 0.0, q = 0.0, b = 0.0, st = 0.0, sb = 0.0; for (let d = 0; d < 4; d++) { if (d === 2 && y === 0) continue; if (d === 3 && y === h - 1) continue; const j = d === 0 ? v : d === 1 ? e : d === 2 ? i - w : i + w, n = d === 0 ? kx[v] : d === 1 ? kx[i] : d === 2 ? ky[i] : ky[j], f = Math.max(0, d === 0 ? qx[v] : d === 1 ? -qx[i] : d === 2 ? -qy[i] : qy[j]) + n * high, r = Math.max(0, d === 0 ? px[v] : d === 1 ? -px[i] : d === 2 ? -py[i] : py[j]) + n * low; p += f; t += f * T[j]; st += f * S[j]; q += r; b += r * B[j]; sb += r * Z[j]; }
+    const o4 = i * 10, j = y > 0 ? i - w : i, l4 = y < h - 1 ? i + w : i, f0 = C[o4], f1 = C[o4 + 1], f2 = C[o4 + 2], f3 = C[o4 + 3], r0 = C[o4 + 4], r1 = C[o4 + 5], r2 = C[o4 + 6], r3 = C[o4 + 7], p = C[o4 + 8], q = C[o4 + 9], t = f0 * T[v] + f1 * T[e] + f2 * T[j] + f3 * T[l4], st = f0 * S[v] + f1 * S[e] + f2 * S[j] + f3 * S[l4]; let b = r0 * B[v] + r1 * B[e] + r2 * B[j] + r3 * B[l4], sb = r0 * Z[v] + r1 * Z[e] + r2 * Z[j] + r3 * Z[l4];
     over[i] = over[i] + 0.3 * (400 * Math.min(1, 20 * Math.max(0, dense(T[i], S[i]) - dense(B[i], Z[i]))) - over[i]); const rise = (qx[i] - qx[v] + qy[i] - (y < h - 1 ? qy[i + w] : 0.0)), o = sea[i] * (stir + over[i]), u = Math.max(0, rise) + o, z = Math.max(0, -rise) + o, still = 0.001 * sea[i], below = q + z + still + up[i]; b += still * B[i] + up[i] * Td + down[i] * (B[i] - Math.max(-1.8, B[i] - cold[i])); sb += still * Z[i] + up[i] * Sd; // rise: what the wind drives apart above must come from below. Dense water above light water turns over
     const n = (s * by[i] + t + (s * (g - s * by[i])) / m + (u * b) / below) / (s + p + u - (s * s) / m - (u * z) / below); change = Math.max(change, Math.abs(n - T[i])); T[i] = n; B[i] = (b + z * n) / below; air[i] = (s * (n - by[i]) + g) / m;
     const l = Math.max(0, (st + gain[i] + still * S[i] + (u * sb) / below) / (p + u + still - (u * z) / below)); change = Math.max(change, Math.abs(l - S[i])); S[i] = l; Z[i] = (sb + z * l) / below;
@@ -571,14 +650,25 @@ export function sheets(H /*F*/, size /*F**/, all /*I**/, w /*i*/, h /*i*/, wide 
   const n = w * h; for (let i = 0; i < n; i++) size[i] = H[i] > 10 ? -1 : 0;
   for (let s = 0; s < n; s++) { if (size[s] >= 0) continue; let m = 1, a = 0.0; all[0] = s; size[s] = 0; for (let q = 0; q < m; q++) { const i = all[q], y = (i / w) | 0, x = i - y * w; a += wide[y] * dy; for (let k = 0; k < 4; k++) { const j = k === 0 ? (x > 0 ? i - 1 : i + w - 1) : k === 1 ? (x < w - 1 ? i + 1 : i + 1 - w) : k === 2 ? (y > 0 ? i - w : i) : y < h - 1 ? i + w : i; if (size[j] < 0) { size[j] = 0; all[m++] = j; } } } for (let q = 0; q < m; q++) size[all[q]] = a; }
 }
-// What a year adds or takes, in m of ice. T, e: mean and half range of the year at today's ground b0, rain, more: mm in a mean month and how much more in the warmest. chill: how much colder the ice itself makes it. now: today's ice, which today's climate knows already. dry: 2.2% less snow a degree over a sheet of 14 million km2 (Abe-Ouchi et al. 2007)
-export function feed(gain /*F**/, H /*F*/, ground /*F*/, b0 /*F*/, T /*F*/, e /*F*/, rain /*F*/, more /*F*/, chill /*F*/, size /*F*/, warm /*D*/, white /*D*/, when /*D*/, n /*i*/, lapse) {
+// What a year adds or takes, in m of ice. T, e: mean and half range of the year at today's ground b0, rain, more: mm in a mean month and how much more in the warmest. chill: how much colder the ice itself makes it. now: today's ice, which today's climate knows already. share: of today's snow that the air still brings, see shadow. dry: 2.2% less snow a degree over a sheet of 14 million km2 (Abe-Ouchi et al. 2007)
+export function feed(gain /*F**/, H /*F*/, ground /*F*/, b0 /*F*/, T /*F*/, e /*F*/, rain /*F*/, more /*F*/, chill /*F*/, size /*F*/, share /*F*/, warm /*D*/, white /*D*/, when /*D*/, n /*i*/, lapse, deep) {
   for (let i = 0; i < n; i++) {
+    if (b0[i] <= 0 && -b0[i] > deep) { gain[i] = -1; continue; } // ice breaks off here anyway, see calve
     const up = ground[i] + H[i] - Math.max(0, b0[i]); const d = chill[i] - lapse * up, dry = Math.min(1, 0.022 * size[i] / 14000000000000.0);
-    const t = T[i] + d; if (t > 10) { gain[i] = -10; continue; } const X = clamp(t + 60, 0, 99.999), Y = clamp(e[i] / 2, 0, 19.999), I = X | 0, J = Y | 0, o = I * 21 + J, f = X - I, k = Y - J, pdd = look(warm, o, f, k), snow = Math.max(0, rain[i] * look(white, o, f, k) + more[i] * look(when, o, f, k)) * 0.012 * (dry > 0 ? Math.exp(Math.log(1 + dry) * Math.min(0, d)) : 1), melt = pdd * 0.003;
+    const t = T[i] + d; if (t > 10) { gain[i] = -10; continue; } const X = clamp(t + 60, 0, 99.999), Y = clamp(e[i] / 2, 0, 19.999), I = X | 0, J = Y | 0, o = I * 21 + J, f = X - I, k = Y - J, pdd = look(warm, o, f, k), snow = Math.max(0, rain[i] * look(white, o, f, k) + more[i] * look(when, o, f, k)) * 0.012 * (dry > 0 ? Math.exp(Math.log(1 + dry) * Math.min(0, d)) : 1) * share[i], melt = pdd * 0.003;
     gain[i] = (melt <= snow ? snow - Math.max(0, melt - 0.6 * snow) : 0.6 * snow - (pdd - snow / 0.003) * 0.008) / 0.91; // degree days first melt the snow, of which 0.6 freezes again, then the ice
   }
 }
+// The water in the air while ice sheets stand, as a share q of today's, when as much comes as goes. Wind and storms carry it from cell to cell (part, out: see trade), rate: 1/s, how fast it falls and is given back. Ice gives nothing back (lost), and air that must climb a sheet can only hold less (holds): the rest falls within 1/fast. give: what today's balance needs besides; turns 0 finds it
+export function shadow(q /*F**/, give /*F**/, part /*F*/, out /*F*/, lost /*F*/, holds /*F*/, rate, fast, w /*i*/, h /*i*/, turns /*i*/) {
+  if (!turns) for (let i = 0; i < w * h; i++) { const y = (i / w) | 0; give[i] = out[i] + rate - part[i * 4] - part[i * 4 + 1] - (y ? part[i * 4 + 2] : 0) - (y + 1 < h ? part[i * 4 + 3] : 0); q[i] = 1; }
+  for (let k = 0; k < turns; k++) for (let a = 0; a < w * h; a++) { const i = k & 1 ? w * h - 1 - a : a, y = (i / w) | 0, x = i - y * w, l = x ? i - 1 : i + w - 1, r = x + 1 === w ? i - w + 1 : i + 1, come = Math.max(0, q[l] * part[i * 4] + q[r] * part[i * 4 + 1] + (y ? q[i - w] * part[i * 4 + 2] : 0) + (y + 1 < h ? q[i + w] * part[i * 4 + 3] : 0) + give[i] - lost[i]), t = come / (out[i] + rate); q[i] = t > holds[i] ? (come + fast * holds[i]) / (out[i] + rate + fast) : t; }
+}
+// For shadow: where new ice lies, and how much vapor the air above it holds: half of it lies below 1.4 km, as in climate.js
+export function topped(ice /*F**/, up /*F**/, H /*F*/, now /*F*/, ground /*F*/, b0 /*F*/, n /*i*/) { for (let i = 0; i < n; i++) { const on = H[i] > 10 && now[i] <= 10; ice[i] = on ? 1 : 0; up[i] = on ? Math.exp(-Math.max(0, ground[i] + H[i] - Math.max(0, b0[i])) / 2000) : 1; } }
+// Where the sea has left its floor and no ice lies; and what more land around does to the year: a wider half range e, and with it less cooling (inland, see ice.js)
+export function dried(more /*F**/, b0 /*F*/, H /*F*/, n /*i*/, sea) /*i*/ { let some = 0; for (let i = 0; i < n; i++) { more[i] = 0; if (b0[i] <= 0 && b0[i] > sea && H[i] <= 10) { more[i] = 1; some++; } } return some; }
+export function widen(mean /*F**/, e /*F**/, half /*F*/, more /*F*/, slope /*D*/, w /*i*/, n /*i*/, cold) { for (let i = 0; i < n; i++) if (more[i] > 0.01) { const a = slope[(i / w) | 0] * more[i]; e[i] += a; mean[i] += cold * (clamp((half[i] + a - 15) / 15, 0, 1) - clamp((half[i] - 15) / 15, 0, 1)); } }
 export function between(a /*F**/, p /*F*/, q /*F*/, n /*i*/, t) { for (let i = 0; i < n; i++) a[i] = p[i] + (q[i] - p[i]) * t; }
 // How much of the bed is thawed, 0 to 1: the heat of the ground against the cold that the snow carries down (Robin 1955), and the melting point under the load. Under the sea and where the ice only melts it always is
 export function basal(thaw /*F**/, H /*F*/, ground /*F*/, gain /*F*/, b0 /*F*/, T /*F*/, chill /*F*/, n /*i*/, lapse, heat) {
@@ -589,7 +679,7 @@ export function basal(thaw /*F**/, H /*F*/, ground /*F*/, gain /*F*/, b0 /*F*/, 
 // White ice throws the sun back: how much colder that makes the air over each sheet, by its size: 4 to 13 K, after the climate model of Abe-Ouchi et al. 2007. now: today's ice, which today's climate knows already
 export function glare(chill /*F**/, H /*F*/, now /*F*/, size /*F*/, n /*i*/) { for (let i = 0; i < n; i++) chill[i] = H[i] > 10 && now[i] <= 10 ? Math.max(-13, -4 - 0.00000000000047 * size[i]) : 0; }
 export function footing(ground /*F**/, H /*F*/, bed /*F*/, live /*I*/, every /*i*/, w /*i*/, h /*i*/, sea) { for (let y = 0; y < h; y++) if (every || live[y]) for (let i = y * w; i < (y + 1) * w; i++) { const deep = sea - bed[i]; ground[i] = H[i] * 910 >= deep * 1028 ? Math.max(bed[i], H[i] > 0 ? bed[i] : sea) : sea - H[i] * (910 / 1028); } }
-export function creep(H /*F**/, ground /*F*/, gain /*F*/, X /*F**/, Y /*F**/, c /*D**/, d /*D**/, u /*D**/, thaw /*F*/, live /*I**/, w /*i*/, h /*i*/, wide /*D*/, rim /*D*/, dy, dt, soft, slip) {
+export function creep(H /*F**/, b0 /*F*/, deep, ground /*F*/, gain /*F*/, X /*F**/, Y /*F**/, c /*D**/, d /*D**/, u /*D**/, thaw /*F*/, live /*I**/, w /*i*/, h /*i*/, wide /*D*/, rim /*D*/, dy, dt, soft, slip) {
   for (let y = 0; y < h; y++) live[y] = 0; // rows without ice or new snow, here and next door, stay as they are
   for (let y = 0; y < h; y++) for (let i = y * w; i < (y + 1) * w; i++) if (H[i] > 0 || gain[i] > 0) { live[y] = 1; if (y > 0) live[y - 1] = 1; if (y < h - 1) live[y + 1] = 1; break; }
   for (let y = 0; y < h; y++) { if (!live[y]) continue; const U = y > 0 ? -w : 0, D = y < h - 1 ? w : 0, a = wide[y], a2 = D > 0 ? (a + wide[y + 1]) / 2 : a; for (let x = 0; x < w; x++) {
@@ -600,12 +690,15 @@ export function creep(H /*F**/, ground /*F*/, gain /*F*/, X /*F**/, Y /*F**/, c 
   for (let y = 0; y < h; y++) { if (!live[y]) continue; // along the rows
     const o = y * w, k = dt / (wide[y] * wide[y]); let from = -1, some = 0; for (let x = 0; x < w; x++) if (X[o + x] > 0) some = 1; else if (from < 0) from = x + 1 === w ? 0 : x + 1;
     if (!some) { for (let x = 0; x < w; x++) H[o + x] = Math.max(0, H[o + x] + gain[o + x] * dt / 2); continue; }
-    const ring = from < 0 ? 1 : 0; if (ring) from = 0; const last = -k * X[o + w - 1], g0 = -(1 - last + k * X[o]); let p = 1.0; // ring: ice all the way around (Sherman & Morrison)
-    for (let q = 0, x = from; q < w; q++) { const i = o + x, r = x < w - 1 ? i + 1 : o, l = x > 0 ? i - 1 : o + w - 1, A = k * X[i], B = k * X[l]; x = x < w - 1 ? x + 1 : 0; if (A + B === 0) { c[q] = 0; d[q] = H[i] + gain[i] * dt / 2; continue; }
+    if (from < 0) for (let x = 0; x < w; x++) if (b0[o + x] < 0 && -b0[o + x] > deep) { from = x + 1 === w ? 0 : x + 1; break; } // ice breaks off there, so the ring is open
+    const ring = from < 0 ? 1 : 0; if (ring) from = 0; const last = -Math.min(100000, k * X[o + w - 1]), g0 = -(1 - last + Math.min(100000, k * X[o])); // at the poles the cells are so narrow that larger numbers would lose all digits; a row is even long before that
+    let p = 1.0; // ring: ice all the way around (Sherman & Morrison)
+    // where the sea is deeper than deep, ice breaks off at once: held at zero within the step, or it would dam up the flow behind it, more so the longer the step
+    for (let q = 0, x = from; q < w; q++) { const i = o + x, r = x < w - 1 ? i + 1 : o, l = x > 0 ? i - 1 : o + w - 1, A = Math.min(100000, k * X[i]), B = Math.min(100000, k * X[l]); x = x < w - 1 ? x + 1 : 0; if (b0[i] < 0 && -b0[i] > deep) { c[q] = 0; d[q] = 0; continue; } if (A + B === 0) { c[q] = 0; d[q] = H[i] + gain[i] * dt / 2; continue; }
       const b = H[i] + gain[i] * dt / 2 + A * (ground[r] - ground[i]) + B * (ground[l] - ground[i]); let m = 1 + A + B; if (ring) { if (q === 0) m -= g0; if (q === w - 1) m -= last * last / g0; } if (q > 0) m += B * c[q - 1]; m = 1 / m; c[q] = -A * m; d[q] = (b + (q > 0 ? B * d[q - 1] : 0)) * m; if (ring) u[q] = ((q === 0 ? g0 : q === w - 1 ? last : 0) + (q > 0 ? B * u[q - 1] : 0)) * m; }
     for (let q = w - 2; q >= 0; q--) d[q] -= c[q] * d[q + 1]; if (ring) { for (let q = w - 2; q >= 0; q--) u[q] -= c[q] * u[q + 1]; const v = last / g0; p = (d[0] + v * d[w - 1]) / (1 + u[0] + v * u[w - 1]); } for (let q = 0, x = from; q < w; q++) { H[o + x] = Math.max(0, ring ? d[q] - p * u[q] : d[q]); x = x < w - 1 ? x + 1 : 0; }
   }
-  const k = dt / (dy * dy); for (let y = 0; y < h; y++) { if (!live[y]) continue; const P = y > 0 && live[y - 1] ? (k * rim[y] * dy) / wide[y] : 0, Q = (k * rim[y + 1] * dy) / wide[y]; for (let x = 0; x < w; x++) { const i = y * w + x, B = P > 0 ? P * Y[i - w] : 0, A = Q * Y[i]; if (A + B === 0) { c[i] = 0; d[i] = H[i] + gain[i] * dt / 2; continue; } const b = H[i] + gain[i] * dt / 2 + (A > 0 ? A * (ground[i + w] - ground[i]) : 0) + (B > 0 ? B * (ground[i - w] - ground[i]) : 0), m = 1 / (1 + A + B + (B > 0 ? B * c[i - w] : 0)); c[i] = -A * m; d[i] = (b + (B > 0 ? B * d[i - w] : 0)) * m; } } // and the columns, all at once
+  const k = dt / (dy * dy); for (let y = 0; y < h; y++) { if (!live[y]) continue; const P = y > 0 && live[y - 1] ? (k * rim[y] * dy) / wide[y] : 0, Q = (k * rim[y + 1] * dy) / wide[y]; for (let x = 0; x < w; x++) { const i = y * w + x, B = P > 0 ? P * Y[i - w] : 0, A = Q * Y[i]; if (b0[i] < 0 && -b0[i] > deep) { c[i] = 0; d[i] = 0; continue; } if (A + B === 0) { c[i] = 0; d[i] = H[i] + gain[i] * dt / 2; continue; } const b = H[i] + gain[i] * dt / 2 + (A > 0 ? A * (ground[i + w] - ground[i]) : 0) + (B > 0 ? B * (ground[i - w] - ground[i]) : 0), m = 1 / (1 + A + B + (B > 0 ? B * c[i - w] : 0)); c[i] = -A * m; d[i] = (b + (B > 0 ? B * d[i - w] : 0)) * m; } } // and the columns, all at once
   for (let y = h - 1; y >= 0; y--) if (live[y]) for (let x = 0; x < w; x++) { const i = y * w + x; if (y < h - 1 && live[y + 1]) d[i] -= c[i] * d[i + w]; H[i] = Math.max(0, d[i]); }
 }
 // Ice breaks off where the sea of today is deeper than this. Gives the ice above what floats, in m3
@@ -617,18 +710,21 @@ export function rub(cut /*F**/, H /*F*/, ground /*F*/, bed /*F*/, thaw /*F*/, w 
   for (let y = 0; y < h; y++) { const U = y > 0 ? -w : 0, D = y < h - 1 ? w : 0, far = Math.min(w >> 2, Math.max(1, Math.round(dy / wide[y]))) | 0; for (let x = 0; x < w; x++) { const i = y * w + x; cut[i] = 0; if (H[i] <= 10 || thaw[i] <= 0 || ground[i] > bed[i] + 1) continue; const r = x + far < w ? i + far : i + far - w, l = x >= far ? i - far : i + w - far, gx = (ground[r] + H[r] - ground[l] - H[l]) / (2 * far * wide[y]), gy = (ground[i + U] + H[i + U] - ground[i + D] - H[i + D]) / (2 * dy); const E = hardness * Math.pow(slip * thaw[i] * H[i] * Math.sqrt(gx * gx + gy * gy), 0.65); cut[i] = most * (1 - Math.exp(-E / most)); } }
 }
 // Dust off the outwash before the ice, carried by the wind (u east, v north), thinning by 1/e over far metres
-export function blown(dust /*F**/, from /*F*/, give /*F*/, u /*F*/, v /*F*/, w /*i*/, h /*i*/, dy, dx /*F*/, far) {
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = y * w + x, m = Math.sqrt(u[i] * u[i] + v[i] * v[i]); if (m < 0.1) { dust[i] = give[i]; continue; } const a = x - u[i] / m * Math.min(3, dy / dx[y]), b = clamp(y + v[i] / m, 0, h - 1.001); dust[i] = Math.min(1, give[i] + Math.exp(-dy / far) * sample(from, w, h, 1, a < 0 ? a + w : a >= w ? a - w : a, b)); }
+export function blown(dust /*F**/, from /*F*/, give /*F*/, at /*I*/, part /*F*/, w /*i*/, n /*i*/, keep) { for (let i = 0; i < n; i++) dust[i] = Math.min(1, give[i] + keep * through(at, part, w, from, i)); }
+export function upwind(X /*F**/, Y /*F**/, u /*F*/, v /*F*/, w /*i*/, h /*i*/, dy, dx /*F*/) { // the place one cell up the wind
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = y * w + x, m = Math.max(0.1, Math.sqrt(u[i] * u[i] + v[i] * v[i])); X[i] = x - u[i] / m * Math.min(3, dy / dx[y]); Y[i] = y + v[i] / m; }
 }
 // Deep ice slides faster, with the cube of its pull: what a place gets of the wear around it, by how deep the ice is there and there on average
+export function valleys(out /*F**/, sheet /*B*/, high /*F*/, z /*F*/, thick /*F*/, n /*i*/) { for (let i = 0; i < n; i++) out[i] = sheet[i] ? valley(high[i] - z[i], thick[i]) : 0; }
 export function valley(deep, H) /*f*/ { const q = clamp(deep / Math.max(50, H), 0, 1.6); return q > 0 ? Math.pow(q, 1.95) : 0; }
 // What the ice has done to the ground, closer up than it was worked out. high: surface of the ice over ground that has not sunk, thick: its thickness, cut: worn off, till: left behind, left: what the ground still has to rise; all on the middle grid (m wide).
 // Deep ice slides faster, so valleys get more than their share (Kessler et al. 2008), and joints and weak rock make hollows, most of them typically 200 to 300 m deep (Patton et al. 2016). base 0: all of it; 1: only what the coarser grid, where the ground was old, could not show. where: as in weather. silt: go of what is worn off land, for the rivers; mud: loose ground, which goes first. Gives the rock that is gone from the sea's floor in the first of the cells (mine), in m times m of the rows' width
 export function grind(z /*F**/, cells /*I*/, count /*i*/, mine /*i*/, every /*i*/, w /*i*/, dx /*F*/, x0 /*i*/, y0 /*i*/, full /*i*/, where /*F*/, region /*i*/, sw /*i*/, pos /*F*/, m /*i*/, high /*F*/, thick /*F*/, cut /*F*/, till /*F*/, left /*F*/, old /*F*/, silt /*F**/, mud /*F**/, book /*i*/, go, A, base, s /*i*/) /*f*/ {
   let gone = 0.0; const mh = m >> 1, k = m / full, q = m / sw; for (let c = 0; c < count; c++) {
     const i = every ? c : cells[c], y = (i / w) | 0; let a = region ? (where[i * 2] + 0.5) * q - 0.5 : (i - y * w + x0 + 0.5) * k - 0.5; const b = region ? (where[i * 2 + 1] + 0.5) * q - 0.5 : (y + y0 + 0.5) * k - 0.5; if (a >= m) a -= m;
-    const E = sample(cut, m, mh, 1, a, b), G = sample(till, m, mh, 1, a, b), down = sample(left, m, mh, 1, a, b); if (E < 0.05 && G < 0.05 && down < 0.05) continue;
-    const X = pos[i * 3] * A, Y = pos[i * 3 + 1] * A, Q = pos[i * 3 + 2] * A, rough = noise3(X, Y, Q, s + 5) + 0.5 * noise3(X * 2.65, Y * 2.65, Q * 2.65, s + 6), top = sample(high, m, mh, 1, a, b), H = sample(thick, m, mh, 1, a, b), deep = valley(top - z[i], H), had = base > 0 ? valley(top - old[i], H) : 0;
+    const ya = clamp(b, 0, mh - 1.0001), xa = a < 0 ? a + m : a, j = ya | 0, c0 = Math.min(m - 1, xa | 0) | 0, fx = xa - c0, fy = ya - j, A0 = j * m + c0, A1 = c0 + 1 === m ? j * m : A0 + 1, p0 = (1 - fx) * (1 - fy), p1 = fx * (1 - fy), p2 = (1 - fx) * fy, p3 = fx * fy; // the same four cells for all
+    const E = cut[A0] * p0 + cut[A1] * p1 + cut[A0 + m] * p2 + cut[A1 + m] * p3, G = till[A0] * p0 + till[A1] * p1 + till[A0 + m] * p2 + till[A1 + m] * p3, down = left[A0] * p0 + left[A1] * p1 + left[A0 + m] * p2 + left[A1 + m] * p3; if (E < 0.05 && G < 0.05 && down < 0.05) continue;
+    const X = pos[i * 3] * A, Y = pos[i * 3 + 1] * A, Q = pos[i * 3 + 2] * A, rough = noise3(X, Y, Q, s + 5) + 0.5 * noise3(X * 2.65, Y * 2.65, Q * 2.65, s + 6), top = high[A0] * p0 + high[A1] * p1 + high[A0 + m] * p2 + high[A1 + m] * p3, H = thick[A0] * p0 + thick[A1] * p1 + thick[A0 + m] * p2 + thick[A1 + m] * p3, deep = valley(top - z[i], H), had = base > 0 ? valley(top - old[i], H) : 0;
     const laid = G * (Math.max(0, 1 + 1.5 * rough) - base), worn = Math.max(0, E * deep - Math.min(1.5 * E, 170) * rough) - E * had; z[i] += laid - worn - down * (1 - base); if (book) { mud[i] = Math.max(0, mud[i] - worn) + laid; if (z[i] > 0) silt[i] = worn * go; }
     if (c < mine && z[i] <= 0) gone += worn * dx[y]; if (z[i] < 1 && z[i] > -1) z[i] = z[i] < 0 ? -1 : 1;
   }
@@ -678,7 +774,8 @@ export function grain(n /*i*/, pos /*F*/, k, low, s /*i*/, sw /*i*/, sh /*i*/, s
 export function unfold(cells /*I*/, count /*i*/, w /*i*/, x0 /*i*/, y0 /*i*/, size /*i*/, lat /*F*/, cx /*F*/, sx /*F*/, s /*i*/, m /*i*/, mz /*F*/, mrate /*F*/, msoft /*F*/, mrain /*F*/, mmud /*F*/, mtop /*F*/, sheet /*B*/, cold /*i*/, z /*F**/, rate /*F**/, soft /*F**/, rain /*F**/, mud /*F**/, top /*F**/, froze /*B**/, pos /*F**/) {
   const mh = m >> 1; for (let c = 0; c < count; c++) {
     const i = cells[c], y = (i / w) | 0, x = (i - y * w + x0) % size, a = (x + 0.5) / 2 - 0.5, b = (y + y0 + 0.5) / 2 - 0.5, co = Math.cos(lat[y]), X = co * cx[x], Y = Math.sin(lat[y]), Z = co * sx[x]; pos[i * 3] = X; pos[i * 3 + 1] = Y; pos[i * 3 + 2] = Z;
-    let v = sample(mz, m, mh, 1, a, b); if (v > -1200) { const q = noise3(X * 60, Y * 60, Z * 60, s + 30) * 0.7 + noise3(X * 120, Y * 120, Z * 120, s + 31) * 0.4; if (v < 150 && v > -150) v += q * 80; else if (v > 0) v += q * Math.min(260, v * 0.16); }
+    let v = sample(mz, m, mh, 1, a, b); if (v > -1200) { const q = noise3(X * 60, Y * 60, Z * 60, s + 30) * 0.7 + noise3(X * 120, Y * 120, Z * 120, s + 31) * 0.4; if (v < 150 && v > -150) { const Y0 = (y + y0) >> 1, X0 = x >> 1, o = Y0 * m, k = o + X0, u = mz[k]; v += q * Math.min(80, Math.max(Math.abs(mz[o + (X0 + 1 === m ? 0 : X0 + 1)] - u), Math.abs(mz[o + (X0 === 0 ? m - 1 : X0 - 1)] - u), Math.abs(mz[Y0 > 0 ? k - m : k] - u), Math.abs(mz[Y0 < mh - 1 ? k + m : k] - u))); } // no rougher than what lies around: plains stay flat
+      else if (v > 0) v += q * Math.min(260, v * 0.16); }
     if (v < 1 && v > -1) v = v < 0 ? -1 : 1; z[i] = v; rate[i] = sample(mrate, m, mh, 1, a, b); mud[i] = sample(mmud, m, mh, 1, a, b); top[i] = v > 0 ? -10 : mtop[((y + y0) >> 1) * m + (x >> 1)]; soft[i] = sample(msoft, m, mh, 1, a, b); rain[i] = sample(mrain, m, mh, 1, a, b); froze[i] = cold && sheet[((y + y0) >> 1) * m + (x >> 1)] ? 1 : 0;
   }
 }
@@ -701,16 +798,16 @@ export function four(a /*F*/, p /*i*/, q /*i*/, w /*i*/, f, k) /*f*/ { return (a
 // Chance: no two valleys get the same rain. It stands for showers and slopes too small for the grid; its mean is 1 (measured)
 export function differ(X, Y, Z, s /*i*/, many /*i*/) /*f*/ { return Math.exp(0.55 * octaves(X * 18, Y * 18, Z * 18, s + 60, many, 0.6) - 0.0065); }
 // Warmth, rain and climate of every cell. near, if given: how the rain differs. where: places on the climate's grid, for a region; a planet's follow from x0, y0 and full
-export function weather(cells /*I*/, count /*i*/, every /*i*/, w /*i*/, x0 /*i*/, y0 /*i*/, full /*i*/, where /*F*/, region /*i*/, z /*F*/, pos /*F*/, s /*i*/, many /*i*/, sw /*i*/, sh /*i*/, lapse, lift, T0 /*F*/, T1 /*F*/, T2 /*F*/, T3 /*F*/, R0 /*F*/, R1 /*F*/, R2 /*F*/, R3 /*F*/, u0 /*F*/, u1 /*F*/, u2 /*F*/, u3 /*F*/, v0 /*F*/, v1 /*F*/, v2 /*F*/, v3 /*F*/, E0 /*F*/, N0 /*F*/, M0 /*F*/, M1 /*F*/, M2 /*F*/, M3 /*F*/, known /*i*/, sunny /*F*/, gw /*i*/, gh /*i*/, wrap /*i*/, east /*F*/, north /*F*/, near /*D*/, given /*i*/, t0 /*F**/, t1 /*F**/, r0 /*F**/, r1 /*F**/, fall /*F**/, kop /*B**/, damp /*F**/, give /*F**/, dries /*F**/) {
+export function weather(cells /*I*/, count /*i*/, every /*i*/, w /*i*/, x0 /*i*/, y0 /*i*/, full /*i*/, where /*F*/, region /*i*/, z /*F*/, pos /*F*/, s /*i*/, many /*i*/, sw /*i*/, sh /*i*/, lapse, lift, T0 /*F*/, T1 /*F*/, T2 /*F*/, T3 /*F*/, R0 /*F*/, R1 /*F*/, R2 /*F*/, R3 /*F*/, u0 /*F*/, u1 /*F*/, u2 /*F*/, u3 /*F*/, v0 /*F*/, v1 /*F*/, v2 /*F*/, v3 /*F*/, E0 /*F*/, N0 /*F*/, keep /*F*/, kept /*i*/, M0 /*F*/, M1 /*F*/, M2 /*F*/, M3 /*F*/, known /*i*/, sunny /*F*/, gw /*i*/, gh /*i*/, wrap /*i*/, east /*F*/, north /*F*/, near /*D*/, given /*i*/, t0 /*F**/, t1 /*F**/, r0 /*F**/, r1 /*F**/, fall /*F**/, kop /*B**/, damp /*F**/, give /*F**/, dries /*F**/) {
   const kx = sw / full, kg = gw / full; for (let c = 0; c < count; c++) {
     const i = every ? c : cells[c], y = (i / w) | 0, x = i - y * w + x0, Y = y + y0; let sx = region ? where[i * 2] : (x + 0.5) * kx - 0.5; const sy = clamp(region ? where[i * 2 + 1] : (Y + 0.5) * kx - 0.5, 0, sh - 1.0001); if (sx < 0) sx += sw; else if (sx >= sw) sx -= sw;
     const a = sx | 0, b = sy | 0, f = sx - a, k = sy - b, p = b * sw + a, q = b * sw + (a + 1 === sw ? 0 : a + 1), high = clamp(z[i], 0, 12000) * lapse, ta = four(T0, p, q, sw, f, k) - high, tb = four(T1, p, q, sw, f, k) - high; t0[i] = ta; t1[i] = tb; if (z[i] <= 0) continue;
     const X = (x + 0.5) * kg - 0.5, Z = (Y + 0.5) * kg - 0.5, gx = lift * (sample(east, gw, gh, wrap, X, Z) - four(E0, p, q, sw, f, k)), gy = lift * (sample(north, gw, gh, wrap, X, Z) - four(N0, p, q, sw, f, k)); // how much steeper it is here than in the climate's whole cell, whose slope has had its rain already: mountains move rain about, but make none
     const local = given ? near[i] : differ(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2], s, many);
-    const ra = four(R0, p, q, sw, f, k) * local * Math.exp(clamp(four(u0, p, q, sw, f, k) * gx + four(v0, p, q, sw, f, k) * gy, -1.5, 1.5)), rb = four(R1, p, q, sw, f, k) * local * Math.exp(clamp(four(u1, p, q, sw, f, k) * gx + four(v1, p, q, sw, f, k) * gy, -1.5, 1.5)); r0[i] = ra; r1[i] = rb;
-    const rc = four(R2, p, q, sw, f, k) * local * Math.exp(clamp(four(u2, p, q, sw, f, k) * gx + four(v2, p, q, sw, f, k) * gy, -1.5, 1.5)), rd = four(R3, p, q, sw, f, k) * local * Math.exp(clamp(four(u3, p, q, sw, f, k) * gx + four(v3, p, q, sw, f, k) * gy, -1.5, 1.5)), tc = four(T2, p, q, sw, f, k) - high, td = four(T3, p, q, sw, f, k) - high;
+    const ra = four(R0, p, q, sw, f, k) * local * power(clamp(four(u0, p, q, sw, f, k) * gx + four(v0, p, q, sw, f, k) * gy, -1.5, 1.5)), rb = four(R1, p, q, sw, f, k) * local * power(clamp(four(u1, p, q, sw, f, k) * gx + four(v1, p, q, sw, f, k) * gy, -1.5, 1.5)); r0[i] = ra; r1[i] = rb;
+    const rc = four(R2, p, q, sw, f, k) * local * power(clamp(four(u2, p, q, sw, f, k) * gx + four(v2, p, q, sw, f, k) * gy, -1.5, 1.5)), rd = four(R3, p, q, sw, f, k) * local * power(clamp(four(u3, p, q, sw, f, k) * gx + four(v3, p, q, sw, f, k) * gy, -1.5, 1.5)), tc = four(T2, p, q, sw, f, k) - high, td = four(T3, p, q, sw, f, k) - high;
     let na = 0.0, nb = 0.0, nc = 0.0, nd = 0.0; if (known) { na = four(M0, p, q, sw, f, k); nb = four(M1, p, q, sw, f, k); nc = four(M2, p, q, sw, f, k); nd = four(M3, p, q, sw, f, k); }
-    const grow = thirst(ta, tb, tc, td, sunny, 36 + ((sy + 0.5) | 0) * 12, na, nb, nc, nd, known, clamp(z[i], 0, 12000)), rain = (ra + rb + rc + rd) * 3, back = spent(rain, grow);
+    const grow = thirst(ta, tb, tc, td, sunny, 36 + ((sy + 0.5) | 0) * 12, na, nb, nc, nd, known, clamp(z[i], 0, 12000)), rain = (ra + rb + rc + rd) * 3, back = Math.min(Math.min(rain, grow), spent(rain, grow) * (kept ? four(keep, p, q, sw, f, k) : 1));
     damp[i] = rain / Math.max(60, grow); fall[i] = rain; kop[i] = koppen(ta, tb, tc, td, ra, rb, rc, rd); give[i] = Math.max(0, rain - back); dries[i] = Math.max(0, grow - back);
   }
 }
@@ -823,6 +920,7 @@ export function racing(speed /*D**/, loss /*D**/, vr /*D*/, vi /*D*/, E /*D*/, K
     const q = 0.5 * 1035 * grav * (E[e] * (nr * nr + ni * ni) + E[e + 2] * (sr * sr + si * si) + E[e + 4] * (wr * wr + wi * wi) + E[e + 6] * (er * er + ei * ei) - 2 * E[e + 9] * (xr * yi - xi * yr)); loss[c] += q; speed[c] += Math.max(0, q) / (0.5 * 1035 * drag[c] * H * dx * dy); } }
 }
 
-export const LOOPS = [smooth, clamp, mix, within, hash, noise, noise3, octaves, rough, chance, sample, sampleB, softly, refine, reduce, smear, wander, start, add, above, pickF, pickB, putF, putB, theirs, nowhere, spots, put, flood, berm, seabed, pond, lowered, wear, sway, mudUp, drain, along, lakes, shrink, total, seas, thirst, spent, supply, plug, cellAt, ball, layers, belt, age, bury, extent, once, near, stir, sag, push, floorAt, lay, share, settle, bedrock, tally, drown, whole, lowLand, blend, press, blowing, links, through, raining, drag, masses, knit, pairs, lump, sweep, rest, gather, spread, dot, shift, halves, exact, corner, streams, dense, winter, mingle, brought, regions, missing, lift, tail, degrees, look, sheets, feed, glare, between, basal, footing, creep, calve, sink, rub, blown, valley, grind, cover, unfold, bed, lean, koppen, four, weather, plants, stone, byte, green, grit, paint, table, balance, hydro, depth, patch, steam, trade, ashore, soundings, turning, eliminate, solveTide, racing, highest, length, lying, sprout, acrossOf, downOf, roughen, differ, below, grain];
+export const LOOPS = [smooth, clamp, mix, within, hash, noise, noise3, octaves, rough, chance, sample, sampleB, softly, refine, reduce, smear, wander, start, add, above, pickF, pickB, putF, putB, theirs, nowhere, spots, put, flood, berm, seabed, pond, lowered, wear, sway, mudUp, drain, along, lakes, shrink, total, seas, thirst, spent, supply, plug, cellAt, ball, layers, belt, age, bury, extent, once, near, stir, sag, push, floorAt, lay, share, settle, bedrock, tally, drown, whole, lowLand, blend, press, blowing, links, through, raining, drag, masses, knit, pairs, lump, sweep, rest, gather, spread, dot, shift, halves, exact, corner, streams, dense, winter, mingle, brought, regions, missing, lift, tail, degrees, look, sheets, feed, shadow, topped, dried, widen, glare, between, basal, footing, creep, calve, sink, rub, upwind, blown, valley, valleys, grind, cover, unfold, bed, lean, koppen, four, weather, plants, stone, byte, green, grit, paint, table, balance, hydro, depth, patch, steam, trade, ashore, soundings, turning, eliminate, solveTide, racing, highest, length, lying, sprout, acrossOf, downOf, roughen, differ, below, grain, power, draw];
 export const wake = async (module = null) => ready(module || await compile(), run, 96);
+LOOPS.push(offing, heal, tear, fallen, underAt, alone, darn);
 export const run = learn(LOOPS); // run.flood(...) and so on: as WebAssembly once that is ready

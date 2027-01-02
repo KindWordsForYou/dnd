@@ -44,19 +44,20 @@ export const sink = (f, g, z, { water, give, dries, damp = null, unit = 1, book 
 export function collect({ down, order }, give) { const f = copy(give); run.along(f, down, order, order.length); return f; }
 
 // The place for mud on the drowned rim of the continents (cont), for carve
-export function berm(z, g, cont) { const n = z.length, near = distance(g, z, 0), rest = blank(n); for (let i = 0; i < n; i++) rest[i] = cont[i] || z[i] > 0 ? 0 : 1; const top = blank(n); run.berm(top, near, distance(g, rest, 0), cont, n, EDGE); return top; }
+export function berm(z, g, cont) { const n = z.length, near = distance(g, z, 0), off = blank(n, 'f', false), top = blank(n), { far, sides } = steps(g); for (let i = 0; i < n; i++) off[i] = cont[i] || z[i] > 0 ? 1e9 : 0; run.offing(off, z, g.w, g.h, 3, g.dy, g.dx, far, ...sides); run.berm(top, near, off, cont, n, EDGE, WIDEST); return top; }
 // Lifts or lowers all of it, with the brims of the closed hollows that flow remembers
 export function shift(T, by) { run.add(T.z, T.z.length, by); const p = T.flow?.pits; if (p) for (let i = 0; i < p.length; i++) if (p[i] > 0) p[i] += by; }
 // Some million years of rivers. They cut into the land (stream power law), lay mud down where they are slow (Yuan et al. 2019) and fill the sea at their mouths; the crust rises or sinks as weight goes or comes.
 // One K for every grid and for the ice age. CUT: in 1e-6 a year for granite and a runoff of 300 mm, calibrated on the real Earth: on its heights at 39 km, with the runoff of our climate, rivers take off 23 Gt a year (Willenbring et al. 2014, a discussion paper whose review was never finished); other studies use 0.01 to 10 (Ruetenik et al. 2023).
 // The root of the area makes the relief the same on coarse and fine grids (Kwang & Parker 2017), and rivers' profiles on Earth fit it: median 0.425, half of them between 0.225 and 0.575 (Gailleton et al. 2021)
-export const CUT = 0.43, STEEP = 1; // STEEP: 1, or 2: wear with the square of the slope
+export const CUT = 0.32, STEEP = 1; // STEEP: 1, or 2: wear with the square of the slope
 export const LOOSE = 3.2; // mud wears that much faster than granite (Moosdorf et al. 2018)
 const SETTLE = 0.9; // of what a river would carry from its own cell; above 0.4 for two of three rivers (Guerit et al. 2019)
 const FLOAT = 2830 / 3300; // of what is worn off, the crust (Christensen & Mooney 1995) gives back by floating up on the mantle
 const STIFF = 40_800; // m: the crust bends over such a width, as the root of a variance. Half of a load 218 km wide is carried: 20 km of elastic crust, 65 GPa (as gFlex, Wickert 2016)
 const REACH = 1_500_000; // m: how far along the coast waves and currents take mud: from the Amazon to the Orinoco (Anthony et al. 2010)
 export const EDGE = 130; // m: how far the sea fell in the ice ages (130 to 134, Lambeck et al. 2014); shelves end at about that depth
+const WIDEST = 500_000; // m: shelves get no wider: nine of ten on the Earth are narrower than 499 km, measured on its heights at 39 km
 const TURNS = 2; // how often wear and mud are worked out from each other in a step; 16 turns give the same heights within some meters
 export const BOOK = ['worn', 'land', 'coast', 'deep', 'edge', 'ice']; // T.book, in km2 times m of rock since the start
 // T: {g, z, soft (1: granite), rain (runoff, 1: 300 mm), dry (what a lake would lose more than the land under it, in the same measure), rate (how fast the crust rises, m in a million years), mud (m of it on the ground), silt (m of rock that ice has worn off; rivers take it along), top (how high mud may lie in the sea, see berm), inflow, cells and mine (the cells of one team)}
