@@ -1,20 +1,19 @@
 import { rng, clamp } from './noise.js';
-import { NOBODY } from './land.js';
+import {  } from './land.js';
 import { REST, CRUEL, GREEDY } from './cast.js';
 
-// People in need ask the gods, and you can be the one who answers. Every picture of the timeline carries the loudest prayers of that year; an answer is a deed like any other (acts.js).
-// devotion[p]: how much a place believes that somebody listens, 0 to 1. It decides who still prays, how pious the people grow and how well they bear a ruler of their faith.
+// People in need ask the gods, and you can be the one who answers
 export const NEEDS = [
-  { key: 'rain', ask: (a) => `Rain for the fields of ${a}. The wells are dry.`, grant: 'Let it rain' }, { key: 'bread', ask: (a) => `Bread for ${a}. The children are hungry.`, grant: 'Fill the stores' }, { key: 'peace', ask: (a, b) => `An end to the war. ${a} has burned often enough.`, grant: 'Make peace' }, { key: 'victory', ask: (a, b) => `Victory over ${b}.`, grant: 'Give them victory' },
+  { key: 'rain', ask: (a) => `Rain for the fields of ${a}. The wells are dry.`, grant: 'Let it rain' }, { key: 'bread', ask: (a) => `Bread for ${a}. The children are hungry.`, grant: 'Fill the stores' }, { key: 'peace', ask: (a) => `An end to the war. ${a} has burned often enough.`, grant: 'Make peace' }, { key: 'victory', ask: (a, b) => `Victory over ${b}.`, grant: 'Give them victory' },
   { key: 'villain', ask: (a, b) => `Help against ${b}, before ${a} falls.`, grant: 'Strike the villain' }, { key: 'beast', ask: (a) => `Somebody to kill what hunts around ${a}.`, grant: 'Send a hero' }, { key: 'freedom', ask: (a, b) => `Freedom from ${b}.`, grant: 'Free them' }, { key: 'justice', ask: (a, b) => `That ${b} gets what they deserve. Nobody in ${a} can bear this ruler any longer.`, grant: 'Bring the ruler down' },
   { key: 'goal', ask: (a, b) => `A little help with what they want most: ${b}.`, grant: 'Help them' }, { key: 'heir', ask: (a, b) => `A long life and a healthy heir. Without one, ${b} will break apart.`, grant: 'Bless the house' }, { key: 'ruins', ask: (a) => `Strength to build ${a} up again.`, grant: 'Raise the town' },
 ];
-export const REPLIES = ['Grant it', 'Stay silent', 'Send a sign', 'Punish them'], GRANT = 0, SILENT = 1, SIGN = 2, PUNISH = 3, PRAYER = 6, RULER = -9;
+export const REPLIES = ['Grant it', 'Stay silent', 'Send a sign', 'Punish them'], SILENT = 1, SIGN = 2, PUNISH = 3, PRAYER = 6, RULER = -9;
 export const packAnswer = (need, who, reply) => ((who + 10) * 16 + need) * 4 + reply + 1, unpackAnswer = (k) => { const n = k - 1; return { reply: n & 3, need: (n >> 2) & 15, who: (n >> 6) - 10 }; };
 
 export function prayersOf(W) {
-  const { o, L, N, S, C, K, pop, town, ruin, dry, poor, own, folk, creed, loyal, luck, say, cap, realmName, placeName } = W, lord = (p) => (own[p] === NOBODY ? null : S[own[p]]), devotion = new Float32Array(N).fill(0.4), cast = W.cast;
-  // The loudest prayers of this year: place, who asks (slot, or -9 for the ruler), what for, whom it is about, how badly, and the number of the person
+  const { o, L, N, S, C, K, pop, town, ruin, dry, poor, own, folk, creed, loyal, luck, say, cap, realmName, placeName, lord, wreck } = W, devotion = new Float32Array(N).fill(0.4), cast = W.cast;
+  // The loudest prayers of this year: place, who asks (slot or RULER), what for, whom it is about, how badly, and the person's number
   function hear() {
     if (!o.gods) return new Int32Array(0); const r = rng(Math.round(o.seed * 37 + W.year)), l = [], seen = new Set(), wars = new Map(); for (const x of W.pairs.values()) if (x.war) { wars.set(x.a, x.b); wars.set(x.b, x.a); }
     const ask = (p, who, need, a, hot) => l.push([p, who, need, a, Math.round(100 * clamp(hot * (0.45 + 0.9 * devotion[p]))), r()]);
@@ -26,12 +25,11 @@ export function prayersOf(W) {
   }
   const belief = (p, much) => { for (const q of [p, ...L.to.subarray(L.first[p], L.first[p + 1])]) devotion[q] = clamp(devotion[q] + (q === p ? much : 0.4 * much)); };
   const god = (p) => { const f = K[creed[p]]; return f.kind && f.god ? f.god : 'Whoever listens'; };
-  // What you say to them
   function answer(p, k, about, DO) {
     const { need, who, reply } = unpackAnswer(k), s = lord(p), a = placeName(p), ids = s ? [s.id] : [], tell = (text, weight = 3) => say('magic', weight, p, text, ids, about);
     if (reply === SILENT) { belief(p, -0.22); loyal[p] -= 0.03; tell(`At ${a} they pray, and nothing happens. ${devotion[p] < 0.25 ? 'The temple stays empty after that.' : 'The priests say that it is a test.'}`, 2); return; }
     if (reply === SIGN) { belief(p, 0.14); loyal[p] = Math.min(1, loyal[p] + 0.08); luck[p] *= 1.05; tell(`A light stands over ${a} for three nights. Nobody knows what it means, but people sing in the streets.`); return; }
-    if (reply === PUNISH) { const hurt = 0.08 + 0.1 * (W.r() < 0.5); pop[p] *= 1 - hurt; town[p] *= 1 - 2 * hurt; ruin[p] = Math.min(1, ruin[p] + 0.35); belief(p, W.r() < 0.6 ? 0.25 : -0.3); C[folk[p]].v[1] = clamp(C[folk[p]].v[1] + 0.05, -1, 1); tell(`${a} asks for help, and lightning strikes the market. ${devotion[p] > 0.5 ? 'People kneel in the ashes.' : 'People say that no god would do this, and some take down the altars.'}`); return; }
+    if (reply === PUNISH) { const hurt = 0.08 + 0.1 * (W.r() < 0.5); pop[p] *= 1 - hurt; town[p] *= 1 - 2 * hurt; wreck(p, 0.35); belief(p, W.r() < 0.6 ? 0.25 : -0.3); C[folk[p]].v[1] = clamp(C[folk[p]].v[1] + 0.05, -1, 1); tell(`${a} asks for help, and lightning strikes the market. ${devotion[p] > 0.5 ? 'People kneel in the ashes.' : 'People say that no god would do this, and some take down the altars.'}`); return; }
     belief(p, 0.3); const key = NEEDS[need]?.key; let text = '';
     if (key === 'rain') { W.ease(p); for (const q of W.patch(p, (z) => W.far(p, z) < 500, 40)) { dry[q] = 1; luck[q] *= 1.05; } text = `The sky over ${a} turns black, and then it rains for nine days.`; }
     else if (key === 'bread') { for (const q of W.patch(p, (z) => W.far(p, z) < 250, 9)) { poor[q] *= 0.3; pop[q] *= 1.05; loyal[q] = Math.min(1, loyal[q] + 0.1); } text = `The stores of ${a} are full in the morning, and nobody can say who filled them.`; }
@@ -45,7 +43,6 @@ export function prayersOf(W) {
     else if (key === 'ruins') { for (const q of W.patch(p, (z) => W.far(p, z) < 200, 7)) ruin[q] = 0; town[p] = town[p] * 1.25 + 0.3; text = `At ${a} the stones are lighter than they should be. The walls stand again within a year.`; }
     if (!text) return; tell(text); if (devotion[p] > 0.75 && W.r() < 0.35 && !K[creed[p]].kind) W.prophet(p, null, about);
   }
-  // Belief fades to what is usual, and shows in how people bear their rulers
   const fade = () => { for (let p = 0; p < N; p++) devotion[p] += (0.4 - devotion[p]) * 0.05; };
   return { hear, answer, fade, devotion, god };
 }

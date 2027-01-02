@@ -9,7 +9,7 @@ export function noise(x, y, s) { // -1 to 1
   const i = Math.floor(x), j = Math.floor(y), u = fade(x - i), v = fade(y - j), a = hash(i, j, s), b = hash(i + 1, j, s), c = hash(i, j + 1, s), d = hash(i + 1, j + 1, s);
   return (a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v) * 2 - 1;
 }
-export function noise3(x, y, z, s) { // on a sphere, so that it has no seam and no poles
+export function noise3(x, y, z, s) {
   const k = Math.floor(z), w = fade(z - k), i = Math.floor(x), j = Math.floor(y), u = fade(x - i), v = fade(y - j), S = s + k * 7919, Q = S + 7919;
   const a = hash(i, j, S), b = hash(i + 1, j, S), c = hash(i, j + 1, S), d = hash(i + 1, j + 1, S), e = hash(i, j, Q), f = hash(i + 1, j, Q), g = hash(i, j + 1, Q), h = hash(i + 1, j + 1, Q);
   const p = a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v, q = e + (f - e) * u + (g - e) * v + (e - f - g + h) * u * v;

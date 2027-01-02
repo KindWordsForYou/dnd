@@ -1,12 +1,6 @@
-// Makes the hot loops fast from the first moment. A browser needs many turns to find out how to run JavaScript quickly, and every worker learns it
-// anew. WebAssembly runs at full speed at once and is translated only once for all of them. So this turns the plain functions of loops.js into
-// WebAssembly, right in the page: no build, no other tools. Without WebAssembly the same functions run as the JavaScript they are.
-//
-// What it understands: let, if, for, while, break, continue, return, assignments, numbers, arrays, Math and calls of one another.
-// A parameter says what it is in a comment: /*i*/ whole number, /*F*/ Float32Array, /*D*/ Float64Array, /*I*/ Int32Array, /*B*/ Uint8Array;
-// F* and so on when the function writes to it; nothing: a number. After the brackets stands what it gives back. A number with a point is never whole: 0.0
+// Translates the hot loops to WebAssembly, so that they are fast from the first moment
 
-/* ---------- the translator ---------- */
+// ---- the translator
 
 const I32 = 0x7f, F64 = 0x7c, VOID = 0x40, SIZE = { F: 2, D: 3, I: 2, B: 0 };
 const MATHS = { exp: 1, pow: 2, sin: 1, cos: 1, atan2: 2, asin: 1, acos: 1, log: 1, log2: 1 }; // the browser's own
@@ -19,7 +13,7 @@ const section = (id, body) => [[id], uint(body.length), body];
 const wasm = (t) => (t === 'f' ? F64 : I32);
 const TOKEN = /\s+|\/\/[^\n]*|\/\*[\s\S]*?\*\/|(0x[\da-f]+|(?:\d[\d_]*\.?\d*|\.\d+)(?:e[+-]?\d+)?)|([A-Za-z_$][\w$]*)|(>>>=|\*\*=|>>>|===|!==|<<=|>>=|\*\*|=>|==|!=|<=|>=|&&|\|\||\+\+|--|[+\-*/%&|^]=|<<|>>|[-+*/%&|^!<>=?:;,.()[\]{}~])/giy;
 
-function head(source) { // name, parameters with their kinds, what comes back, and the body as tokens
+function head(source) { // name, parameters with their kinds, what comes back
   const m = /^\s*(?:export\s+)?function\s+([\w$]+)\s*\(([^)]*)\)\s*(?:\/\*([if])\*\/)?\s*\{/.exec(source); if (!m) throw new Error(`swift: ${source.slice(0, 60)}`);
   const params = m[2].split(',').filter((p) => p.trim()).map((p) => { const q = /^\s*([\w$]+)\s*(?:\/\*([ifFDIB])(\*?)\*\/)?\s*$/.exec(p); if (!q) throw new Error(`swift: ${m[1]}(${p})`); return { name: q[1], t: q[2] || 'f', out: !!q[3] }; }), tokens = [];
   TOKEN.lastIndex = m[0].length; while (TOKEN.lastIndex < source.length) { const at = TOKEN.lastIndex, k = TOKEN.exec(source); if (!k) throw new Error(`swift: ${m[1]}: ${source.slice(at, at + 30)}`); if (k[1] !== undefined) tokens.push({ n: k[1].replace(/_/g, '') }); else if (k[2]) tokens.push({ id: k[2] }); else if (k[3]) tokens.push({ p: k[3] }); }
@@ -90,7 +84,6 @@ function body(fn, find) { // to bytes. find(name): another function or one of Ma
   const code = []; while (at < tokens.length - 1) code.push(...statement()); if (back) code.push(0x00); const inner = [...list(kinds.map((k) => [1, k])), ...code, 0x0b]; return [...uint(inner.length), ...inner];
 }
 
-// The functions of a module as the bytes of a WebAssembly module
 export function translate(functions) {
   const fns = functions.map((f) => head(String(f))), maths = Object.entries(MATHS).map(([name, n]) => ({ name, params: Array.from({ length: n }, () => ({ t: 'f' })), back: 'f' })), all = [...maths, ...fns], byName = new Map(all.map((f, i) => { f.i = i; return [f.name, f]; }));
   const types = all.map((f) => [0x60, ...list(f.params.map((p) => [wasm(p.t)])), ...(f.back ? [1, wasm(f.back)] : [0])]), codes = fns.map((f) => body(f, (name) => byName.get(name)));
@@ -98,12 +91,12 @@ export function translate(functions) {
   const out = new Uint8Array(bytes.reduce((n, b) => n + b.length, 0)); let at = 0; for (const b of bytes) { out.set(b, at); at += b.length; } return out;
 }
 
-/* ---------- memory and calls ---------- */
+// ---- memory and calls
 
-// Arrays live in one block of memory. borrow() starts to hand it out, giveBack() takes all of it back at once; until then blank() gives arrays out of it
+// One block of memory. borrow() starts to hand it out, giveBack() takes it all back; until then blank() gives arrays out of it
 const TYPES = { f: Float32Array, d: Float64Array, i: Int32Array, b: Uint8Array }; let memory = null, used = 0, lending = 0;
 export const borrow = () => { lending++; return used; }, giveBack = (mark = 0) => { if (--lending <= 0) { lending = 0; used = 0; } else used = mark; };
-export const aside = (f) => { const mark = borrow(); try { return f(); } finally { giveBack(mark); } }; // what f borrows is given back when it is done
+export const aside = (f) => { const mark = borrow(); try { return f(); } finally { giveBack(mark); } };
 export function blank(n, type = 'f', clean = true) { const T = TYPES[type], size = n * T.BYTES_PER_ELEMENT; if (!lending || !memory || used + size > memory.buffer.byteLength) return new T(n); const a = new T(memory.buffer, used, n); used += (size + 15) & ~15; if (clean) a.fill(0); return a; }
 export const copy = (a, type = 'f') => { const b = blank(a.length, type, false); b.set(a); return b; };
 const lent = (a) => ArrayBuffer.isView(a) && memory && a.buffer === memory.buffer;
@@ -111,13 +104,13 @@ export const own = (x) => { // the same with arrays of its own, to send away or 
   if (ArrayBuffer.isView(x)) return lent(x) ? x.slice() : x; const bag = (v) => v && Object.getPrototypeOf(v) === Object.prototype; if (Array.isArray(x)) return ArrayBuffer.isView(x[0]) || bag(x[0]) ? x.map(own) : x; if (bag(x)) return Object.fromEntries(Object.entries(x).map(([k, v]) => [k, own(v)])); return x;
 };
 let made = null, plain = [];
-export function learn(functions) { plain = functions; const run = {}; for (const f of functions) run[f.name] = f; return run; } // plain JavaScript at first; ready() swaps it
+export function learn(functions) { plain = functions; const run = {}; for (const f of functions) run[f.name] = f; return run; } // until ready() swaps it
 export const compile = () => { try { return typeof WebAssembly === 'object' ? WebAssembly.compile(translate(plain)).catch((e) => { console.warn(e); return null; }) : Promise.resolve(null); } catch (e) { console.warn(e); return Promise.resolve(null); } };
 export function ready(module, run, megabytes = 64) {
   if (!module || made) return !!made; try { memory = new WebAssembly.Memory({ initial: megabytes * 16 }); made = new WebAssembly.Instance(module, { m: { memory, ...Object.fromEntries(Object.keys(MATHS).map((k) => [k, Math[k]])) } }).exports; } catch (e) { console.warn(e); memory = null; made = null; return false; }
   for (const f of plain) {
     const { params } = head(String(f)), quick = made[f.name], arrays = params.map((p, i) => [i, p.out]).filter(([i]) => 'FDIB'.includes(params[i].t));
-    run[f.name] = (...a) => { // arrays from elsewhere are carried in and, if they are written to, out again
+    run[f.name] = (...a) => {
       let away = null; const mark = used, b = a.slice(); for (const [i, out] of arrays) { const v = a[i]; if (v.BYTES_PER_ELEMENT !== 1 << SIZE[params[i].t]) throw new TypeError(`${f.name}(${params[i].name})`); if (v.buffer === memory.buffer) { b[i] = v.byteOffset; continue; } const at = used; used += (v.byteLength + 15) & ~15; if (used > memory.buffer.byteLength) { used = mark; return f(...a); } new v.constructor(memory.buffer, at, v.length).set(v); (away ||= []).push([out, v, at]); b[i] = at; }
       const r = quick(...b); if (away) { for (const [out, v, at] of away) if (out) v.set(new v.constructor(memory.buffer, at, v.length)); used = mark; } return r;
     };

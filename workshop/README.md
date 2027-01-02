@@ -102,7 +102,7 @@ The numbers of most mines are made up so that a map is neither empty nor covered
 
 ### Sources
 
-Most numbers in the code have their source beside them, or say that they were calibrated, chosen or guessed. About 140 papers are cited. For half of them only the abstract or an excerpt was checked, and for some 20 the exact number was not found there. Check a source before you rely on it. The erosion rate all rivers are tuned to (Willenbring et al. 2014) comes from a discussion paper whose review was never finished. The main ones:
+The numbers in the code come from about 140 papers, or were calibrated, chosen or guessed. The comments beside them up to commit `6db7027` say which. Since then they only name a few. For half of the papers only the abstract or an excerpt was checked, and for some 20 the exact number was not found there. Check a source before you rely on it. The erosion rate all rivers are tuned to (Willenbring et al. 2014) comes from a discussion paper whose review was never finished. The main ones:
 
 | Part | From |
 |---|---|

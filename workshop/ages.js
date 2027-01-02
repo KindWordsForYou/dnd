@@ -1,13 +1,11 @@
 import { story } from './history.js';
 
-// Lets the years pass, away from the page, and sends a picture of every 25 of them, and of the years that somebody asks for. What is new since the last one comes with it
-// First comes { L, plan, until }. It stops there and waits with everything as it was. { until } sends it on, or stops it early when it has come further already; { acts, years } are new deeds and a later end.
-// fine: a picture of every 5 years from there on, and none before. brief: without the long lists at the end. n: comes back with the answer, so that the page knows which question it belongs to
+// Lets the years pass, away from the page. Sends a picture every 25 years, and of the years somebody asks for
 const MARK = 25, pause = new MessageChannel(); let t = null, goal = 0, fine = Infinity, quiet = 0, brief = false, n = 0, busy = false, woken = null; pause.port1.onmessage = () => woken();
 onmessage = async ({ data: d }) => {
   try {
     if (d.L) t = start(d.L, d.plan); if (d.acts) t.more(d.acts, d.years); goal = 1 + Math.floor(((d.until ?? Infinity) - 1) / 5) * 5; fine = d.fine ?? Infinity; quiet = d.fine ?? 0; brief = !!d.brief; n = d.n; if (busy) return;
-    busy = true; let end = false, since = performance.now(); while (!end && t.year < goal) { const y = t.year; end = t.go(Math.min(goal, 1 + (Math.floor((y - 1) / MARK) + 1) * MARK), goal, fine); if (performance.now() - since > 40) { await new Promise((ok) => { woken = ok; pause.port2.postMessage(0); }); since = performance.now(); } } busy = false; // now and then it listens whether the page wants something else
+    busy = true; let end = false, since = performance.now(); while (!end && t.year < goal) { const y = t.year; end = t.go(Math.min(goal, 1 + (Math.floor((y - 1) / MARK) + 1) * MARK), goal, fine); if (performance.now() - since > 40) { await new Promise((ok) => { woken = ok; pause.port2.postMessage(0); }); since = performance.now(); } } busy = false;
     if (brief) { postMessage({ done: true, brief, n }); return; } const R = t.result();
     postMessage({ done: true, n, news: R.news, towns: R.towns, peoples: R.C.map(folk), faiths: R.K.map(creed), schools: R.J.map(school), houses: R.H.map(house), places: R.Q.map(spot), villains: R.V.map(foe), books: R.books, famed: R.famed, loans: R.C.map((c) => [...c.loans]), courts: R.S.map((s) => ({ reigns: s.reigns, rights: [...s.rights] })), dead: R.S.map((s) => s.dead), craft: R.now.craft, known: [...R.known] });
   } catch (e) { postMessage({ error: String(e?.stack || e) }); }

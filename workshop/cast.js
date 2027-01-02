@@ -1,53 +1,51 @@
 import { rng, clamp } from './noise.js';
 import { NOBODY, SEA } from './land.js';
-import { FOLK, RANK, TIGHT, OPEN, WAR, SHARED, PIOUS, ASSEMBLY, MERCHANTS, REASON, word } from './people.js';
+import { FOLK, RANK, TIGHT, OPEN, WAR, SHARED, PIOUS, word, council, big } from './people.js';
 
-// The people who matter in a place. Each has a temper and wants something, tries to get it, and so changes the history: a just elder keeps a village loyal, a greedy governor empties it,
-// a marshal takes the throne, a captain hangs the smugglers. Towns from 2,000 people on keep theirs by name (castOf). In villages they follow from the seed alone (villager), so that
-// thousands of them cost next to nothing, and the map finds the same ones again when somebody clicks there.
+// The people who matter in a place
 
-// kind: cruel (-1) to kind (1). lift: what it does to loyalty. zest: what it does to a town. drive: how often they act. lean: whose values breed them
+// kind: cruel (-1) to kind (1). lift: loyalty. zest: the town. drive: how often they act. lean: whose values breed them
 export const TEMPERS = [
   { name: 'wise', kind: 0.5, lift: 0.05, zest: 0.03, drive: 1, lean: () => 0 }, { name: 'cruel', kind: -1, lift: -0.085, zest: -0.03, drive: 1.2, lean: (v) => 0.5 * v[RANK] + 0.4 * v[WAR] }, { name: 'just', kind: 0.7, lift: 0.06, zest: 0.01, drive: 1, lean: (v) => 0.5 * v[SHARED] + 0.2 * v[TIGHT] }, { name: 'greedy', kind: -0.6, lift: -0.065, zest: -0.02, drive: 1.1, lean: (v) => 0.3 * v[OPEN] - 0.5 * v[SHARED] },
   { name: 'gentle', kind: 1, lift: 0.05, zest: 0, drive: 0.7, lean: (v) => -0.6 * v[WAR] }, { name: 'proud', kind: -0.3, lift: -0.03, zest: 0.02, drive: 1, lean: (v) => 0.6 * v[RANK] }, { name: 'brave', kind: 0.2, lift: 0.03, zest: 0, drive: 1.1, lean: (v) => 0.7 * v[WAR] }, { name: 'cunning', kind: -0.3, lift: -0.01, zest: 0.04, drive: 1.3, lean: (v) => 0.5 * v[OPEN] - 0.2 * v[TIGHT] },
   { name: 'pious', kind: 0.2, lift: 0.025, zest: -0.01, drive: 0.9, lean: (v) => 0.9 * v[PIOUS] }, { name: 'lazy', kind: 0, lift: -0.02, zest: -0.04, drive: 0.3, lean: (v) => -0.4 * v[TIGHT] }, { name: 'ambitious', kind: -0.2, lift: -0.01, zest: 0.04, drive: 1.6, lean: (v) => 0.2 * v[RANK] - 0.3 * v[SHARED] }, { name: 'restless', kind: 0.4, lift: -0.005, zest: 0.03, drive: 1.2, lean: (v) => 0.5 * v[OPEN] - 0.4 * v[TIGHT] },
 ];
+export const FATES = ['died', 'murdered', 'hanged', 'fled', 'went to court', 'became ruler', 'dismissed', 'left', 'killed'];
 export const WISE = 0, CRUEL = 1, JUST = 2, GREEDY = 3, GENTLE = 4, PROUD = 5, BRAVE = 6, CUNNING = 7, DEVOUT = 8, LAZY = 9, AMBITIOUS = 10, RESTLESS = 11;
 export const ROLES = ['head', 'sword', 'priest', 'merchant', 'scholar', 'shadow'], HEAD = 0, SWORD = 1, PRIEST = 2, TRADER = 3, SCHOLAR = 4, SHADOW = 5;
-// What they can want
 export const GOALS = ['to rule here alone', 'the throne', 'a place at court', 'to be rich', 'to win souls for the faith', 'the unbelievers gone', 'lower taxes for the people', 'order, whatever it costs', 'another kind of rule', 'war with the neighbors', 'peace with the neighbors', 'knowledge', 'to leave something built behind', 'a share of everything that is stolen', 'revenge', 'to be left alone'];
 export const RULE = 0, THRONE = 1, RISE = 2, RICHES = 3, FAITH = 4, PURGE = 5, RELIEF = 6, ORDER = 7, IDEA = 8, FIGHT = 9, PEACE = 10, KNOW = 11, BUILD = 12, CRIME = 13, REVENGE = 14, REST = 15;
 const WANTS = [ // by role, then by temper
   [BUILD, ORDER, RELIEF, RICHES, RELIEF, BUILD, FIGHT, RISE, FAITH, REST, RULE, IDEA], [PEACE, ORDER, ORDER, RICHES, PEACE, RISE, FIGHT, RISE, FAITH, REST, THRONE, IDEA], [PEACE, PURGE, RELIEF, RICHES, RELIEF, BUILD, FAITH, RISE, FAITH, REST, RISE, IDEA],
   [BUILD, RICHES, RELIEF, RICHES, RELIEF, BUILD, RICHES, RICHES, BUILD, REST, RISE, KNOW], [KNOW, ORDER, IDEA, RICHES, KNOW, RISE, KNOW, RISE, FAITH, REST, RISE, IDEA], [IDEA, CRIME, IDEA, CRIME, RELIEF, CRIME, IDEA, CRIME, IDEA, CRIME, RULE, IDEA],
 ];
-// What gets built. fit: where it makes sense. boon: what it is worth to the town
+// fit: where it makes sense. boon: what it is worth to the town
 export const WORKS = [
   { name: 'walls', a: 'walls of stone', boon: 0.01, fit: (c) => 1 + 2 * c.war }, { name: 'harbor', a: 'a harbor', boon: 0.06, fit: (c) => (c.coast ? 2 : 0) }, { name: 'market hall', a: 'a market hall', boon: 0.05, fit: () => 1 }, { name: 'bridge', a: 'a stone bridge', boon: 0.04, fit: (c) => (c.river ? 1.6 : 0) }, { name: 'aqueduct', a: 'an aqueduct', boon: 0.06, fit: (c) => (c.size > 15 ? 1.6 : 0) },
   { name: 'school', a: 'a school', boon: 0.03, fit: (c) => (c.write ? 1.2 : 0) }, { name: 'temple', a: 'a temple', boon: 0.02, fit: (c) => 0.8 + c.pious }, { name: 'hospital', a: 'a hospital', boon: 0.03, fit: (c) => (c.size > 8 ? 1 : 0) }, { name: 'granary', a: 'a granary', boon: 0.04, fit: () => 1 }, { name: 'bathhouse', a: 'a bathhouse', boon: 0.02, fit: (c) => (c.size > 6 ? 0.8 : 0) },
   { name: 'mill', a: 'a mill', small: true }, { name: 'well', a: 'a deep well', small: true }, { name: 'shrine', a: 'a shrine', small: true }, { name: 'palisade', a: 'a palisade', small: true }, { name: 'footbridge', a: 'a footbridge', small: true },
 ];
-// What a ruler is after. lift: what the people think of it
+// lift: what the people think of it
 export const PLANS = [{ name: 'to conquer', lift: -0.01 }, { name: 'peace on every border', lift: 0.015 }, { name: 'a full treasury', lift: -0.03 }, { name: 'great works', lift: 0.01 }, { name: 'one faith for everybody', lift: 0 }, { name: 'the great houses on their knees', lift: 0 }, { name: 'bread for the poor', lift: 0.03 }, { name: 'to hold the realm together', lift: 0.02 }, { name: 'learning', lift: 0 }, { name: 'a quiet life', lift: -0.015 }];
 export const CONQUER = 0, CALM = 1, TREASURE = 2, WORKS2 = 3, CREED = 4, CROWN = 5, BREAD = 6, HOLD = 7, LEARNING = 8, EASE = 9;
 const AIMS = [[HOLD, LEARNING, CALM], [CROWN, CONQUER, TREASURE], [BREAD, HOLD, CALM], [TREASURE, CONQUER, TREASURE], [CALM, BREAD, BREAD], [WORKS2, CROWN, CONQUER], [CONQUER, HOLD, CONQUER], [TREASURE, CROWN, HOLD], [CREED, CREED, CALM], [EASE, EASE, EASE], [CONQUER, CROWN, WORKS2], [LEARNING, WORKS2, CONQUER]]; // by temper
 
-/* ---------- who somebody is ---------- */
+// ---- who somebody is
 
 const pick = (r, l) => l[Math.floor(r() * l.length)], weigh = (r, l) => { let d = r() * l.reduce((a, x) => a + x, 0), i = 0; while (i < l.length - 1 && (d -= l[i]) > 0) i++; return i; };
 const tempers = (v) => TEMPERS.map((t) => Math.max(0.15, 1 + t.lean(v))), leanings = FOLK.map((f) => TEMPERS.map((t) => Math.max(0.15, 1 + 1.5 * t.lean(f.lean))));
 export const nameOf = (seed, tongue) => word(rng(seed), tongue, 2);
-// The two people who matter in a village in some year. They follow from the seed of the history, the place and its people alone
+// The two who matter in a village in some year, from the seed alone
 const spanOf = (p, slot, species) => Math.round(6 + FOLK[species].reign * (1.1 + (((p * 31 + slot * 17) % 10) / 12)));
 export function villager(seed, p, slot, year, species) {
   const span = spanOf(p, slot, species), off = (p * 7919 + slot * 13) % span, gen = Math.floor((year + off) / span), key = ((seed * 7907 + p * 104_729 + slot * 15_485_863 + gen * 32_452_843) % 2_147_483_647) >>> 0, r = rng(key), temper = weigh(r, leanings[species]), role = slot ? 1 + weigh(r, [1.2, 1, 1.6, 1.3, 0.8]) : HEAD;
-  let goal = WANTS[role][temper]; if (goal === RULE || goal === THRONE) goal = RISE; return { id: -1 - slot, p, slot, gen, from: gen * span - off, to: 0, until: (gen + 1) * span - off, role, temper, goal, skill: clamp(0.5 + 0.55 * (r() + r() - 1), 0.05, 0.98), seed: key, age: Math.round(FOLK[species].reign * (1.4 + 1.2 * r())), foe: -1, prev: -1 };
+  let goal = WANTS[role][temper]; if (goal === RULE || goal === THRONE) goal = RISE; return { id: -1 - slot, p, slot, from: gen * span - off, to: 0, until: (gen + 1) * span - off, role, temper, goal, skill: clamp(0.5 + 0.55 * (r() + r() - 1), 0.05, 0.98), seed: key, age: Math.round(FOLK[species].reign * (1.4 + 1.2 * r())), foe: -1, prev: -1 };
 }
 // How two people get along, -1 to 1
 export function like(a, b) { const x = TEMPERS[a.temper].kind, y = TEMPERS[b.temper].kind, rivals = (t) => t === PROUD || t === AMBITIOUS; return clamp(0.9 * x * y + (a.temper === b.temper && !rivals(a.temper) ? 0.25 : 0) - (rivals(a.temper) && rivals(b.temper) ? 0.7 : 0) - ((a.goal === CRIME) !== (b.goal === CRIME) && (a.goal === ORDER || b.goal === ORDER) ? 0.9 : 0) - ((a.goal === FAITH && b.goal === KNOW) || (b.goal === FAITH && a.goal === KNOW) ? 0.35 : 0) + ((((a.seed ^ b.seed) >>> 3) % 100) / 100 - 0.5) * 0.7, -1, 1); }
 
-export const an = (t) => `${/^[aeiou]/.test(t) ? 'an' : 'a'} ${t}`;
-const TITLES = { // what they are called. First the heads of villages, towns and capitals, by the idea their realm lives by
+const an = (t) => `${/^[aeiou]/.test(t) ? 'an' : 'a'} ${t}`;
+const TITLES = {
   village: ['elder', 'reeve', 'war leader', 'speaker', 'alderman', 'magistrate', 'judge of the faith', 'village head', 'bailiff', 'gatekeeper', 'speaker of the commons', 'prefect'], town: ['chief', 'governor', 'warlord', 'mayor', 'first merchant', 'governor', 'high judge', 'prefect', 'military governor', 'warden', 'speaker of the commons', 'prefect'],
   1: [['hunter', 'old soldier', 'leader of the militia', 'ranger'], ['captain of the guard', 'commander of the garrison', 'master of arms'], ['marshal', 'general']], 2: [['village priest', 'keeper of the shrine', 'hermit'], ['high priest', 'abbot', 'preacher'], ['court priest', 'high priest']], 3: [['miller', 'innkeeper', 'smith', 'peddler', 'horse trader'], ['guild master', 'banker', 'shipowner', 'grain merchant'], ['treasurer', 'master of the mint']],
   4: [['healer', 'midwife', 'storyteller', 'teacher'], ['scholar', 'physician', 'judge', 'astronomer'], ['chancellor', 'court scholar']], 5: [['poacher', 'outlaw', 'stranger', 'gambler'], ['leader of the night market', 'smuggler', 'agitator', 'moneylender'], ['spymaster', 'keeper of secrets']],
@@ -56,20 +54,20 @@ const TITLES = { // what they are called. First the heads of villages, towns and
 export function titleFor(x, { size = 0, idea = null, seat = false, coast = true, magic = false }) {
   const k = x.seed >>> 5; if (x.role === HEAD) return seat ? 'steward' : size < 2 ? TITLES.village[idea ?? 0] : TITLES.town[idea ?? 0]; if (x.role === SCHOLAR && magic && k % 3 === 0) return size < 2 && !seat ? 'hedge wizard' : seat ? 'court wizard' : 'wizard'; const l = TITLES[x.role][seat ? 2 : size < 2 ? 0 : 1], t = l[k % l.length]; return t === 'shipowner' && !coast ? 'wool merchant' : t;
 }
-// For the table: what one sees, what one hears, and what nobody is supposed to know. From the seed alone
+// What one sees, what one hears, and what nobody is supposed to know
 const LOOKS = ['a scar across the chin', 'ink on every finger', 'a coat that was once expensive', 'one blind eye', 'very tall, and stoops in doorways', 'small and quick', 'a voice that fills the room', 'hardly ever raises their voice', 'rings on both hands', 'muddy boots, always', 'a shaved head', 'hair down to the belt', 'a limp from an old fall', 'missing two fingers', 'spotless clothes', 'smells of smoke and horses', 'freckles and a broken nose', 'older than they admit', 'younger than anybody expects', 'a burn on the left arm'];
 const HABITS = ['counts coins while talking', 'feeds the street dogs', 'never sits with their back to the door', 'quotes proverbs, often wrong ones', 'remembers every name', 'writes everything down', 'laughs at their own jokes', 'answers questions with questions', 'eats all the time', 'drinks only water', 'walks the walls at night', 'plays dice, badly', 'keeps bees', 'sings when nervous', 'hates to be touched', 'collects old maps', 'keeps a raven', 'swears by dead relatives', 'gives gifts that oblige', 'falls asleep in meetings', 'carves small animals out of wood', 'prays before every decision'];
 const SECRETS = ['owes money to somebody dangerous', 'can\'t read, and hides it', 'has a child nobody knows about', 'came here under another name', 'knows where a murdered person is buried', 'writes letters to a court next door', 'is ill and tells nobody', 'doesn\'t believe a word of the faith', 'was once a thief', 'sold the town\'s grain in a hungry year', 'loves somebody from a hostile family', 'has a map to a ruin and no courage to go', 'is being blackmailed', 'let a friend hang for their own crime', 'hides a runaway in the cellar', 'made a bargain with something in the woods', 'has copied the keys to the gate', 'has never won the fight they are famous for', 'is saving money to disappear', 'hears a voice at night and obeys it'];
 const PLAIN = new Set(['made a bargain with something in the woods', 'hears a voice at night and obeys it']);
 export function sketch(x, magic = true) { const r = rng((x.seed ^ 0x5f3759) >>> 0), look = pick(r, LOOKS), habit = pick(r, HABITS); let secret = pick(r, SECRETS); if (!magic && PLAIN.has(secret)) secret = SECRETS[0]; return { look, habit, secret }; }
-// Which stat block of the 2024 rules comes close
+// Stat blocks of the 2024 rules
 export const blockFor = (x, magic, size) => (x.role === SWORD ? (size < 2 ? (x.skill > 0.6 ? 'Scout' : 'Guard') : x.skill > 0.75 ? 'Gladiator' : x.skill > 0.4 ? 'Guard Captain' : 'Warrior Veteran') : x.role === PRIEST ? (size < 2 || x.skill < 0.4 ? 'Priest Acolyte' : 'Priest') : x.role === SCHOLAR ? (magic && x.seed % 3 === 0 && size >= 2 ? 'Mage' : 'Commoner') : x.role === SHADOW ? (size < 2 ? 'Bandit' : x.skill > 0.55 ? 'Bandit Captain' : 'Spy') : size < 2 ? 'Commoner' : 'Noble');
 
-/* ---------- what they did ---------- */
+// ---- what they did
 
-// Every deed is a row of numbers: year, place, who, code, a, b, realm. T turns it into words: t.place(p), t.realm(id), t.who(id), t.faith(k), t.idea(j), t.craft(c)
+// Every deed is a row of numbers: year, place, who, code, a, b, realm
 export const ROW = 7, LINE = 6, END = 4; // a person is a row of six: see flush
-export const DEEDS = {
+const DEEDS = {
   moved: (d, t) => `Comes from ${t.place(d.a)} to the court.`,
   free: (d, t) => `Rises against ${t.realm(d.realm)} and founds a realm: ${t.realm(d.a)}.`, caught: (d, t) => `Plans to break away from ${t.realm(d.realm)}, and is betrayed.`, throne: (d, t) => `Takes the throne of ${t.realm(d.realm)}.`, plot: (d, t) => `Reaches for the throne of ${t.realm(d.realm)} and fails.`, rise: () => 'Is called to the court of the ruler.', counsel: () => 'Has the ruler\'s ear. Little happens at court without them.',
   trade: (d, t) => `Opens a trading house that deals with ${t.realm(d.a)}.`, shop: () => 'Buys half a street and fills it with workshops.', graft: () => 'Keeps a part of the taxes. People know, and say nothing.', sacked: () => 'Is caught with a hand in the tax chest and loses everything.', preach: (d, t) => `Wins many in ${t.place(d.a)} for the ${t.faith(d.b)}.`, purge: (d, t) => `Drives the followers of the ${t.faith(d.a)} out of town.`,
@@ -79,18 +77,17 @@ export const DEEDS = {
 };
 const CODE = Object.fromEntries(Object.keys(DEEDS).map((k, i) => [k, i])); export const DEED = Object.values(DEEDS), KEYS = Object.keys(DEEDS);
 export const ENDS = [() => 'Dies in bed.', (t, b) => `Is murdered by order of ${t.who(b)}.`, () => 'Is hanged.', () => 'Flees the town at night.', () => 'Leaves for the court.', (t, b) => `Rules ${t.realm(b)} from now on.`, () => 'Loses the office.', () => 'Leaves the town as it empties.', () => 'Is found dead. Nobody ever learns who did it.'];
-export const FATES = ['died', 'murdered', 'hanged', 'fled', 'went to court', 'became ruler', 'dismissed', 'left', 'killed'];
+
 const DEAD = 0, MURDERED = 1, HANGED = 2, FLED = 3, COURT = 4, RULER = 5, DISMISSED = 6, LEFT = 7, SLAIN = 8;
 
-// Reads those rows again
 export const unpack = (a, i, id) => { const o = i * LINE, b = a[o + 1]; return { id, p: a[o], slot: b & 7, role: (b >> 3) & 7, temper: (b >> 6) & 15, goal: (b >> 10) & 15, skill: ((b >> 14) & 127) / 100, kin: !!(b & (1 << 21)), seed: a[o + 2], folk: a[o + 3] & 65535, faith: a[o + 3] >>> 16, from: a[o + 4] & 65535, age: a[o + 4] >>> 16, prev: a[o + 5], to: 0, how: -1, by: -1 }; };
 
-/* ---------- how they live ---------- */
+// ---- how they live
 
 export function castOf(W) {
-  const { o, L, N, S, C, first, to, kind, pop, town, rich, ruin, own, folk, creed, creedB, crB, craft, loyal, cause, heat, luck, wise, poor, NEED, CRAFTS, bit, say, cap, realmName, placeName } = W, R = rng(o.seed * 911 + 77), lift = new Float32Array(N), zest = new Float32Array(N).fill(1), boon = new Float32Array(N), walls = new Uint8Array(N), at = new Map(), gens = new Int32Array(N).fill(-9);
-  let ids = 0, now = 1, lines = [], rows = [], ends = []; const lord = (p) => (own[p] === NOBODY ? null : S[own[p]]), council = (s) => s.idea === ASSEMBLY || s.idea === MERCHANTS || s.idea === REASON, big = (s) => (s.n > 160 ? 3 : s.n > 60 ? 2 : 1);
-  const temperOf = (who, v) => { if (!(who.bredAt > W.year - 30)) { who.bred = tempers(v); who.bredAt = W.year; } return weigh(R, who.bred); }; // what a realm or a people breeds
+  const { o, L, N, C, first, to, kind, pop, town, rich, ruin, own, folk, creed, creedB, crB, craft, loyal, cause, heat, luck, wise, poor, NEED, CRAFTS, bit, say, realmName, placeName, lord } = W, R = rng(o.seed * 911 + 77), lift = new Float32Array(N), zest = new Float32Array(N).fill(1), boon = new Float32Array(N), walls = new Uint8Array(N), at = new Map(), gens = new Int32Array(N).fill(-9);
+  let ids = 0, now = 1, lines = [], rows = [], ends = [];
+  const temperOf = (who, v) => { if (!(who.bredAt > W.year - 30)) { who.bred = tempers(v); who.bredAt = W.year; } return weigh(R, who.bred); };
   const name = (x) => nameOf(x.seed, C[x.folk].mother), called = (x, p) => { const s = lord(p); return titleFor(x, { size: town[p], idea: s?.idea, seat: !!s && s.seat === p, coast: L.coast[p] > 0, magic: o.magic > 0 && !!(craft[p] & bit.WIZARDS) }); };
   const did = (x, p, what, a = -1, b = -1) => { rows.push(now, p, x.id, CODE[what], a, b, own[p] === NOBODY ? -1 : own[p]); };
   const many = (p, seat) => { const t = town[p]; return Math.max(seat ? 2 : 1, (t < 2 ? 1 : t < 5 ? 2 : t < 15 ? 3 : t < 40 ? 4 : t < 120 ? 5 : 6) + (seat ? 1 : 0)); };
@@ -103,16 +100,16 @@ export function castOf(W) {
     lines.push(x); if (more.old) did(x, p, 'moved', more.old.p); else if (more.sent) did(x, p, 'sent'); for (const y of l) if (y !== x && R() < 0.5 && like(x, y) < -0.55) { quarrel(x, y, p); break; } return x;
   }
   const quarrel = (x, y, p) => { if (x.foe >= 0 || y.foe >= 0) return; x.foe = y.id; y.foe = x.id; if (R() < 0.5) { const z = TEMPERS[x.temper].kind < TEMPERS[y.temper].kind ? x : y; z.goal = REVENGE; } did(x, p, 'feud', y.id, x.goal === REVENGE ? x.id : y.goal === REVENGE ? y.id : -1); };
-  // Somebody is gone. The place is filled again, unless the town has shrunk
+  // The place is filled again, unless the town has shrunk
   function gone(x, l, p, how, by = -1, next = null) { if (x.out) return; x.out = true; if (x.id >= 0) ends.push(x.id, now, how, by); for (const y of l) if (y.foe === x.id) { y.foe = -1; if (y.goal === REVENGE) y.goal = WANTS[y.role][y.temper]; } const i = l.indexOf(x); if (i < 0) return; if (next) l[i] = next; else l.splice(i, 1); }
   function open(p) { const l = []; at.set(p, l); return l; }
   const mood = (p, l) => { let a = 0, b = 1 + boon[p]; for (const x of l) { const t = TEMPERS[x.temper], w = x.slot ? 0.3 : 1; a += w * t.lift * (0.7 + 0.6 * x.skill); b += w * (t.zest + 0.05 * (x.skill - 0.5)); } lift[p] = clamp(a, -0.16, 0.14); zest[p] = clamp(b, 0.75, 1.4); };
 
-  /* ---------- what they do ---------- */
+  // ---- what they do
 
   const helps = (s, x) => clamp(0.45 + 0.3 * like({ temper: s.temper, goal: REST, seed: s.id * 977 }, x) + 0.3 * (x.skill - 0.5) + 0.4 * x.sway, 0.05, 0.97), sway = (x) => 0.6 * x.skill + 0.5 * x.sway; // whether the ruler listens
   const kinOf = (x, p) => `the family of ${an(called(x, p))} in ${placeName(p)}`, told = (x) => ({ year: now, c: x.id });
-  const raise = (p, x, s) => { // breaks away with the country around
+  const raise = (p, x, s) => { // breaks away
     const who = name(x), t = W.realm(p, s.id, cause[p] !== NOBODY && heat[p] > 0.3 ? cause[p] : s.school, { name: who, from: kinOf(x, p) }); W.alive.push(t); t.temper = x.temper; t.skill = clamp(0.4 + 0.5 * x.skill, 0.1, 1); aim(t); t.prov = [p]; t.tax = s.tax; t.bond = 0.85; const g = W.pair(s.id, t.id); g.grudge = 0.5; g.peace = R() < 0.5 ? W.year + 15 : 0;
     for (const q of W.patch(p, (z) => own[z] === s.id && z !== s.seat && loyal[z] < 0.52 && W.alike(folk[z], t.folk) > 0.35, 3 + Math.floor(9 * sway(x)))) if (q !== p) { W.take(q, t, 'kin'); loyal[q] = 0.68; t.prov.push(q); } t.n = t.prov.length; loyal[p] = 0.9; W.rename(t); return t;
   };
@@ -140,17 +137,16 @@ export function castOf(W) {
   };
   const act = (x, p, l, s, sure = false) => { if (x.goal === REST) return; ACT[x.goal](x, p, l, s, sure); };
 
-  /* ---------- rulers ---------- */
+  // ---- rulers
 
-  // What a new ruler is like, and what they are after
   const reign = (s) => { s.temper = temperOf(s, s.v); aim(s); };
   function aim(s, want = -1) { const T = TEMPERS[s.temper], a = want >= 0 ? want : pick(R, AIMS[s.temper]); s.plan = a; s.goal = -1; if (a === CONQUER && s.near) { let top = -9; for (const t of s.near) if (!t.dead && t !== s && t !== s.liege && t.liege !== s) { const v = W.pair(s.id, t.id).grudge + 0.3 * Math.min(1, t.power / (s.power + 1)) + 0.4 * R(); if (v > top) { top = v; s.goal = t.id; } } } s.sway = 0.7 * T.lift + PLANS[a].lift; s.levy = (s.temper === GREEDY ? 1.15 : s.temper === GENTLE ? 0.93 : 1) * (a === TREASURE ? 1.12 : a === BREAD ? 0.9 : 1); }
-  function work(s) { // five years of that
+  function work(s) {
     const a = s.plan; if (s.edict && W.year > s.edict.until) s.edict = null; if (a === CROWN) { s.lords = Math.max(0, s.lords - 0.005); s.strain += 0.004; } else if (a === HOLD) s.bond = clamp(s.bond + 0.001, 0.1, 1); else if (a === EASE) s.strain += 0.002; else if (a === CALM) { const t = near(s); if (t.length && R() < 0.3) W.pair(s.id, pick(R, t).id).grudge *= 0.8; }
     else if (a === CREED) { const p = pick(R, s.prov); if (own[p] === s.id && creed[p] !== s.creed) win(p, s.creed, 0.15); } else if (a === LEARNING && R() < 0.08) { const c = teach(s.seat, s); if (c >= 0) craft[s.seat] |= 1 << c; } else if (a === WORKS2 && R() < 0.2) { const p = pick(R, s.prov), l = at.get(p); if (l?.length && own[p] === s.id) build(l[0], p, s); }
   }
 
-  /* ---------- five years ---------- */
+  // ---- five years
 
   function live(step, alive) {
     for (let p = step & 7; p < N; p += 8) { boon[p] *= 0.99; if (at.has(p)) continue; const y = W.year, sp = C[folk[p]].species, span = spanOf(p, 0, sp), gen = Math.floor((y + ((p * 7919) % span)) / span); if (gens[p] !== gen) { const a = villager(o.seed, p, 0, y, sp); gens[p] = gen; lift[p] = TEMPERS[a.temper].lift * (0.7 + 0.6 * a.skill); zest[p] = clamp(1 + TEMPERS[a.temper].zest + 0.05 * (a.skill - 0.5), 0.75, 1.4); } if (town[p] < 0.5 || ruin[p] > 0.8) walls[p] = 0; }
@@ -163,17 +159,15 @@ export function castOf(W) {
     }
     for (let k = 0; k < N / 260; k++) { const p = Math.floor(R() * N); if (at.has(p) || pop[p] < 2) continue; const x = villager(o.seed, p, R() < 0.7 ? 0 : 1, W.year, C[folk[p]].species); x.folk = folk[p]; x.faith = creed[p]; x.sway = 0; now = Math.round(W.year + R() * 4); if (now < x.from || now >= x.until) continue; if ([RISE, REVENGE, CRIME].includes(x.goal)) continue; act(x, p, [], lord(p)); }
   }
-  // Who could lead a rising there
   const leader = (p) => { let x = at.get(p)?.find((y) => y.slot === 0 || y.goal === RULE); if (!x && !at.has(p)) { x = villager(o.seed, p, 0, W.year, C[folk[p]].species); x.folk = folk[p]; } return x ? { name: name(x), from: kinOf(x, p), x } : {}; }, crowned = (p, x, t) => { if (!x) return; t.temper = x.temper; t.skill = clamp(0.4 + 0.5 * x.skill, 0.1, 1); aim(t); now = Math.round(W.year + R() * 4); did(x, p, 'free', t.id); rows[rows.length - 1] = t.parent ?? -1; if (x.id >= 0) gone(x, at.get(p), p, RULER, t.id); };
-  // For the timeline: who is new, and what was done since the last picture
+  // Who is new, and what was done since the last picture
   const flush = () => { const a = new Int32Array(lines.length * LINE); lines.forEach((x, i) => a.set([x.p, x.slot | (x.role << 3) | (x.temper << 6) | (x.goal << 10) | (Math.round(100 * x.skill) << 14) | (x.kin ? 1 << 21 : 0), x.seed, x.folk | (x.faith << 16), x.from | (x.age << 16), x.prev], i * LINE)); const out = { who: a, did: Int32Array.from(rows), ends: Int32Array.from(ends) }; lines = []; rows = []; ends = []; return out; };
 
+  // ---- for acts.js
 
-  /* ---------- for acts.js ---------- */
-
-  // Makes sure that somebody lives there by name, and finds the one in a slot
+  // The one in a slot; makes sure that somebody lives there
   const find = (p, slot) => { const l = at.get(p) || open(p); if (!l.length) { const x = villager(o.seed, p, slot, W.year, C[folk[p]].species); l.push(person(p, slot, l, { role: x.role, temper: x.temper, goal: x.goal, skill: x.skill, seed: x.seed, from: x.from, age: x.age, until: Math.max(x.until, W.year + 10), sent: town[p] < 2 })); } return [l.find((x) => x.slot === slot) || l[0], l]; };
-  return { live, lift, zest, walls, reign, aim, leader, crowned, flush, find, act: (x, p, l, s, sure) => { now = Math.round(W.year); act(x, p, l, s, sure); }, gone, person, name, called, did, at, mood, build, lord, win, kinOf, SLAIN, RULER,
-    place(p, role, temper) { const [, l] = find(p, 0), i = l.findIndex((x) => x.role === role), old = l[i < 0 ? l.length - 1 : i], slot = role === HEAD ? 0 : i < 0 ? Math.min(6, Math.max(...l.map((x) => x.slot)) + 1) : old.slot; if (i >= 0) gone(old, l, p, DISMISSED); now = Math.round(W.year); const x = person(p, slot, l, { role, temper, sent: true, skill: 0.75 + 0.2 * R(), sway: 0.5 }); l.push(x); l.sort((a, b) => a.slot - b.slot); return [x, l]; },
-    raiseWork(p, i) { const [x] = find(p, 0); now = Math.round(W.year); if (i === 0) walls[p] = 1; boon[p] = Math.min(0.12, boon[p] + WORKS[i].boon || 0.02); loyal[p] = Math.min(1, loyal[p] + 0.06); did(x, p, 'build', i); } };
+  return { live, lift, zest, walls, reign, aim, leader, crowned, flush, find, act: (x, p, l, s, sure) => { now = W.year; act(x, p, l, s, sure); }, gone, name, called, did, at, win, SLAIN, RULER,
+    place(p, role, temper) { const [, l] = find(p, 0), i = l.findIndex((x) => x.role === role), old = l[i < 0 ? l.length - 1 : i], slot = role === HEAD ? 0 : i < 0 ? Math.min(6, Math.max(...l.map((x) => x.slot)) + 1) : old.slot; if (i >= 0) gone(old, l, p, DISMISSED); now = W.year; const x = person(p, slot, l, { role, temper, sent: true, skill: 0.75 + 0.2 * R(), sway: 0.5 }); l.push(x); l.sort((a, b) => a.slot - b.slot); return [x, l]; },
+    raiseWork(p, i) { const [x] = find(p, 0); now = W.year; if (i === 0) walls[p] = 1; boon[p] = Math.min(0.12, boon[p] + WORKS[i].boon || 0.02); loyal[p] = Math.min(1, loyal[p] + 0.06); did(x, p, 'build', i); } };
 }
